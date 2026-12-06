@@ -1,1 +1,2 @@
 When adding features, screens, levels, economy, ads, or IAP, update `Assets/Resources/Telemetry/telemetry_registry.ugtr` first (and publish any new or re-versioned `.ugtsevent` schemas), then update the `Telemetry` instrumentation second.
+When building gameplay, feel, audio, shell, or live features, load the craft-game-floors skill; if it isn't installed, ask the user whether to run unity skill install <client> (ask: never run it without a yes).
