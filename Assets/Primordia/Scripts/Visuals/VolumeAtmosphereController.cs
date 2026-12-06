@@ -1,0 +1,149 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using Primordia.Economy;
+
+namespace Primordia.Visuals
+{
+    /// <summary>
+    /// Sincroniza el Global Volume URP (Bloom, DepthOfField macro dinamico, Vignette, ACES)
+    /// y la niebla exponencial segun la escala activa, la simbiosis bioluminiscente
+    /// y el puente volumetrico de Scale-Space Swapping.
+    /// </summary>
+    public class VolumeAtmosphereController : MonoBehaviour
+    {
+        public static VolumeAtmosphereController Instance { get; private set; }
+
+        [SerializeField] private Volume globalVolume;
+        [SerializeField] private Camera targetCamera;
+        [SerializeField] private Light keyLight;
+
+        private Bloom _bloom;
+        private DepthOfField _dof;
+        private Vignette _vignette;
+        private ColorAdjustments _colorAdj;
+
+        private ScaleConfig _fromConfig;
+        private ScaleConfig _toConfig;
+        private float _blend = 1f;
+        private float _transitionFogSurge;
+
+        private void Awake()
+        {
+            Instance = this;
+            if (targetCamera == null)
+                targetCamera = Camera.main;
+            CacheOverrides();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+        }
+
+        public void BindReferences(Volume vol, Camera cam, Light dirLight)
+        {
+            globalVolume = vol;
+            targetCamera = cam;
+            keyLight = dirLight;
+            if (Application.isPlaying)
+                CacheOverrides();
+        }
+
+        private void CacheOverrides()
+        {
+            if (globalVolume == null)
+                globalVolume = FindAnyObjectByType<Volume>();
+
+            if (globalVolume == null)
+                return;
+
+            VolumeProfile prof = Application.isPlaying ? globalVolume.profile : globalVolume.sharedProfile;
+            if (prof == null)
+                return;
+
+            prof.TryGet(out _bloom);
+            prof.TryGet(out _dof);
+            prof.TryGet(out _vignette);
+            prof.TryGet(out _colorAdj);
+        }
+
+        public void SetScaleImmediate(ScaleConfig cfg)
+        {
+            if (cfg == null) return;
+            _fromConfig = cfg;
+            _toConfig = cfg;
+            _blend = 1f;
+            _transitionFogSurge = 0f;
+            ApplyAtmosphere(0f);
+        }
+
+        public void SetTransitionState(ScaleConfig fromCfg, ScaleConfig toCfg, float progress, float fogBridgeSurge)
+        {
+            _fromConfig = fromCfg;
+            _toConfig = toCfg;
+            _blend = Mathf.Clamp01(progress);
+            _transitionFogSurge = Mathf.Max(0f, fogBridgeSurge);
+        }
+
+        private void LateUpdate()
+        {
+            float focusDist = OrbitalCameraRig.Instance != null ? OrbitalCameraRig.Instance.CurrentFocusDistance : 12.5f;
+            ApplyAtmosphere(focusDist);
+        }
+
+        private void ApplyAtmosphere(float focusDist)
+        {
+            if (_toConfig == null) return;
+            ScaleConfig a = _fromConfig != null ? _fromConfig : _toConfig;
+            ScaleConfig b = _toConfig;
+
+            Color bg = Color.Lerp(a.backgroundColor, b.backgroundColor, _blend);
+            Color fogCol = Color.Lerp(a.fogColor, b.fogColor, _blend);
+            float baseFogDensity = Mathf.Lerp(a.fogDensity, b.fogDensity, _blend);
+
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = fogCol;
+            RenderSettings.fogDensity = baseFogDensity + _transitionFogSurge;
+
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = Color.Lerp(a.ambientSky, b.ambientSky, _blend);
+            RenderSettings.ambientEquatorColor = Color.Lerp(a.ambientEquator, b.ambientEquator, _blend);
+            RenderSettings.ambientGroundColor = Color.Lerp(a.ambientGround, b.ambientGround, _blend);
+
+            if (targetCamera != null)
+            {
+                targetCamera.clearFlags = CameraClearFlags.SolidColor;
+                targetCamera.backgroundColor = bg;
+            }
+
+            float bioFactor = EconomyManager.Instance != null ? EconomyManager.Instance.BioluminescenceFactor : 0.25f;
+            if (_bloom != null)
+            {
+                _bloom.active = true;
+                _bloom.threshold.Override(1.08f);
+                float baseBloom = Mathf.Lerp(a.baseBloomIntensity, b.baseBloomIntensity, _blend);
+                _bloom.intensity.Override(baseBloom + bioFactor * 0.42f);
+            }
+
+            if (_dof != null)
+            {
+                _dof.active = true;
+                _dof.mode.Override(DepthOfFieldMode.Bokeh);
+                _dof.focusDistance.Override(Mathf.Max(1.8f, focusDist));
+                float aperture = Mathf.Lerp(a.dofAperture, b.dofAperture, _blend) + _transitionFogSurge * 24f;
+                float focalLen = Mathf.Lerp(a.dofFocalLength, b.dofFocalLength, _blend);
+                _dof.aperture.Override(Mathf.Clamp(aperture, 1.4f, 16f));
+                _dof.focalLength.Override(focalLen);
+            }
+
+            if (_vignette != null)
+            {
+                _vignette.active = true;
+                _vignette.intensity.Override(0.28f + _transitionFogSurge * 0.4f);
+            }
+        }
+    }
+}

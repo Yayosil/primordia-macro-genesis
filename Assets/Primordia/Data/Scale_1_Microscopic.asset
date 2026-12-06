@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6799920c9a0ea6345858b6e77cac837f, type: 3}
+  m_Name: Scale_1_Microscopic
+  m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.ScaleConfig
+  scaleIndex: 1
+  shortName: "MICROSC\xD3PICA"
+  subtitle: "Placa de Petri fracturada \xB7 Escala en micras"
+  unlockBiomassThreshold: 250
+  backgroundColor: {r: 0.03137255, g: 0.0627451, b: 0.078431375, a: 1}
+  fogColor: {r: 0.045, g: 0.095, b: 0.118, a: 1}
+  fogDensity: 0.022
+  ambientSky: {r: 0.08, g: 0.22, b: 0.25, a: 1}
+  ambientEquator: {r: 0.04, g: 0.1, b: 0.12, a: 1}
+  ambientGround: {r: 0.02, g: 0.04, b: 0.05, a: 1}
+  baseBloomIntensity: 0.56
+  useMacroDepthOfField: 1
+  dofAperture: 2
+  dofFocalLength: 94
+  defaultDistance: 11.8
+  minDistance: 6.2
+  maxDistance: 19.5
+  baseFov: 38
+  pitchMin: 16
+  pitchMax: 72
+  defaultPitch: 32
+  defaultYaw: 28

@@ -1,0 +1,166 @@
+using UnityEngine;
+using Primordia.Core;
+
+namespace Primordia.Visuals
+{
+    /// <summary>
+    /// Genera texturas procedurales de laboratorio (cristal rayado de placa de Petri,
+    /// hormigon fisurado humedo, metal oxidado y particulas radiales suaves).
+    /// </summary>
+    public static class ProceduralTextureFactory
+    {
+        public static Texture2D CreatePetriGlassTexture(int size = 512)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "Tex_PetriGlass",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            Color baseDark = PrimordiaPalette.S1BgAbyssal;
+            Color glassMid = PrimordiaPalette.S1GlassDirty;
+            Color scratchTint = new Color(0.24f, 0.42f, 0.48f, 1f);
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x / (float)(size - 1)) * 2f - 1f;
+                    float v = (y / (float)(size - 1)) * 2f - 1f;
+                    float r = Mathf.Sqrt(u * u + v * v);
+                    float ang = Mathf.Atan2(v, u);
+
+                    // Degradado oscuro de cristal + anillos concentricos finos de calibracion
+                    float vig = Mathf.Clamp01(1f - r * 0.45f);
+                    Color c = Color.Lerp(baseDark, glassMid, vig * 0.72f);
+
+                    float ring = Mathf.Abs(Mathf.Sin(r * 22f));
+                    if (ring > 0.985f && r < 0.92f)
+                        c = Color.Lerp(c, scratchTint, 0.25f);
+
+                    // Micro-rayaduras diagonales e imperfecciones de vidrio
+                    float s1 = Mathf.PerlinNoise(x * 0.08f + 1.3f, y * 0.015f);
+                    float s2 = Mathf.PerlinNoise(x * 0.015f, y * 0.09f + 7.2f);
+                    float scratch = Mathf.Pow(Mathf.Clamp01(s1 * s2 * 1.45f), 4f);
+                    c = Color.Lerp(c, scratchTint, scratch * 0.55f);
+
+                    // Borde grabado del disco de Petri
+                    float rim = Mathf.Exp(-Mathf.Pow((r - 0.94f) * 32f, 2f));
+                    c = Color.Lerp(c, scratchTint, rim * 0.45f);
+
+                    pixels[y * size + x] = c;
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        public static Texture2D CreateCrackedConcreteTexture(int size = 512)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "Tex_CrackedConcrete",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            Color concrete = PrimordiaPalette.S2ConcreteWet;
+            Color darkCrack = new Color(0.055f, 0.068f, 0.075f, 1f);
+            Color dampTint = new Color(0.11f, 0.16f, 0.17f, 1f);
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = x / (float)size;
+                    float ny = y / (float)size;
+
+                    float grain = Mathf.PerlinNoise(nx * 24f, ny * 24f) * 0.5f +
+                                  Mathf.PerlinNoise(nx * 64f, ny * 64f) * 0.3f;
+
+                    // Lineas de grietas simuladas mediante cresta invertida de ruido
+                    float n1 = Mathf.Abs(Mathf.PerlinNoise(nx * 6.5f + 2.1f, ny * 6.5f + 4.7f) - 0.5f);
+                    float n2 = Mathf.Abs(Mathf.PerlinNoise(nx * 13f + 9.2f, ny * 13f - 3.4f) - 0.5f);
+                    float crack = 1f - Mathf.SmoothStep(0.0f, 0.035f, Mathf.Min(n1, n2 * 1.4f));
+
+                    float moisture = Mathf.PerlinNoise(nx * 4.2f + 11f, ny * 4.2f + 3f);
+                    Color c = Color.Lerp(concrete * (0.78f + grain * 0.42f), dampTint, moisture * 0.55f);
+                    c = Color.Lerp(c, darkCrack, crack * 0.85f);
+                    c.a = 1f;
+                    pixels[y * size + x] = c;
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        public static Texture2D CreateRustMetalTexture(int size = 256)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "Tex_RustMetal",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            Color rustBase = PrimordiaPalette.S2RustMetal;
+            Color darkSteel = new Color(0.16f, 0.17f, 0.19f, 1f);
+            Color oxideOrange = PrimordiaPalette.S1ToxinAcid * 0.72f;
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = x / (float)size;
+                    float ny = y / (float)size;
+                    float patch = Mathf.PerlinNoise(nx * 9f + 4f, ny * 9f + 2f);
+                    float pit = Mathf.PerlinNoise(nx * 32f, ny * 32f);
+                    Color c = Color.Lerp(darkSteel, rustBase, Mathf.SmoothStep(0.25f, 0.75f, patch));
+                    c = Color.Lerp(c, oxideOrange, Mathf.Clamp01((pit - 0.55f) * 1.8f) * patch);
+                    c.a = 1f;
+                    pixels[y * size + x] = c;
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        public static Texture2D CreateSoftRadialParticleTexture(int size = 128)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "Tex_SoftParticle",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x / (float)(size - 1)) * 2f - 1f;
+                    float v = (y / (float)(size - 1)) * 2f - 1f;
+                    float d = Mathf.Sqrt(u * u + v * v);
+                    float a = Mathf.Clamp01(1f - d);
+                    a = a * a * (3f - 2f * a);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(false, false);
+            return tex;
+        }
+    }
+}
