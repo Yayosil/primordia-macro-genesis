@@ -51,6 +51,7 @@ namespace MicroPlanet
             Instance = this;
             Shader sprShader = Shader.Find("Sprites/Default");
             _particleMat = new Material(sprShader != null ? sprShader : Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            _particleMat.mainTexture = CreateSoftCircleTexture(32);
             _particleMat.color = Palette.TextPrimary;
 
             _pickupBurstPs = CreatePickupBurstSystem();
@@ -342,6 +343,29 @@ namespace MicroPlanet
             go.GetComponent<ParticleSystemRenderer>().sharedMaterial = _particleMat;
             ps.Play();
             return ps;
+        }
+
+        private static Texture2D CreateSoftCircleTexture(int size)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(1f - r);
+                    a = a * a;
+                    Color c = Palette.TextPrimary;
+                    c.a = a;
+                    tex.SetPixel(x, y, c);
+                }
+            }
+            tex.Apply();
+            return tex;
         }
     }
 }

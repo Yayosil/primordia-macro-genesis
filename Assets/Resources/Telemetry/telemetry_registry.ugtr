@@ -1,0 +1,159 @@
+{
+  "$schema": "https://ugs-config-schemas.unity3d.com/v1/insights/telemetry-registry.schema.json",
+  "schema_version": "1.0-draft",
+  "project": {
+    "unity_project_id": "10ec7573-9342-4b7a-8f54-1195474727fe",
+    "app_version": "0.1.0",
+    "audience": "general",
+    "identity": {
+      "source": "ugs_authentication",
+      "note": "Anonymous Unity Authentication sign-in via PlayerAuthentication.cs"
+    }
+  },
+  "profile": {
+    "progression_topology": "prestige_loop",
+    "session_cadence": "bite_size",
+    "appointment_pressure": false,
+    "economy_structure": [
+      "single_soft"
+    ],
+    "monetization": [
+      "none"
+    ],
+    "social_fabric": "async_competitive",
+    "content_model": {
+      "authorship": "authored",
+      "delivery": "static"
+    },
+    "skill_expression": "collection_patience",
+    "player_role": "symmetric",
+    "consent_surfaces": [
+      "none"
+    ],
+    "declared_by": "agent",
+    "confidence_notes": "Monetization is deferred to post-prototype handoff; current build has no IAP or ads."
+  },
+  "screens": [
+    {
+      "id": "scr_title",
+      "name": "Title",
+      "kind": "menu",
+      "unity_ref": {
+        "scene": "Assets/Scenes/SampleScene.unity",
+        "class": "MicroPlanet.GameShellUI",
+        "object_path": "/GameManagers"
+      },
+      "nav_edges": [
+        "scr_hud"
+      ]
+    },
+    {
+      "id": "scr_hud",
+      "name": "HUD",
+      "kind": "hud",
+      "unity_ref": {
+        "scene": "Assets/Scenes/SampleScene.unity",
+        "class": "MicroPlanet.GameShellUI",
+        "object_path": "/GameManagers"
+      },
+      "nav_edges": [
+        "scr_pause",
+        "scr_end"
+      ]
+    },
+    {
+      "id": "scr_pause",
+      "name": "Pause",
+      "kind": "overlay",
+      "unity_ref": {
+        "scene": "Assets/Scenes/SampleScene.unity",
+        "class": "MicroPlanet.GameShellUI",
+        "object_path": "/GameManagers"
+      },
+      "nav_edges": [
+        "scr_hud",
+        "scr_title"
+      ]
+    },
+    {
+      "id": "scr_end",
+      "name": "End",
+      "kind": "overlay",
+      "unity_ref": {
+        "scene": "Assets/Scenes/SampleScene.unity",
+        "class": "MicroPlanet.GameShellUI",
+        "object_path": "/GameManagers"
+      },
+      "nav_edges": [
+        "scr_title"
+      ]
+    }
+  ],
+  "modes": [
+    {
+      "id": "mode_cozy_collector",
+      "name": "Cozy Collector"
+    }
+  ],
+  "progression": {
+    "structure": "endless",
+    "nodes": [
+      {
+        "id": "node_micro_planet",
+        "name": "Micro Planet",
+        "ordinal": 1,
+        "objectives_total": 3
+      }
+    ]
+  },
+  "phases": [
+    {
+      "id": "phase_stage_1",
+      "name": "Evolution Stage 1",
+      "kind": "tier"
+    },
+    {
+      "id": "phase_stage_2",
+      "name": "Evolution Stage 2",
+      "kind": "tier"
+    },
+    {
+      "id": "phase_stage_3",
+      "name": "Evolution Stage 3",
+      "kind": "tier"
+    }
+  ],
+  "resources": [
+    {
+      "id": "res_biomass",
+      "name": "Biomass",
+      "kind": "soft_currency",
+      "sources": [
+        "spore_collect"
+      ],
+      "sinks": [
+        "upgrade_speed",
+        "upgrade_magnet",
+        "upgrade_yield"
+      ]
+    }
+  ],
+  "enums": {
+    "outcome_reasons": [
+      "run_ended",
+      "user_restart",
+      "user_return_title"
+    ],
+    "difficulty_labels": [],
+    "earn_spend_reasons": [
+      "spore_collect",
+      "upgrade_speed",
+      "upgrade_magnet",
+      "upgrade_yield"
+    ]
+  },
+  "dynamic": {
+    "enabled": false,
+    "entity_types": []
+  }
+}

@@ -316,6 +316,7 @@ namespace MicroPlanet
                 if (img != null)
                     img.color = loop.CanEvolve ? Palette.Accent : Palette.ButtonDisabled;
                 _evolveBtnLabel.color = loop.CanEvolve ? Palette.ShadowDark : Palette.TextMuted;
+                _evolveBtnLabel.outlineWidth = loop.CanEvolve ? 0f : 0.16f;
             }
         }
 
@@ -387,24 +388,24 @@ namespace MicroPlanet
             tapCatcher.sprite = _whiteSprite;
             tapStart.onClick.AddListener(StartFromTitle);
 
-            TextMeshProUGUI title = CreateText("TitleHeading", _titleScreen.transform, "MICRO PLANET", 76f, FontStyles.Bold, Palette.Accent);
+            TextMeshProUGUI title = CreateText("TitleHeading", _titleScreen.transform, "MICRO PLANET", 78f, FontStyles.Bold, Palette.Accent);
             RectTransform trt = title.rectTransform;
-            trt.anchorMin = new Vector2(0.5f, 0.62f);
-            trt.anchorMax = new Vector2(0.5f, 0.62f);
+            trt.anchorMin = new Vector2(0.5f, 0.75f);
+            trt.anchorMax = new Vector2(0.5f, 0.75f);
             trt.sizeDelta = new Vector2(1000f, 120f);
             title.characterSpacing = 6f;
 
             TextMeshProUGUI sub = CreateText("TitleSub", _titleScreen.transform, "COZY BIOME COLLECTOR", 26f, FontStyles.Bold, Palette.TextPrimary);
             RectTransform srt = sub.rectTransform;
-            srt.anchorMin = new Vector2(0.5f, 0.53f);
-            srt.anchorMax = new Vector2(0.5f, 0.53f);
+            srt.anchorMin = new Vector2(0.5f, 0.66f);
+            srt.anchorMax = new Vector2(0.5f, 0.66f);
             srt.sizeDelta = new Vector2(700f, 50f);
             sub.characterSpacing = 4f;
 
             _titlePromptText = CreateText("TitlePrompt", _titleScreen.transform, "TAP OR PRESS ANY KEY TO BEGIN", 24f, FontStyles.Bold, Palette.TextPrimary);
             RectTransform prt = _titlePromptText.rectTransform;
-            prt.anchorMin = new Vector2(0.5f, 0.24f);
-            prt.anchorMax = new Vector2(0.5f, 0.24f);
+            prt.anchorMin = new Vector2(0.5f, 0.22f);
+            prt.anchorMax = new Vector2(0.5f, 0.22f);
             prt.sizeDelta = new Vector2(800f, 60f);
             _titlePromptText.characterSpacing = 5f;
         }
@@ -675,6 +676,8 @@ namespace MicroPlanet
             btn.colors = cb;
 
             tmp = CreateText(name + "_Label", go.transform, label, 18f, FontStyles.Bold, fg);
+            if (fg == Palette.ShadowDark)
+                tmp.outlineWidth = 0f;
             SetAnchors(tmp.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 4f), new Vector2(-8f, -4f));
             return btn;
         }

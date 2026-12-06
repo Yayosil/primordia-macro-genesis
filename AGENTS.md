@@ -1,0 +1,1 @@
+When adding features, screens, levels, economy, ads, or IAP, update `Assets/Resources/Telemetry/telemetry_registry.ugtr` first (and publish any new or re-versioned `.ugtsevent` schemas), then update the `Telemetry` instrumentation second.

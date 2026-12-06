@@ -38,6 +38,7 @@ namespace MicroPlanet
         public int SpeedLevel { get; private set; }
         public int MagnetLevel { get; private set; }
         public int YieldLevel { get; private set; }
+        public int LastUpgradeCost { get; private set; }
 
         public int SpeedCost => 8 + SpeedLevel * 7;
         public int MagnetCost => 10 + MagnetLevel * 8;
@@ -112,6 +113,7 @@ namespace MicroPlanet
 
         public void RestartRun()
         {
+            Telemetry.OnBeforeSceneReload(State == RunState.Running || State == RunState.Paused ? "user_restart" : "user_return_title");
             Time.timeScale = 1f;
             Scene active = SceneManager.GetActiveScene();
             SceneManager.LoadScene(active.buildIndex);
@@ -119,7 +121,10 @@ namespace MicroPlanet
 
         public void ReturnToTitle()
         {
-            RestartRun();
+            Telemetry.OnBeforeSceneReload(State == RunState.Running || State == RunState.Paused ? "user_return_title" : "user_return_title");
+            Time.timeScale = 1f;
+            Scene active = SceneManager.GetActiveScene();
+            SceneManager.LoadScene(active.buildIndex);
         }
 
         public void CollectBiomass(int baseAmount, Vector3 worldPos)
@@ -139,7 +144,8 @@ namespace MicroPlanet
         public bool TryBuySpeed()
         {
             if (State != RunState.Running || Biomass < SpeedCost) return false;
-            Biomass -= SpeedCost;
+            LastUpgradeCost = SpeedCost;
+            Biomass -= LastUpgradeCost;
             SpeedLevel++;
             UpgradePurchased?.Invoke("speed");
             ProgressChanged?.Invoke();
@@ -149,7 +155,8 @@ namespace MicroPlanet
         public bool TryBuyMagnet()
         {
             if (State != RunState.Running || Biomass < MagnetCost) return false;
-            Biomass -= MagnetCost;
+            LastUpgradeCost = MagnetCost;
+            Biomass -= LastUpgradeCost;
             MagnetLevel++;
             UpgradePurchased?.Invoke("magnet");
             ProgressChanged?.Invoke();
@@ -159,7 +166,8 @@ namespace MicroPlanet
         public bool TryBuyYield()
         {
             if (State != RunState.Running || Biomass < YieldCost) return false;
-            Biomass -= YieldCost;
+            LastUpgradeCost = YieldCost;
+            Biomass -= LastUpgradeCost;
             YieldLevel++;
             UpgradePurchased?.Invoke("yield");
             ProgressChanged?.Invoke();

@@ -152,7 +152,8 @@ namespace MicroPlanet
         private async void OnEvolved(int newStage)
         {
             await SaveProgressAsync();
-            await SubmitScoreAndFetchRankAsync();
+            if (GameLoop.Instance != null && GameLoop.Instance.State == RunState.Running)
+                await SubmitScoreAndFetchRankAsync();
         }
 
         private async void OnStateChanged(RunState state)
@@ -194,6 +195,8 @@ namespace MicroPlanet
             try
             {
                 int score = Mathf.Max(0, GameLoop.Instance.TotalBiomass);
+                Telemetry.EnsureSessionOpen();
+                Unity.Insights.Events.Events.SendPostScore(score: score, node: "node_micro_planet", board: LeaderboardId);
                 var entry = await LeaderboardsService.Instance.AddPlayerScoreAsync(LeaderboardId, score);
                 var playerScore = await LeaderboardsService.Instance.GetPlayerScoreAsync(LeaderboardId);
                 int displayRank = (playerScore != null ? playerScore.Rank : entry.Rank) + 1;

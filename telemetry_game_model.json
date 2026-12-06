@@ -1,0 +1,74 @@
+{
+  "fingerprint": {
+    "script_count": 18,
+    "newest_script_mtime": "2026-12-06T21:32:49Z",
+    "count_rule": "all .cs under Assets/ incl. Plugins/, excl. Library/"
+  },
+  "bus": {
+    "present": true,
+    "class": "GameLoop",
+    "kind": "instance_csharp_events",
+    "evidence": "Assets/Scripts/Core/GameLoop.cs:50 (public event Action<RunState> StateChanged;)",
+    "events": [
+      { "name": "StateChanged", "evidence": "Assets/Scripts/Core/GameLoop.cs:50 (StateChanged)" },
+      { "name": "BiomassCollected", "evidence": "Assets/Scripts/Core/GameLoop.cs:52 (BiomassCollected)" },
+      { "name": "UpgradePurchased", "evidence": "Assets/Scripts/Core/GameLoop.cs:53 (UpgradePurchased)" },
+      { "name": "Evolved", "evidence": "Assets/Scripts/Core/GameLoop.cs:54 (Evolved)" }
+    ],
+    "checked": "Grep for event Action, UnityEvent, EventBus, SignalBus across Assets/Scripts — found GameLoop events subscribed by GameShellUI, FeedbackManager, TitleCameraRig, and LiveFloorManager."
+  },
+  "existing_analytics": [],
+  "state_owners": [
+    {
+      "class": "GameLoop",
+      "owns": "run_state_and_incremental_progression",
+      "evidence": "Assets/Scripts/Core/GameLoop.cs:68 (public void StartRun())",
+      "file": "Assets/Scripts/Core/GameLoop.cs"
+    },
+    {
+      "class": "GameShellUI",
+      "owns": "ui_screen_visibility",
+      "evidence": "Assets/Scripts/UI/GameShellUI.cs:239 (private void OnStateChanged(RunState state))",
+      "file": "Assets/Scripts/UI/GameShellUI.cs"
+    }
+  ],
+  "screens": [
+    { "id": "scr_title", "kind": "menu", "evidence": "Assets/Scripts/UI/GameShellUI.cs:241 (_titleScreen.SetActive(state == RunState.Ready))" },
+    { "id": "scr_hud", "kind": "hud", "evidence": "Assets/Scripts/UI/GameShellUI.cs:242 (_hudScreen.SetActive(state == RunState.Running))" },
+    { "id": "scr_pause", "kind": "overlay", "evidence": "Assets/Scripts/UI/GameShellUI.cs:243 (_pauseScreen.SetActive(state == RunState.Paused))" },
+    { "id": "scr_end", "kind": "overlay", "evidence": "Assets/Scripts/UI/GameShellUI.cs:244 (_endScreen.SetActive(state == RunState.Won || state == RunState.Lost))" }
+  ],
+  "modes": [
+    { "id": "mode_cozy_collector", "evidence": "Assets/Scripts/Core/GameLoop.cs:68 (public void StartRun())" }
+  ],
+  "progression": {
+    "topology_candidate": "prestige_loop",
+    "checked": "Inspected GameLoop.cs EvolutionStage, TryEvolve, and incremental upgrade levels.",
+    "evidence": "Assets/Scripts/Core/GameLoop.cs:169 (public bool TryEvolve())",
+    "nodes": [
+      { "id": "node_micro_planet", "evidence": "Assets/Scripts/Core/GameLoop.cs:174 (EvolutionStage++)" }
+    ]
+  },
+  "resources": [
+    { "id": "res_biomass", "evidence": "Assets/Scripts/Core/GameLoop.cs:125 (public void CollectBiomass(int baseAmount, Vector3 worldPos))" }
+  ],
+  "products": [],
+  "ad_placements": [],
+  "flows": [],
+  "settings": [
+    { "name": "music_volume", "evidence": "Assets/Scripts/Core/AudioSynthesizer.cs:46 (public void SetMusicVolume(float normalized))" },
+    { "name": "sfx_volume", "evidence": "Assets/Scripts/Core/AudioSynthesizer.cs:52 (public void SetSfxVolume(float normalized))" }
+  ],
+  "identity": {
+    "posture": "unity_auth",
+    "checked": "Inspected Assets/PlayerAuthentication/PlayerAuthentication.cs and LiveFloorManager.cs.",
+    "evidence": "Assets/PlayerAuthentication/PlayerAuthentication.cs:46 (await AuthenticationService.Instance.SignInAnonymouslyAsync())"
+  },
+  "native_surfaces": [],
+  "iap": {
+    "surface": "none",
+    "unity_iap_version": "",
+    "callback_sites": []
+  },
+  "unknowns": []
+}
