@@ -31,7 +31,7 @@ namespace Primordia.Visuals
         private void Awake()
         {
             Instance = this;
-            _ringMesh = ProceduralMeshFactory.CreateShockwaveRingMesh(0.76f, 1.0f, 64);
+            _ringMesh = ProceduralMeshFactory.CreateShockwaveRingMesh(0.84f, 1.0f, 64);
             _unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
             BuildParticleBurst();
         }
@@ -53,10 +53,10 @@ namespace Primordia.Visuals
             main.playOnAwake = false;
             main.loop = false;
             main.duration = 1f;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 3.8f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.09f, 0.22f);
-            main.maxParticles = 240;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.72f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 3.4f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.30f);
+            main.maxParticles = 280;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
             var emission = _burstParticles.emission;
@@ -64,7 +64,7 @@ namespace Primordia.Visuals
 
             var shape = _burstParticles.shape;
             shape.shapeType = ParticleSystemShapeType.Sphere;
-            shape.radius = 0.22f;
+            shape.radius = 0.18f;
 
             var colorLife = _burstParticles.colorOverLifetime;
             colorLife.enabled = true;
@@ -72,56 +72,70 @@ namespace Primordia.Visuals
             grad.SetKeys(
                 new[]
                 {
-                    new GradientColorKey(PrimordiaPalette.S1BioCyan, 0f),
-                    new GradientColorKey(PrimordiaPalette.S1BioEmerald, 1f)
+                    new GradientColorKey(Color.white, 0f),
+                    new GradientColorKey(Color.white, 1f)
                 },
                 new[]
                 {
-                    new GradientAlphaKey(0.95f, 0f),
+                    new GradientAlphaKey(0.90f, 0f),
                     new GradientAlphaKey(0.0f, 1f)
                 }
             );
             colorLife.color = grad;
 
             var renderer = go.GetComponent<ParticleSystemRenderer>();
-            if (_unlitShader != null)
+            Shader spShader = Shader.Find("Primordia/SoftParticle");
+            if (spShader != null)
             {
-                Material pMat = new Material(_unlitShader);
-                pMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftRadialParticleTexture(64));
-                pMat.SetColor("_BaseColor", PrimordiaPalette.S1BioCyan * 2.4f);
-                pMat.SetFloat("_Surface", 1f);
-                pMat.SetFloat("_Blend", 2f); // Additive-like glow
-                pMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                pMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
-                pMat.SetInt("_ZWrite", 0);
-                pMat.renderQueue = 3100;
+                Material pMat = new Material(spShader);
+                pMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                pMat.SetColor("_BaseColor", Color.white);
+                pMat.SetFloat("_HdrScale", 1.15f);
+                pMat.SetFloat("_MaxHdr", 1.55f);
                 renderer.sharedMaterial = pMat;
             }
         }
 
-        public void SpawnPulse(Vector3 worldPos, float symbiosisFactor)
+        public void SpawnCollectPop(Vector3 worldPos, Color tint)
+        {
+            if (_burstParticles == null) return;
+            _burstParticles.transform.position = worldPos + Vector3.up * 0.08f;
+            var emit = new ParticleSystem.EmitParams
+            {
+                startColor = new Color(tint.r, tint.g, tint.b, 0.85f),
+                applyShapeToPosition = true
+            };
+            _burstParticles.Emit(emit, 6);
+        }
+
+        public void SpawnPulse(Vector3 worldPos, float maxRadius)
         {
             ActiveRing ring = AcquireRing();
             ring.go.SetActive(true);
-            ring.go.transform.position = worldPos + Vector3.up * 0.08f;
-            ring.go.transform.localScale = Vector3.one * 0.35f;
+            ring.go.transform.position = worldPos + Vector3.up * 0.10f;
+            ring.go.transform.localScale = Vector3.one * 0.5f;
             ring.age = 0f;
-            ring.duration = 0.92f;
-            ring.maxRadius = Mathf.Lerp(3.8f, 6.4f, symbiosisFactor);
-            ring.baseColor = Color.Lerp(PrimordiaPalette.S1BioCyan, PrimordiaPalette.S1BioEmerald, symbiosisFactor * 0.5f) * (3.6f + symbiosisFactor * 1.6f);
+            ring.duration = 0.68f;
+            ring.maxRadius = Mathf.Max(2.5f, maxRadius);
+            ring.baseColor = PrimordiaPalette.S1BioCyan * 1.45f;
 
             if (ring.flashLight != null)
             {
                 ring.flashLight.enabled = true;
                 ring.flashLight.color = PrimordiaPalette.S1BioCyan;
-                ring.flashLight.intensity = 4.5f + symbiosisFactor * 3.5f;
-                ring.flashLight.range = 6.5f + symbiosisFactor * 4f;
+                ring.flashLight.intensity = 2.0f;
+                ring.flashLight.range = Mathf.Clamp(maxRadius * 1.15f, 4f, 12f);
             }
 
             if (_burstParticles != null)
             {
-                _burstParticles.transform.position = worldPos + Vector3.up * 0.1f;
-                _burstParticles.Emit(Mathf.RoundToInt(18 + symbiosisFactor * 20));
+                _burstParticles.transform.position = worldPos + Vector3.up * 0.12f;
+                var emit = new ParticleSystem.EmitParams
+                {
+                    startColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.8f),
+                    applyShapeToPosition = true
+                };
+                _burstParticles.Emit(emit, 18);
             }
         }
 
@@ -154,7 +168,7 @@ namespace Primordia.Visuals
 
                 if (r.flashLight != null)
                 {
-                    r.flashLight.intensity = (1f - u) * 5.0f;
+                    r.flashLight.intensity = (1f - u) * 2.0f;
                 }
             }
         }
@@ -177,7 +191,7 @@ namespace Primordia.Visuals
             Material mat = _unlitShader != null ? new Material(_unlitShader) : new Material(Shader.Find("Sprites/Default"));
             mat.SetFloat("_Surface", 1f);
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             mat.SetInt("_ZWrite", 0);
             mat.renderQueue = 3105;
             mr.sharedMaterial = mat;

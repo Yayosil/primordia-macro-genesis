@@ -137,9 +137,17 @@ namespace Primordia.Visuals
 
         public static Texture2D CreateSoftRadialParticleTexture(int size = 128)
         {
+            return CreateSoftGlowCircleTexture(size);
+        }
+
+        /// <summary>
+        /// Textura circular con caida gaussiana suave hacia alfa 0 antes de los bordes (cero cuadrados duros).
+        /// </summary>
+        public static Texture2D CreateSoftGlowCircleTexture(int size = 128)
+        {
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
-                name = "Tex_SoftParticle",
+                name = "Tex_SoftGlowCircle",
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear
             };
@@ -152,8 +160,9 @@ namespace Primordia.Visuals
                     float u = (x / (float)(size - 1)) * 2f - 1f;
                     float v = (y / (float)(size - 1)) * 2f - 1f;
                     float d = Mathf.Sqrt(u * u + v * v);
-                    float a = Mathf.Clamp01(1f - d);
-                    a = a * a * (3f - 2f * a);
+                    float gauss = Mathf.Exp(-d * d * 4.2f);
+                    float edge = Mathf.SmoothStep(1.0f, 0.72f, d);
+                    float a = Mathf.Clamp01(gauss * edge);
                     pixels[y * size + x] = new Color(1f, 1f, 1f, a);
                 }
             }

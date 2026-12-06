@@ -1,15 +1,16 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using Primordia.Economy;
+using Primordia.Gameplay;
+using Primordia.Player;
 using Primordia.Visuals;
 
 namespace Primordia.Scales
 {
     /// <summary>
-    /// Motor Scale-Space Swapping preparado para los 5 actos espaciales (con Escala 1 y 2 conectadas):
-    /// ejecuta un zoom out volumetrico sin pantallas de carga usando niebla atmosferica, FOV y escalado simultaneo.
+    /// Motor Scale-Space Swapping preparado para los 5 actos espaciales (Escala 1 y 2 conectadas):
+    /// realiza zoom out volumetrico sin pantallas de carga transfiriendo jugador, nodos y camara.
     /// </summary>
     public class ScaleSpaceManager : MonoBehaviour
     {
@@ -40,24 +41,19 @@ namespace Primordia.Scales
                 Instance = null;
         }
 
-        private void Start()
+        private void OnEnable()
         {
             if (EconomyManager.Instance != null)
             {
-                EconomyManager.Instance.ChemicalPulseTriggered += OnChemicalPulse;
-                EconomyManager.Instance.MutationPurchased += OnMutationPurchased;
+                EconomyManager.Instance.UpgradePurchased -= OnUpgradePurchased;
+                EconomyManager.Instance.UpgradePurchased += OnUpgradePurchased;
             }
-
-            InitializeScaleState(1);
         }
 
         private void OnDisable()
         {
             if (EconomyManager.Instance != null)
-            {
-                EconomyManager.Instance.ChemicalPulseTriggered -= OnChemicalPulse;
-                EconomyManager.Instance.MutationPurchased -= OnMutationPurchased;
-            }
+                EconomyManager.Instance.UpgradePurchased -= OnUpgradePurchased;
         }
 
         public void RegisterScaleRigs(ScaleRig rig1, ScaleRig rig2)
@@ -90,9 +86,11 @@ namespace Primordia.Scales
             ScaleRig active = ActiveRig;
             if (active != null && active.Config != null)
             {
+                EconomyManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
+                PlayerOrganismController.Instance?.ConfigureForScale(_activeScaleIndex, active.Config, active.Obstacles);
+                ResourceNodeManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
                 OrbitalCameraRig.Instance?.ConfigureForScale(active.Config, snapImmediately: true);
                 VolumeAtmosphereController.Instance?.SetScaleImmediate(active.Config);
-                EconomyManager.Instance?.SetActiveScaleThreshold(_activeScaleIndex, active.Config.unlockBiomassThreshold);
             }
 
             ScaleChanged?.Invoke(_activeScaleIndex);
@@ -126,11 +124,16 @@ namespace Primordia.Scales
             if (toRig != null)
             {
                 toRig.OnScaleActivated();
-                toRig.SetTransitionScale(zoomingOut ? 4.2f : 0.08f);
+                toRig.SetTransitionScale(zoomingOut ? 3.8f : 0.08f);
             }
 
             if (toCfg != null)
+            {
                 OrbitalCameraRig.Instance?.ConfigureForScale(toCfg, snapImmediately: false);
+                PlayerOrganismController.Instance?.ConfigureForScale(toIdx, toCfg, toRig != null ? toRig.Obstacles : null);
+                EconomyManager.Instance?.ConfigureForScale(toIdx, toCfg);
+                ResourceNodeManager.Instance?.ConfigureForScale(toIdx, toCfg);
+            }
 
             float elapsed = 0f;
             float dur = Mathf.Max(1.0f, transitionDuration);
@@ -141,28 +144,24 @@ namespace Primordia.Scales
                 float u = Mathf.Clamp01(elapsed / dur);
                 float smooth = u * u * (3f - 2f * u);
 
-                // Puente de niebla acampanado en el punto medio para evitar cortes secos
                 float fogBridge = Mathf.Sin(u * Mathf.PI);
-                float fogSurge = fogBridge * 0.045f;
+                float fogSurge = fogBridge * 0.032f;
 
                 if (zoomingOut)
                 {
-                    // Escala 1 se encoge hacia la placa de Petri central de Escala 2 mientras Escala 2 converge a 1.0
                     fromRig?.SetTransitionScale(Mathf.Lerp(1.0f, 0.04f, Mathf.Pow(smooth, 0.72f)));
-                    toRig?.SetTransitionScale(Mathf.Lerp(4.2f, 1.0f, Mathf.Pow(smooth, 0.65f)));
+                    toRig?.SetTransitionScale(Mathf.Lerp(3.8f, 1.0f, Mathf.Pow(smooth, 0.65f)));
                 }
                 else
                 {
-                    // Zoom In inverso (para inspeccion [2] -> [1])
-                    fromRig?.SetTransitionScale(Mathf.Lerp(1.0f, 4.2f, Mathf.Pow(smooth, 1.15f)));
+                    fromRig?.SetTransitionScale(Mathf.Lerp(1.0f, 3.8f, Mathf.Pow(smooth, 1.15f)));
                     toRig?.SetTransitionScale(Mathf.Lerp(0.04f, 1.0f, Mathf.Pow(smooth, 0.85f)));
                 }
 
-                // Efecto volumetrico de lente durante el cruce de escala
                 float camZoomImpulse = zoomingOut
-                    ? 1f + Mathf.Sin(u * Mathf.PI) * 0.55f
-                    : 1f - Mathf.Sin(u * Mathf.PI) * 0.35f;
-                float fovImpulse = Mathf.Sin(u * Mathf.PI) * (zoomingOut ? 18f : -10f);
+                    ? 1f + Mathf.Sin(u * Mathf.PI) * 0.45f
+                    : 1f - Mathf.Sin(u * Mathf.PI) * 0.30f;
+                float fovImpulse = Mathf.Sin(u * Mathf.PI) * (zoomingOut ? 14f : -8f);
 
                 OrbitalCameraRig.Instance?.SetTransitionOverride(camZoomImpulse, fovImpulse);
                 VolumeAtmosphereController.Instance?.SetTransitionState(fromCfg, toCfg, smooth, fogSurge);
@@ -180,27 +179,16 @@ namespace Primordia.Scales
             OrbitalCameraRig.Instance?.SetTransitionOverride(1f, 0f);
 
             if (toCfg != null)
-            {
                 VolumeAtmosphereController.Instance?.SetScaleImmediate(toCfg);
-                EconomyManager.Instance?.SetActiveScaleThreshold(_activeScaleIndex, toCfg.unlockBiomassThreshold);
-            }
 
             _isTransitioning = false;
             ScaleChanged?.Invoke(_activeScaleIndex);
             TransitionStateChanged?.Invoke(false);
         }
 
-        private void OnChemicalPulse(Vector3 worldPos, double gained)
+        private void OnUpgradePurchased(UpgradeBranchId id, int newLevel)
         {
-            // Delegado directamente desde PrimordiaGameController a ActiveRig
-        }
-
-        private void OnMutationPurchased(MutationId id, int newLevel)
-        {
-            ActiveRig?.OnMutationUpgraded(id, newLevel);
-            // Notifica tambien a la escala vecina si es necesario al entrar luego
-            ScaleRig other = GetRig(_activeScaleIndex == 1 ? 2 : 1);
-            other?.OnMutationUpgraded(id, newLevel);
+            ActiveRig?.OnUpgradePurchased(id, newLevel);
         }
     }
 }

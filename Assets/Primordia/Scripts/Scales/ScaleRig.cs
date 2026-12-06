@@ -1,23 +1,26 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Primordia.Economy;
 
 namespace Primordia.Scales
 {
     /// <summary>
-    /// Clase base para cada diorama normalizado (1 a 100 unidades de Unity) dentro del patron Scale-Space Swapping.
+    /// Clase base para cada arena/diorama normalizado dentro del patron Scale-Space Swapping.
     /// </summary>
     public abstract class ScaleRig : MonoBehaviour
     {
         [SerializeField] private ScaleConfig scaleConfig;
-        [SerializeField] private Collider pulseSurfaceCollider;
+        [SerializeField] private List<Vector3> obstacles = new List<Vector3>();
 
         public ScaleConfig Config => scaleConfig;
-        public Collider PulseSurfaceCollider => pulseSurfaceCollider;
+        public IReadOnlyList<Vector3> Obstacles => obstacles;
 
-        public void SetConfig(ScaleConfig cfg, Collider surfaceCollider)
+        public void SetConfig(ScaleConfig cfg, List<Vector3> softObstacles = null)
         {
             scaleConfig = cfg;
-            pulseSurfaceCollider = surfaceCollider;
+            obstacles.Clear();
+            if (softObstacles != null)
+                obstacles.AddRange(softObstacles);
         }
 
         public virtual void OnScaleActivated()
@@ -36,7 +39,6 @@ namespace Primordia.Scales
             transform.localScale = Vector3.one * Mathf.Max(0.005f, uniformScale);
         }
 
-        public abstract void ReceiveChemicalPulse(Vector3 worldHitPoint);
-        public abstract void OnMutationUpgraded(MutationId id, int newLevel);
+        public abstract void OnUpgradePurchased(UpgradeBranchId id, int newLevel);
     }
 }

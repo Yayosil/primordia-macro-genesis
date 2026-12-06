@@ -25,13 +25,13 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _EmissionGain: 1.35
+    - _EmissionGain: 1.15
     - _MitosisPinch: 0
     - _PulseBoost: 0
     - _WobbleAmp: 0.05
     m_Colors:
-    - _CoreColor: {r: 0.377451, g: 1.25, b: 0.6666667, a: 1.25}
-    - _MembraneColor: {r: 0.055, g: 0.22, b: 0.27, a: 0.86}
-    - _RimColor: {r: 0.12254902, g: 1.2009804, b: 1.0588236, a: 1.25}
+    - _CoreColor: {r: 0.3019608, g: 1, b: 0.53333336, a: 1}
+    - _MembraneColor: {r: 0.055, g: 0.22, b: 0.27, a: 0.88}
+    - _RimColor: {r: 0.09803922, g: 0.9607843, b: 0.84705883, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

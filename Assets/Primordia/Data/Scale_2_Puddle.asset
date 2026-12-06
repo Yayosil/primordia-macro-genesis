@@ -15,22 +15,27 @@ MonoBehaviour:
   scaleIndex: 2
   shortName: CHARCO / ESTANQUE
   subtitle: "Laboratorio en ruinas \xB7 Escala en cent\xEDmetros"
-  unlockBiomassThreshold: 25000
-  backgroundColor: {r: 0.035, g: 0.055, b: 0.068, a: 1}
-  fogColor: {r: 0.068, g: 0.112, b: 0.122, a: 1}
-  fogDensity: 0.015
+  baseNodeYield: 25
+  ascensionBiomassRequired: 6500000
+  playableRadius: 36
+  zone1Radius: 14
+  zone2Radius: 25.5
+  playPlaneHeight: 0.55
+  backgroundColor: {r: 0.028, g: 0.048, b: 0.06, a: 1}
+  fogColor: {r: 0.052, g: 0.09, b: 0.1, a: 1}
+  fogDensity: 0.0085
   ambientSky: {r: 0.11, g: 0.22, b: 0.24, a: 1}
   ambientEquator: {r: 0.06, g: 0.1, b: 0.11, a: 1}
   ambientGround: {r: 0.03, g: 0.04, b: 0.05, a: 1}
-  baseBloomIntensity: 0.48
+  baseBloomIntensity: 0.38
   useMacroDepthOfField: 0
-  dofAperture: 6.5
-  dofFocalLength: 48
-  defaultDistance: 25
-  minDistance: 14
-  maxDistance: 38
-  baseFov: 45
-  pitchMin: 16
-  pitchMax: 72
-  defaultPitch: 32
-  defaultYaw: 28
+  dofAperture: 8
+  dofFocalLength: 42
+  defaultDistance: 28
+  minDistance: 16
+  maxDistance: 44
+  baseFov: 46
+  pitchMin: 36
+  pitchMax: 68
+  defaultPitch: 52
+  defaultYaw: 24

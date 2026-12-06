@@ -25,10 +25,10 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _FresnelPower: 2.6
+    - _FresnelPower: 3.6
     - _PulseProgress: -1
     - _PulseRadius: 6
-    - _Purity: 0
+    - _Purity: 0.35
     - _RippleAmp: 0.035
     - _RippleSpeed: 1.6
     - _SpecPower: 72
@@ -36,9 +36,9 @@ Material:
     m_Colors:
     - _AcidRimColor: {r: 0.76862746, g: 0.36078432, b: 0.14901961, a: 1}
     - _BioInnerColor: {r: 0.3019608, g: 1, b: 0.53333336, a: 1}
-    - _BioRimColor: {r: 0.13725491, g: 1.345098, b: 1.1858823, a: 1.4}
+    - _BioRimColor: {r: 0.09803922, g: 0.9607843, b: 0.84705883, a: 1}
     - _PulseOrigin: {r: 0, g: 0, b: 0, a: 0}
-    - _PureColor: {r: 0.047, g: 0.145, b: 0.175, a: 0.36}
-    - _ToxicColor: {r: 0.61960787, g: 0.5411765, b: 0.18039216, a: 0.56}
+    - _PureColor: {r: 0.047, g: 0.145, b: 0.175, a: 0.14}
+    - _ToxicColor: {r: 0.61960787, g: 0.5411765, b: 0.18039216, a: 0.2}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

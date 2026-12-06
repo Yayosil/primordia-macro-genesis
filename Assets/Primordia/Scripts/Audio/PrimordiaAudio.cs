@@ -19,9 +19,11 @@ namespace Primordia.Audio
 
         private AudioClip _ambientDroneClip;
         private AudioClip _liquidPulseClip;
+        private AudioClip _collectPopClip;
         private AudioClip _mutationChordClip;
         private AudioClip _scaleExpandClip;
         private AudioClip _uiSubtleClip;
+        private float _lastPopTime;
 
         public float AmbientVolume => ambientVolume;
         public float SfxVolume => sfxVolume;
@@ -89,6 +91,21 @@ namespace Primordia.Audio
             _ambientSource.Play();
         }
 
+        public void PlayAbsorptionPulse()
+        {
+            PlayLiquidPulse();
+        }
+
+        public void PlayCollectPop(int tier)
+        {
+            if (_muted || _sfxSource == null || _collectPopClip == null) return;
+            if (Time.unscaledTime - _lastPopTime < 0.065f) return;
+            _lastPopTime = Time.unscaledTime;
+            float basePitch = tier >= 3 ? 1.28f : (tier == 2 ? 1.10f : 0.94f);
+            _sfxSource.pitch = basePitch + Random.Range(-0.04f, 0.04f);
+            _sfxSource.PlayOneShot(_collectPopClip, (tier >= 3 ? 0.55f : 0.36f) * sfxVolume);
+        }
+
         public void PlayLiquidPulse()
         {
             if (_muted || _sfxSource == null || _liquidPulseClip == null) return;
@@ -122,6 +139,7 @@ namespace Primordia.Audio
             const int sr = 44100;
             _ambientDroneClip = CreateSubAquaticDrone("Primordia_AmbientDrone", sr, 8.0f);
             _liquidPulseClip = CreateLiquidPulse("Primordia_LiquidPulse", sr, 0.24f);
+            _collectPopClip = CreateLiquidPulse("Primordia_CollectPop", sr, 0.09f, 440f, 760f, 0.36f);
             _mutationChordClip = CreateHarmonicPad("Primordia_MutationChord", sr, new[] { 220f, 277.18f, 329.63f, 440f }, 0.72f);
             _scaleExpandClip = CreateScaleExpansionSweep("Primordia_ScaleExpand", sr, 2.2f);
             _uiSubtleClip = CreateLiquidPulse("Primordia_UiClick", sr, 0.055f, 520f, 290f, 0.22f);

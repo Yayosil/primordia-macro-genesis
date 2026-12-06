@@ -2,13 +2,13 @@ Shader "Primordia/MicrobeOrganism"
 {
     Properties
     {
-        _MembraneColor ("Membrane Color", Color) = (0.071, 0.137, 0.169, 0.78)
+        _MembraneColor ("Membrane Color", Color) = (0.06, 0.18, 0.22, 0.85)
         _RimColor ("Membrane Fresnel", Color) = (0.098, 0.961, 0.847, 1.0)
         _CoreColor ("Core Emission", Color) = (0.098, 0.961, 0.847, 1.0)
-        _EmissionGain ("Emission Gain (HDR)", Range(0, 6)) = 2.2
+        _EmissionGain ("Emission Gain (HDR)", Range(0, 3)) = 1.15
         _MitosisPinch ("Mitosis Pinch", Range(0, 1)) = 0.0
-        _WobbleAmp ("Organic Wobble", Float) = 0.05
-        _PulseBoost ("Pulse Boost", Range(0, 3)) = 0.0
+        _WobbleAmp ("Organic Wobble", Float) = 0.04
+        _PulseBoost ("Pulse Boost", Range(0, 2)) = 0.0
     }
 
     SubShader
@@ -85,7 +85,6 @@ Shader "Primordia/MicrobeOrganism"
                     mitosis = max(mitosis, UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceMitosis));
                 #endif
 
-                // Visual mitosis deformation: elongate along Z and pinch waist at Z=0
                 if (mitosis > 0.001)
                 {
                     float waist = exp(-pos.z * pos.z * 7.5);
@@ -93,7 +92,6 @@ Shader "Primordia/MicrobeOrganism"
                     pos.z *= (1.0 + mitosis * 0.65);
                 }
 
-                // Subtle organic swimming undulation along body axis
                 float t = _Time.y * 5.2;
                 pos.x += sin(t + pos.z * 3.8) * _WobbleAmp * saturate(abs(pos.z) + 0.25);
 
@@ -123,18 +121,20 @@ Shader "Primordia/MicrobeOrganism"
                     if (tCol.a > 0.01) instTint = tCol;
                 #endif
 
-                // Nucleo interno localizado y definido (evita saturacion blanca al agruparse celulas)
-                float radialDist = length(IN.localPos * float3(2.1, 2.1, 0.95));
+                float radialDist = length(IN.localPos * float3(2.2, 2.2, 1.0));
                 float coreMask = exp(-radialDist * radialDist * 6.5);
 
                 float3 coreCol = _CoreColor.rgb * instTint.rgb;
-                float hdrGain = (_EmissionGain * 0.72) + boost * 0.85;
+                float hdrGain = (_EmissionGain * 0.85) + boost * 0.45;
 
-                float3 color = _MembraneColor.rgb * (0.55 + 0.65 * ndotv);
-                color += _RimColor.rgb * fresnel * (1.05 + boost * 0.45);
+                float3 color = _MembraneColor.rgb * (0.55 + 0.55 * ndotv);
+                color += _RimColor.rgb * instTint.rgb * fresnel * (0.85 + boost * 0.25);
                 color += coreCol * coreMask * hdrGain;
 
-                float alpha = saturate(_MembraneColor.a * 0.82 + fresnel * 0.48 + coreMask * 0.35);
+                // Tope HDR estricto para preservar tono cian/esmeralda/dorado sin quemar a blanco
+                color = min(color, float3(1.85, 1.85, 1.85));
+
+                float alpha = saturate(_MembraneColor.a * 0.88 + fresnel * 0.42 + coreMask * 0.30);
                 color = MixFog(color, IN.fogFactor);
                 return half4(color, alpha);
             }

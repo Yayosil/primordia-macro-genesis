@@ -119,23 +119,25 @@ namespace Primordia.Visuals
                 targetCamera.backgroundColor = bg;
             }
 
-            float bioFactor = EconomyManager.Instance != null ? EconomyManager.Instance.BioluminescenceFactor : 0.25f;
+            float masteryRatio = EconomyManager.Instance != null ? EconomyManager.Instance.MasteredBranchCount / 6f : 0f;
             if (_bloom != null)
             {
                 _bloom.active = true;
-                _bloom.threshold.Override(1.08f);
+                _bloom.threshold.Override(1.25f);
+                _bloom.clamp.Override(3.2f);
+                _bloom.scatter.Override(0.55f);
                 float baseBloom = Mathf.Lerp(a.baseBloomIntensity, b.baseBloomIntensity, _blend);
-                _bloom.intensity.Override(baseBloom + bioFactor * 0.42f);
+                _bloom.intensity.Override(Mathf.Clamp(baseBloom + masteryRatio * 0.08f, 0.35f, 0.52f));
             }
 
             if (_dof != null)
             {
                 _dof.active = true;
                 _dof.mode.Override(DepthOfFieldMode.Bokeh);
-                _dof.focusDistance.Override(Mathf.Max(1.8f, focusDist));
-                float aperture = Mathf.Lerp(a.dofAperture, b.dofAperture, _blend) + _transitionFogSurge * 24f;
+                _dof.focusDistance.Override(Mathf.Max(3.0f, focusDist));
+                float aperture = Mathf.Lerp(a.dofAperture, b.dofAperture, _blend) + _transitionFogSurge * 18f;
                 float focalLen = Mathf.Lerp(a.dofFocalLength, b.dofFocalLength, _blend);
-                _dof.aperture.Override(Mathf.Clamp(aperture, 1.4f, 16f));
+                _dof.aperture.Override(Mathf.Clamp(aperture, 3.5f, 16f));
                 _dof.focalLength.Override(focalLen);
             }
 

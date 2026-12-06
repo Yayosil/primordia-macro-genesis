@@ -1,12 +1,11 @@
 using System;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using Primordia.Audio;
 using Primordia.Economy;
+using Primordia.Persistence;
 using Primordia.Scales;
-using Primordia.Visuals;
 
 namespace Primordia.Core
 {
@@ -19,15 +18,12 @@ namespace Primordia.Core
 
     /// <summary>
     /// Controlador principal 100% PC de PRIMORDIA: Macro-Genesis.
-    /// Gestiona estados (Titulo vivo -> Simulacion -> Pausa ESC), clic izquierdo para Pulso Quimico 3D
-    /// y atajos [1]/[2] de inspeccion escalar.
+    /// Gestiona estados, carga de autoguardado local, pausa [ESC], evolucion por maestria y atajos de Director ([1]/[2]/F9).
     /// </summary>
     [DefaultExecutionOrder(-90)]
     public class PrimordiaGameController : MonoBehaviour
     {
         public static PrimordiaGameController Instance { get; private set; }
-
-        [SerializeField] private Camera mainCamera;
 
         public PrimordiaMode Mode { get; private set; } = PrimordiaMode.Title;
 
@@ -37,8 +33,6 @@ namespace Primordia.Core
         {
             Instance = this;
             Time.timeScale = 1f;
-            if (mainCamera == null)
-                mainCamera = Camera.main;
         }
 
         private void OnDestroy()
@@ -47,18 +41,31 @@ namespace Primordia.Core
                 Instance = null;
         }
 
+        private void Start()
+        {
+            int startScale = 1;
+            PrimordiaSaveData save = SaveSystem.Instance != null ? SaveSystem.Instance.LoadIfExists() : null;
+            if (save != null)
+            {
+                startScale = Mathf.Clamp(save.activeScaleIndex, 1, 2);
+                EconomyManager.Instance?.ApplyLoadedState(save.biomass, save.totalBiomass, save.playTimeSeconds, save.scale1Levels, save.scale2Levels);
+                if (PrimordiaAudio.Instance != null)
+                {
+                    PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
+                    PrimordiaAudio.Instance.SetSfxVolume(save.sfxVolume);
+                    PrimordiaAudio.Instance.SetMuted(save.isMuted);
+                }
+            }
+
+            ScaleSpaceManager.Instance?.InitializeScaleState(startScale);
+        }
+
         private void Update()
         {
-            if (mainCamera == null)
-                mainCamera = Camera.main;
-
             HandleKeyboardShortcuts();
 
-            if (Mode != PrimordiaMode.Playing)
-                return;
-
-            EconomyManager.Instance?.Tick(Time.deltaTime);
-            HandleLeftClickPulse();
+            if (Mode == PrimordiaMode.Playing)
+                EconomyManager.Instance?.TickPlayTime(Time.deltaTime);
         }
 
         public void BeginGenesis()
@@ -74,6 +81,7 @@ namespace Primordia.Core
         {
             if (Mode == PrimordiaMode.Playing)
             {
+                SaveSystem.Instance?.SaveNow();
                 Mode = PrimordiaMode.Paused;
                 Time.timeScale = 0f;
                 ModeChanged?.Invoke(Mode);
@@ -86,8 +94,10 @@ namespace Primordia.Core
             }
         }
 
-        public void RestartSimulation()
+        public void ResetProgressAndRestart()
         {
+            SaveSystem.Instance?.DeleteSaveFile();
+            EconomyManager.Instance?.ResetRun();
             Time.timeScale = 1f;
             Scene active = SceneManager.GetActiveScene();
             SceneManager.LoadScene(active.buildIndex);
@@ -99,7 +109,9 @@ namespace Primordia.Core
             if (ScaleSpaceManager.Instance == null || EconomyManager.Instance == null) return;
             if (!EconomyManager.Instance.CanExpandScale) return;
 
+            EconomyManager.Instance.ConsumeAscensionCost();
             ScaleSpaceManager.Instance.TransitionToScale(2);
+            SaveSystem.Instance?.SaveNow();
             PrimordiaAudio.Instance?.PlayScaleExpansion();
         }
 
@@ -121,58 +133,18 @@ namespace Primordia.Core
                 return;
             }
 
-            // Atajos [1] y [2] para inspeccion rapida del Director en Play Mode
             if (Mode == PrimordiaMode.Playing)
             {
                 if (kb.digit1Key.wasPressedThisFrame)
                     InspectScale(1);
                 else if (kb.digit2Key.wasPressedThisFrame)
                     InspectScale(2);
+                else if (kb.f9Key.wasPressedThisFrame)
+                {
+                    EconomyManager.Instance?.GrantDebugBiomass();
+                    PrimordiaAudio.Instance?.PlayUiClick();
+                }
             }
-        }
-
-        private void HandleLeftClickPulse()
-        {
-            Mouse mouse = Mouse.current;
-            if (mouse == null || !mouse.leftButton.wasPressedThisFrame)
-                return;
-
-            // No disparar pulso 3D cuando el cursor hace clic sobre paneles de UI
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
-                return;
-
-            if (mainCamera == null || ScaleSpaceManager.Instance == null)
-                return;
-
-            ScaleRig activeRig = ScaleSpaceManager.Instance.ActiveRig;
-            if (activeRig == null)
-                return;
-
-            Vector2 mousePos = mouse.position.ReadValue();
-            Ray ray = mainCamera.ScreenPointToRay(mousePos);
-
-            Collider targetCollider = activeRig.PulseSurfaceCollider;
-            Vector3 hitPoint;
-            if (targetCollider != null && targetCollider.Raycast(ray, out RaycastHit hit, 250f))
-            {
-                hitPoint = hit.point;
-            }
-            else if (Physics.Raycast(ray, out RaycastHit anyHit, 250f))
-            {
-                hitPoint = anyHit.point;
-            }
-            else
-            {
-                Plane fallbackPlane = new Plane(Vector3.up, Vector3.zero);
-                if (!fallbackPlane.Raycast(ray, out float enter))
-                    return;
-                hitPoint = ray.GetPoint(enter);
-            }
-
-            EconomyManager.Instance?.TriggerChemicalPulse(hitPoint);
-            activeRig.ReceiveChemicalPulse(hitPoint);
-            ShockwavePulseEffect.Instance?.SpawnPulse(hitPoint, EconomyManager.Instance != null ? EconomyManager.Instance.BioluminescenceFactor : 0.25f);
-            PrimordiaAudio.Instance?.PlayLiquidPulse();
         }
     }
 }

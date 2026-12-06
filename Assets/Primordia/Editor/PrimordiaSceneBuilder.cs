@@ -8,6 +8,9 @@ using UnityEngine.Rendering.Universal;
 using Primordia.Audio;
 using Primordia.Core;
 using Primordia.Economy;
+using Primordia.Gameplay;
+using Primordia.Persistence;
+using Primordia.Player;
 using Primordia.Scales;
 using Primordia.UI;
 using Primordia.Visuals;
@@ -16,6 +19,8 @@ namespace Primordia.Editor
 {
     /// <summary>
     /// Constructor determinista de escena y activos para PRIMORDIA: Macro-Genesis (PC URP).
+    /// Configura las 6 ramas de mejora (~60 min/escala), Bloom contenido, particulas circulares suaves,
+    /// arenas navegables de 3 zonas, jugador evolutivo, ResourceNodeManager y SaveSystem.
     /// </summary>
     public static class PrimordiaSceneBuilder
     {
@@ -34,101 +39,129 @@ namespace Primordia.Editor
             ConfigurePcProjectSettings();
             ConfigureVolumeProfile();
 
-            // 1. ScriptableObjects de Mutaciones y Escalas
-            List<MutationDefinition> mutations = CreateMutationAssets();
+            // 1. ScriptableObjects de las 6 ramas y las 2 escalas conectadas
+            List<UpgradeBranchDefinition> branches = CreateUpgradeBranchAssets();
             ScaleConfig scale1Cfg = CreateScaleConfigAsset("Scale_1_Microscopic", 1, "MICROSCÓPICA",
-                "Placa de Petri fracturada · Escala en micras", 250.0,
-                PrimordiaPalette.S1BgAbyssal,
-                new Color(0.045f, 0.095f, 0.118f, 1f), 0.022f,
-                new Color(0.08f, 0.22f, 0.25f, 1f), new Color(0.04f, 0.10f, 0.12f, 1f), new Color(0.02f, 0.04f, 0.05f, 1f),
-                0.56f, true, 2.0f, 94f, 11.8f, 6.2f, 19.5f, 38f);
+                "Placa de Petri fracturada · Escala en micras",
+                baseYield: 1.0, ascensionReq: 250000.0,
+                playableR: 26.0f, z1R: 10.5f, z2R: 18.5f, planeY: 0.35f,
+                bg: PrimordiaPalette.S1BgAbyssal,
+                fog: new Color(0.036f, 0.075f, 0.095f, 1f), fogDens: 0.011f,
+                ambSky: new Color(0.09f, 0.22f, 0.26f, 1f), ambEq: new Color(0.05f, 0.11f, 0.13f, 1f), ambGrd: new Color(0.02f, 0.04f, 0.05f, 1f),
+                bloom: 0.42f, macroDof: true, aperture: 5.4f, focalLen: 52f,
+                defDist: 20.0f, minDist: 12.0f, maxDist: 32.0f, fov: 44f);
 
             ScaleConfig scale2Cfg = CreateScaleConfigAsset("Scale_2_Puddle", 2, "CHARCO / ESTANQUE",
-                "Laboratorio en ruinas · Escala en centímetros", 25000.0,
-                new Color(0.035f, 0.055f, 0.068f, 1f),
-                new Color(0.068f, 0.112f, 0.122f, 1f), 0.015f,
-                new Color(0.11f, 0.22f, 0.24f, 1f), new Color(0.06f, 0.10f, 0.11f, 1f), new Color(0.03f, 0.04f, 0.05f, 1f),
-                0.48f, false, 6.5f, 48f, 25.0f, 14.0f, 38.0f, 45f);
+                "Laboratorio en ruinas · Escala en centímetros",
+                baseYield: 25.0, ascensionReq: 6500000.0,
+                playableR: 36.0f, z1R: 14.0f, z2R: 25.5f, planeY: 0.55f,
+                bg: new Color(0.028f, 0.048f, 0.060f, 1f),
+                fog: new Color(0.052f, 0.090f, 0.100f, 1f), fogDens: 0.0085f,
+                ambSky: new Color(0.11f, 0.22f, 0.24f, 1f), ambEq: new Color(0.06f, 0.10f, 0.11f, 1f), ambGrd: new Color(0.03f, 0.04f, 0.05f, 1f),
+                bloom: 0.38f, macroDof: false, aperture: 8.0f, focalLen: 42f,
+                defDist: 28.0f, minDist: 16.0f, maxDist: 44.0f, fov: 46f);
 
-            // 2. Texturas y Mallas procedurales serializadas en disco
+            // 2. Texturas y mallas procedurales
             Texture2D texPetri = SaveTextureAsset(ProceduralTextureFactory.CreatePetriGlassTexture(512), "Tex_PetriGlass");
             Texture2D texConcrete = SaveTextureAsset(ProceduralTextureFactory.CreateCrackedConcreteTexture(512), "Tex_CrackedConcrete");
             Texture2D texRust = SaveTextureAsset(ProceduralTextureFactory.CreateRustMetalTexture(256), "Tex_RustMetal");
-            Texture2D texSoftParticle = SaveTextureAsset(ProceduralTextureFactory.CreateSoftRadialParticleTexture(128), "Tex_SoftParticle");
+            Texture2D texSoftGlow = SaveTextureAsset(ProceduralTextureFactory.CreateSoftGlowCircleTexture(128), "Tex_SoftGlowCircle");
 
-            Mesh dropletMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(4.4f, 2.75f), "Mesh_BioDroplet");
-            Mesh bacillusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBacillusBodyMesh(), "Mesh_BacillusBody");
-            Mesh flagellumMesh = SaveMeshAsset(ProceduralMeshFactory.CreateTaperedFlagellumMesh(), "Mesh_Flagellum");
-            Mesh petriDiscMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(9.2f, 64), "Mesh_PetriDisc");
-            Mesh puddleDiscMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(13.5f, 64), "Mesh_PuddleDisc");
-            Mesh basinFloorMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(32.0f, 64), "Mesh_BasinFloor");
-            Mesh pipeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateCorrodedPipeMesh(5.2f, 0.36f, 0.38f), "Mesh_CorrodedPipe");
+            Mesh petriArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(28.5f, 72), "Mesh_PetriArenaFloor");
+            Mesh dropletMeniscusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(27.8f, 4.2f, 22, 56), "Mesh_BioDropletMeniscus");
+            Mesh bacillusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBacillusBodyMesh(0.24f, 0.42f, 18, 20), "Mesh_BacillusBody");
+            Mesh flagellumMesh = SaveMeshAsset(ProceduralMeshFactory.CreateTaperedFlagellumMesh(0.95f, 0.055f, 12, 8), "Mesh_Flagellum");
+            Mesh crystalMesh = SaveMeshAsset(ProceduralMeshFactory.CreateResourceCrystalMesh(0.36f, 0.62f), "Mesh_ResourceCrystal");
+            Mesh ringMesh = SaveMeshAsset(ProceduralMeshFactory.CreateThinRingMesh(0.962f, 1.0f, 64), "Mesh_AbsorptionRing");
+
+            Mesh puddleArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(36.0f, 72), "Mesh_PuddleArenaWater");
+            Mesh basinFloorMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(54.0f, 72), "Mesh_BasinFloor");
+            Mesh pipeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateCorrodedPipeMesh(7.2f, 0.45f, 0.48f), "Mesh_CorrodedPipe");
             Mesh algaeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAlgaeClusterMesh(5), "Mesh_AlgaeCluster");
+            Mesh miniPetriDiscMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(9.2f, 48), "Mesh_PetriDisc");
             Mesh miniDropletMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(0.75f, 0.45f, 16, 24), "Mesh_MiniDroplet");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Mesh sphereMesh = tmpSphere.GetComponent<MeshFilter>().sharedMesh;
             Object.DestroyImmediate(tmpSphere);
 
-            // 3. Materiales URP y Custom HLSL
+            // 3. Materiales URP y HLSL (con tope HDR y particulas circulares suaves)
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            Shader softPartShader = Shader.Find("Primordia/SoftParticle");
+
+            Material matScale1Floor = CreateOrUpdateMaterial("Mat_Scale1ArenaFloor", Shader.Find("Primordia/ZoneArenaFloor"), m =>
+            {
+                m.SetTexture("_BaseMap", texPetri);
+                m.SetColor("_SafeColor", new Color(0.055f, 0.115f, 0.145f, 1f));
+                m.SetColor("_MidColor", new Color(0.065f, 0.180f, 0.155f, 1f));
+                m.SetColor("_ToxicColor", new Color(0.265f, 0.185f, 0.052f, 1f));
+                m.SetColor("_RingColorSafe", PrimordiaPalette.S1BioCyan);
+                m.SetColor("_RingColorToxic", PrimordiaPalette.S1ToxinAcid);
+                m.SetFloat("_Zone1Radius", scale1Cfg.zone1Radius);
+                m.SetFloat("_Zone2Radius", scale1Cfg.zone2Radius);
+                m.SetFloat("_MaxRadius", 28.5f);
+                m.SetFloat("_ResistanceFactor", 0f);
+            });
+
             Material matDroplet = CreateOrUpdateMaterial("Mat_BioDroplet", Shader.Find("Primordia/BioDroplet"), m =>
             {
-                m.SetColor("_ToxicColor", new Color(PrimordiaPalette.S1ToxinAmber.r, PrimordiaPalette.S1ToxinAmber.g, PrimordiaPalette.S1ToxinAmber.b, 0.56f));
+                m.SetColor("_ToxicColor", new Color(PrimordiaPalette.S1ToxinAmber.r, PrimordiaPalette.S1ToxinAmber.g, PrimordiaPalette.S1ToxinAmber.b, 0.20f));
                 m.SetColor("_AcidRimColor", PrimordiaPalette.S1ToxinAcid);
-                m.SetColor("_PureColor", new Color(0.047f, 0.145f, 0.175f, 0.36f));
-                m.SetColor("_BioRimColor", PrimordiaPalette.S1BioCyan * 1.4f);
+                m.SetColor("_PureColor", new Color(0.047f, 0.145f, 0.175f, 0.14f));
+                m.SetColor("_BioRimColor", PrimordiaPalette.S1BioCyan);
                 m.SetColor("_BioInnerColor", PrimordiaPalette.S1BioEmerald);
-                m.SetFloat("_Purity", 0f);
+                m.SetFloat("_Purity", 0.35f);
                 m.SetFloat("_Symbiosis", 0.25f);
+                m.SetFloat("_FresnelPower", 3.6f);
             });
 
-            Material matMicrobe = CreateOrUpdateMaterial("Mat_MicrobeHero", Shader.Find("Primordia/MicrobeOrganism"), m =>
+            Material matOrganism = CreateOrUpdateMaterial("Mat_MicrobeHero", Shader.Find("Primordia/MicrobeOrganism"), m =>
             {
                 m.enableInstancing = true;
-                m.SetColor("_MembraneColor", new Color(0.055f, 0.22f, 0.27f, 0.86f));
-                m.SetColor("_RimColor", PrimordiaPalette.S1BioCyan * 1.25f);
-                m.SetColor("_CoreColor", PrimordiaPalette.S1BioEmerald * 1.25f);
-                m.SetFloat("_EmissionGain", 1.35f);
+                m.SetColor("_MembraneColor", new Color(0.055f, 0.22f, 0.27f, 0.88f));
+                m.SetColor("_RimColor", PrimordiaPalette.S1BioCyan);
+                m.SetColor("_CoreColor", PrimordiaPalette.S1BioEmerald);
+                m.SetFloat("_EmissionGain", 1.15f);
             });
 
-            Material matSporeInst = CreateOrUpdateMaterial("Mat_SporeInstanced", Shader.Find("Primordia/MicrobeOrganism"), m =>
+            Material matRingUnlit = CreateOrUpdateMaterial("Mat_AbsorptionRing", Shader.Find("Universal Render Pipeline/Unlit"), m =>
             {
-                m.enableInstancing = true;
-                m.SetColor("_MembraneColor", new Color(0.08f, 0.24f, 0.28f, 0.85f));
-                m.SetColor("_RimColor", PrimordiaPalette.S1BioCyan * 1.2f);
-                m.SetColor("_CoreColor", PrimordiaPalette.S1BioCyan * 1.5f);
-                m.SetFloat("_EmissionGain", 1.55f);
+                m.SetColor("_BaseColor", new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.42f));
+                m.SetFloat("_Surface", 1f);
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                m.SetInt("_ZWrite", 0);
+                m.SetInt("_Cull", (int)CullMode.Off);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.renderQueue = 3020;
             });
 
-            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
-            Shader urpUnlit = Shader.Find("Universal Render Pipeline/Unlit");
+            Material matGlassShard = CreateOrUpdateMaterial("Mat_PetriShard", urpLit, m =>
+            {
+                m.SetColor("_BaseColor", new Color(0.18f, 0.36f, 0.42f, 0.45f));
+                m.SetFloat("_Surface", 1f);
+                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                m.SetInt("_ZWrite", 0);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.renderQueue = 2950;
+                m.SetFloat("_Smoothness", 0.92f);
+                m.SetFloat("_Metallic", 0.1f);
+            });
 
             Material matPetriBase = CreateOrUpdateMaterial("Mat_PetriGlass", urpLit, m =>
             {
                 m.SetTexture("_BaseMap", texPetri);
                 m.SetColor("_BaseColor", Color.white);
                 m.SetFloat("_Metallic", 0.15f);
-                m.SetFloat("_Smoothness", 0.86f);
-            });
-
-            Material matGlassShard = CreateOrUpdateMaterial("Mat_PetriShard", urpLit, m =>
-            {
-                m.SetColor("_BaseColor", new Color(0.18f, 0.36f, 0.42f, 0.48f));
-                m.SetFloat("_Surface", 1f);
-                m.SetFloat("_Blend", 0f);
-                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                m.SetInt("_ZWrite", 0);
-                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                m.renderQueue = 2950;
-                m.SetFloat("_Smoothness", 0.94f);
-                m.SetFloat("_Metallic", 0.1f);
+                m.SetFloat("_Smoothness", 0.82f);
             });
 
             Material matConcrete = CreateOrUpdateMaterial("Mat_ConcreteSlab", urpLit, m =>
             {
                 m.SetTexture("_BaseMap", texConcrete);
-                m.SetColor("_BaseColor", new Color(1.1f, 1.15f, 1.18f, 1f));
+                m.SetColor("_BaseColor", new Color(1.05f, 1.10f, 1.14f, 1f));
                 m.SetTextureScale("_BaseMap", new Vector2(2f, 2f));
                 m.SetFloat("_Metallic", 0.04f);
                 m.SetFloat("_Smoothness", 0.34f);
@@ -137,129 +170,122 @@ namespace Primordia.Editor
             Material matRustPipe = CreateOrUpdateMaterial("Mat_RustPipe", urpLit, m =>
             {
                 m.SetTexture("_BaseMap", texRust);
-                m.SetColor("_BaseColor", new Color(1.35f, 1.15f, 1.05f, 1f));
+                m.SetColor("_BaseColor", new Color(1.30f, 1.12f, 1.02f, 1f));
                 m.SetFloat("_Metallic", 0.45f);
-                m.SetFloat("_Smoothness", 0.42f);
+                m.SetFloat("_Smoothness", 0.40f);
             });
 
             Material matPuddleWater = CreateOrUpdateMaterial("Mat_PuddleWater", Shader.Find("Primordia/PuddleWater"), m =>
             {
-                m.SetColor("_ToxicWaterColor", new Color(PrimordiaPalette.S2WaterToxic.r, PrimordiaPalette.S2WaterToxic.g, PrimordiaPalette.S2WaterToxic.b, 0.88f));
-                m.SetColor("_ClearWaterColor", new Color(PrimordiaPalette.S2WaterPure.r, PrimordiaPalette.S2WaterPure.g, PrimordiaPalette.S2WaterPure.b, 0.74f));
-                m.SetColor("_AlgaeGlowColor", PrimordiaPalette.S2AlgaeBio * 1.5f);
-                m.SetFloat("_Purity", 0.2f);
-                m.SetFloat("_Symbiosis", 0.35f);
+                m.SetColor("_ToxicWaterColor", new Color(0.14f, 0.21f, 0.13f, 0.86f));
+                m.SetColor("_ClearWaterColor", new Color(0.055f, 0.26f, 0.31f, 0.82f));
+                m.SetColor("_ToxicZoneTint", new Color(0.38f, 0.26f, 0.07f, 0.90f));
+                m.SetColor("_AlgaeGlowColor", new Color(0.20f, 0.80f, 0.46f, 1f));
+                m.SetColor("_RingColorSafe", PrimordiaPalette.S1BioCyan);
+                m.SetColor("_RingColorToxic", PrimordiaPalette.S1ToxinAcid);
+                m.SetFloat("_Zone1Radius", scale2Cfg.zone1Radius);
+                m.SetFloat("_Zone2Radius", scale2Cfg.zone2Radius);
+                m.SetFloat("_MaxRadius", scale2Cfg.playableRadius);
+                m.SetFloat("_Purity", 0.35f);
+                m.SetFloat("_Symbiosis", 0.25f);
+                m.SetFloat("_ResistanceFactor", 0f);
             });
 
             Material matAlgaeGlow = CreateOrUpdateMaterial("Mat_AlgaeGlow", Shader.Find("Primordia/MicrobeOrganism"), m =>
             {
-                m.SetColor("_MembraneColor", new Color(0.08f, 0.34f, 0.25f, 0.92f));
-                m.SetColor("_RimColor", PrimordiaPalette.S2AlgaeBio * 1.4f);
-                m.SetColor("_CoreColor", PrimordiaPalette.S2AlgaeBio * 1.8f);
-                m.SetFloat("_EmissionGain", 1.5f);
+                m.SetColor("_MembraneColor", new Color(0.08f, 0.32f, 0.24f, 0.92f));
+                m.SetColor("_RimColor", PrimordiaPalette.S2AlgaeBio);
+                m.SetColor("_CoreColor", PrimordiaPalette.S2AlgaeBio);
+                m.SetFloat("_EmissionGain", 0.95f);
                 m.SetFloat("_WobbleAmp", 0.015f);
             });
 
-            Material matToxinParticle = CreateOrUpdateMaterial("Mat_ToxinParticle", urpUnlit, m =>
+            Material matToxinParticle = CreateOrUpdateMaterial("Mat_ToxinParticle", softPartShader, m =>
             {
-                m.SetTexture("_BaseMap", texSoftParticle);
+                m.SetTexture("_BaseMap", texSoftGlow);
                 m.SetColor("_BaseColor", new Color(PrimordiaPalette.S1ToxinAmber.r, PrimordiaPalette.S1ToxinAmber.g, PrimordiaPalette.S1ToxinAmber.b, 0.65f));
-                m.SetFloat("_Surface", 1f);
-                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                m.SetInt("_ZWrite", 0);
-                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                m.renderQueue = 3050;
+                m.SetFloat("_HdrScale", 1.0f);
+                m.SetFloat("_MaxHdr", 1.25f);
+                m.SetFloat("_Softness", 4.0f);
             });
 
-            Material matBioParticle = CreateOrUpdateMaterial("Mat_BioParticle", urpUnlit, m =>
+            Material matBioParticle = CreateOrUpdateMaterial("Mat_BioParticle", softPartShader, m =>
             {
-                m.SetTexture("_BaseMap", texSoftParticle);
-                m.SetColor("_BaseColor", PrimordiaPalette.S1BioCyan * 2.2f);
-                m.SetFloat("_Surface", 1f);
-                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                m.SetInt("_DstBlend", (int)BlendMode.One);
-                m.SetInt("_ZWrite", 0);
-                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                m.renderQueue = 3080;
+                m.SetTexture("_BaseMap", texSoftGlow);
+                m.SetColor("_BaseColor", new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.72f));
+                m.SetFloat("_HdrScale", 1.2f);
+                m.SetFloat("_MaxHdr", 1.55f);
+                m.SetFloat("_Softness", 4.2f);
             });
 
             // 4. Nueva escena limpia
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Camara Principal + Cinemachine Brain
             var mainCamGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var mainCam = mainCamGo.AddComponent<Camera>();
             mainCam.clearFlags = CameraClearFlags.SolidColor;
             mainCam.backgroundColor = PrimordiaPalette.S1BgAbyssal;
             mainCam.nearClipPlane = 0.25f;
-            mainCam.farClipPlane = 450f;
+            mainCam.farClipPlane = 500f;
             var urpCamData = mainCamGo.AddComponent<UniversalAdditionalCameraData>();
             urpCamData.renderPostProcessing = true;
             urpCamData.volumeLayerMask = -1;
             mainCamGo.AddComponent<CinemachineBrain>();
             mainCamGo.AddComponent<AudioListener>();
 
-            // Orbit Target y CinemachineCamera
             var orbitTarget = new GameObject("OrbitTarget");
-            orbitTarget.transform.position = new Vector3(0f, 1.05f, 0f);
+            orbitTarget.transform.position = Vector3.zero;
 
             var vcamGo = new GameObject("PrimordiaOrbitVCam");
             var vcam = vcamGo.AddComponent<CinemachineCamera>();
             vcam.Priority = 20;
             var lens = vcam.Lens;
-            lens.FieldOfView = 38f;
+            lens.FieldOfView = 44f;
             lens.NearClipPlane = 0.25f;
-            lens.FarClipPlane = 450f;
+            lens.FarClipPlane = 500f;
             vcam.Lens = lens;
 
-            // Global Volume
             var volGo = new GameObject("Global Volume");
             var vol = volGo.AddComponent<Volume>();
             vol.isGlobal = true;
             vol.sharedProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset");
 
-            // Iluminacion Cientifica Oscura + Sub-iluminacion Bioluminiscente
+            // Iluminacion equilibrada (sin quemar centros)
             var keyLightGo = new GameObject("KeyLabLight");
             var keyLight = keyLightGo.AddComponent<Light>();
             keyLight.type = LightType.Directional;
-            keyLight.color = new Color(0.62f, 0.88f, 0.96f, 1f);
-            keyLight.intensity = 1.45f;
+            keyLight.color = new Color(0.65f, 0.88f, 0.96f, 1f);
+            keyLight.intensity = 1.25f;
             keyLight.shadows = LightShadows.Soft;
-            keyLightGo.transform.rotation = Quaternion.Euler(48f, -34f, 0f);
+            keyLightGo.transform.rotation = Quaternion.Euler(52f, -34f, 0f);
 
             var rimLightGo = new GameObject("AbyssalRimLight");
             var rimLight = rimLightGo.AddComponent<Light>();
             rimLight.type = LightType.Directional;
             rimLight.color = new Color(0.18f, 0.56f, 0.64f, 1f);
-            rimLight.intensity = 0.65f;
+            rimLight.intensity = 0.55f;
             rimLight.shadows = LightShadows.None;
-            rimLightGo.transform.rotation = Quaternion.Euler(22f, 148f, 0f);
+            rimLightGo.transform.rotation = Quaternion.Euler(24f, 148f, 0f);
 
-            var bioLightGo = new GameObject("SubBioPointLight");
-            var bioLight = bioLightGo.AddComponent<Light>();
-            bioLight.type = LightType.Point;
-            bioLight.color = PrimordiaPalette.S1BioCyan;
-            bioLight.intensity = 3.2f;
-            bioLight.range = 18f;
-            bioLight.shadows = LightShadows.None;
-            bioLightGo.transform.position = new Vector3(0f, -1.6f, 0f);
-
-            // Escala 1 Rig
+            // Rigs de Escala 1 y Escala 2
             var scaleRoot = new GameObject("ScaleSpaceRoot");
-            var rig1 = BuildScale1Rig(scaleRoot.transform, scale1Cfg, dropletMesh, bacillusMesh, flagellumMesh, sphereMesh,
-                petriDiscMesh, matDroplet, matMicrobe, matSporeInst, matPetriBase, matGlassShard, matToxinParticle, matBioParticle);
+            var rig1 = BuildScale1Rig(scaleRoot.transform, scale1Cfg, petriArenaMesh, dropletMeniscusMesh,
+                matScale1Floor, matDroplet, matGlassShard, matToxinParticle, matBioParticle);
+            var rig2 = BuildScale2Rig(scaleRoot.transform, scale2Cfg, basinFloorMesh, puddleArenaMesh, pipeMesh, algaeMesh,
+                miniPetriDiscMesh, miniDropletMesh, matConcrete, matRustPipe, matPuddleWater, matAlgaeGlow,
+                matPetriBase, matGlassShard, matDroplet, matBioParticle);
 
-            // Escala 2 Rig
-            var rig2 = BuildScale2Rig(scaleRoot.transform, scale2Cfg, basinFloorMesh, puddleDiscMesh, pipeMesh, algaeMesh,
-                petriDiscMesh, miniDropletMesh, sphereMesh, matConcrete, matRustPipe, matPuddleWater, matAlgaeGlow,
-                matSporeInst, matPetriBase, matGlassShard, matDroplet, matBioParticle);
+            // Organismo Jugador Evolutivo + Anillo de Absorcion
+            var playerObj = BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, ringMesh, matOrganism, matRingUnlit);
 
             // Managers
             var managersGo = new GameObject("PrimordiaManagers");
-            var gameCtrl = managersGo.AddComponent<PrimordiaGameController>();
+            managersGo.AddComponent<PrimordiaGameController>();
             var ecoMgr = managersGo.AddComponent<EconomyManager>();
-            ecoMgr.SetDefinitions(mutations);
+            ecoMgr.SetDefinitions(branches);
+
+            var nodeMgr = managersGo.AddComponent<ResourceNodeManager>();
+            nodeMgr.InitializeAssets(sphereMesh, bacillusMesh, crystalMesh, flagellumMesh, matOrganism);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2);
@@ -274,26 +300,92 @@ namespace Primordia.Editor
 
             managersGo.AddComponent<ShockwavePulseEffect>();
             managersGo.AddComponent<PrimordiaAudio>();
+            managersGo.AddComponent<SaveSystem>();
             managersGo.AddComponent<PrimordiaHUD>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[PRIMORDIA] Escena principal reconstruida correctamente en " + ScenePath);
+            Debug.Log("[PRIMORDIA] Escena reconstruida para recoleccion activa en " + ScenePath);
+        }
+
+        private static PlayerOrganismController BuildPlayerOrganism(
+            Mesh bacillusMesh,
+            Mesh flagellumMesh,
+            Mesh sphereMesh,
+            Mesh ringMesh,
+            Material matOrganism,
+            Material matRing)
+        {
+            var playerGo = new GameObject("PlayerOrganism");
+            playerGo.transform.position = new Vector3(0f, 0.35f, 0f);
+            var ctrl = playerGo.AddComponent<PlayerOrganismController>();
+
+            // Avatar Escala 1: Bacilo translucido + 2 flagelos
+            var s1Root = new GameObject("Scale1Avatar");
+            s1Root.transform.SetParent(playerGo.transform, false);
+            s1Root.transform.localScale = Vector3.one * 1.45f;
+            s1Root.AddComponent<MeshFilter>().sharedMesh = bacillusMesh;
+            var s1Mr = s1Root.AddComponent<MeshRenderer>();
+            s1Mr.sharedMaterial = matOrganism;
+            s1Mr.shadowCastingMode = ShadowCastingMode.Off;
+
+            var flagella = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var fg = new GameObject($"PlayerFlagellum_{i}");
+                fg.transform.SetParent(s1Root.transform, false);
+                fg.transform.localPosition = new Vector3((i == 0 ? -0.07f : 0.07f), 0f, -0.38f);
+                fg.AddComponent<MeshFilter>().sharedMesh = flagellumMesh;
+                var fmr = fg.AddComponent<MeshRenderer>();
+                fmr.sharedMaterial = matOrganism;
+                fmr.shadowCastingMode = ShadowCastingMode.Off;
+                flagella[i] = fg.transform;
+            }
+
+            // Avatar Escala 2: Nucleo de Colonia Simbiotica + 5 satelites orbitales
+            var s2Root = new GameObject("Scale2Avatar");
+            s2Root.transform.SetParent(playerGo.transform, false);
+            s2Root.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
+            var s2Mr = s2Root.AddComponent<MeshRenderer>();
+            s2Mr.sharedMaterial = matOrganism;
+            s2Mr.shadowCastingMode = ShadowCastingMode.Off;
+            s2Root.transform.localScale = Vector3.one * 1.25f;
+
+            var sats = new Transform[5];
+            for (int i = 0; i < 5; i++)
+            {
+                var sat = new GameObject($"ColonyTendril_{i}");
+                sat.transform.SetParent(s2Root.transform, false);
+                sat.transform.localScale = Vector3.one * 0.42f;
+                sat.AddComponent<MeshFilter>().sharedMesh = bacillusMesh;
+                var smr = sat.AddComponent<MeshRenderer>();
+                smr.sharedMaterial = matOrganism;
+                smr.shadowCastingMode = ShadowCastingMode.Off;
+                sats[i] = sat.transform;
+            }
+            s2Root.SetActive(false);
+
+            // Anillo fisico en el suelo indicando Radio de Absorcion actual
+            var ringGo = new GameObject("AbsorptionRadiusRing");
+            ringGo.transform.SetParent(playerGo.transform, false);
+            ringGo.AddComponent<MeshFilter>().sharedMesh = ringMesh;
+            var ringMr = ringGo.AddComponent<MeshRenderer>();
+            ringMr.sharedMaterial = matRing;
+            ringMr.shadowCastingMode = ShadowCastingMode.Off;
+            ringMr.receiveShadows = false;
+
+            ctrl.BindAvatarReferences(s1Root.transform, flagella, s2Root.transform, sats, ringGo.transform, ringMr);
+            return ctrl;
         }
 
         private static Scale1MicroscopicRig BuildScale1Rig(
             Transform parent,
             ScaleConfig cfg,
-            Mesh dropletMesh,
-            Mesh bacillusMesh,
-            Mesh flagellumMesh,
-            Mesh sphereMesh,
-            Mesh petriDiscMesh,
+            Mesh arenaMesh,
+            Mesh meniscusMesh,
+            Material matArenaFloor,
             Material matDroplet,
-            Material matMicrobe,
-            Material matSporeInst,
-            Material matPetriBase,
             Material matGlassShard,
             Material matToxinParticle,
             Material matBioParticle)
@@ -302,52 +394,45 @@ namespace Primordia.Editor
             go.transform.SetParent(parent, false);
             var rig = go.AddComponent<Scale1MicroscopicRig>();
 
-            // Cristal rayado base de placa de Petri
-            var petriFloor = new GameObject("PetriGlassSlide");
-            petriFloor.transform.SetParent(go.transform, false);
-            petriFloor.AddComponent<MeshFilter>().sharedMesh = petriDiscMesh;
-            petriFloor.AddComponent<MeshRenderer>().sharedMaterial = matPetriBase;
+            // Sustrato navegable de placa de Petri con 3 zonas visuales claras
+            var floorGo = new GameObject("PetriArenaFloor");
+            floorGo.transform.SetParent(go.transform, false);
+            floorGo.AddComponent<MeshFilter>().sharedMesh = arenaMesh;
+            var floorMr = floorGo.AddComponent<MeshRenderer>();
+            floorMr.sharedMaterial = matArenaFloor;
 
-            // Fragmentos rotos de la pared de la placa de Petri
-            float[] shardStarts = { -15f, 48f, 128f, 205f, 282f };
-            float[] shardSweeps = { 46f, 54f, 58f, 48f, 52f };
-            for (int i = 0; i < shardStarts.Length; i++)
+            // 6 fragmentos fracturados de la pared de placa de Petri en el borde exterior (r = 28.5)
+            float[] starts = { 8f, 68f, 128f, 188f, 248f, 308f };
+            float[] sweeps = { 44f, 48f, 42f, 50f, 44f, 46f };
+            for (int i = 0; i < starts.Length; i++)
             {
                 Mesh shardMesh = SaveMeshAsset(
-                    ProceduralMeshFactory.CreateBrokenPetriShardMesh(5.35f, 5.75f, 1.55f, shardStarts[i], shardSweeps[i], i + 1.3f),
-                    $"Mesh_PetriShard1_{i}");
+                    ProceduralMeshFactory.CreateBrokenPetriShardMesh(28.0f, 29.2f, 2.8f, starts[i], sweeps[i], i + 2.1f),
+                    $"Mesh_PetriRimWide_{i}");
                 var shardGo = new GameObject($"PetriBrokenRim_{i}");
                 shardGo.transform.SetParent(go.transform, false);
                 shardGo.AddComponent<MeshFilter>().sharedMesh = shardMesh;
                 shardGo.AddComponent<MeshRenderer>().sharedMaterial = matGlassShard;
             }
 
-            // Gota 3D translucida con MeshCollider para raycast exacto de clic izquierdo
-            var dropletGo = new GameObject("BioDroplet");
-            dropletGo.transform.SetParent(go.transform, false);
-            dropletGo.AddComponent<MeshFilter>().sharedMesh = dropletMesh;
-            var dropletMr = dropletGo.AddComponent<MeshRenderer>();
-            dropletMr.sharedMaterial = matDroplet;
-            dropletMr.shadowCastingMode = ShadowCastingMode.Off;
-            var dropletCol = dropletGo.AddComponent<MeshCollider>();
-            dropletCol.sharedMesh = dropletMesh;
+            // Domo liquido ultra-translucido (solo menisco periferico sutil, centro limpio)
+            var dropGo = new GameObject("LiquidMeniscusDome");
+            dropGo.transform.SetParent(go.transform, false);
+            dropGo.AddComponent<MeshFilter>().sharedMesh = meniscusMesh;
+            var dropMr = dropGo.AddComponent<MeshRenderer>();
+            dropMr.sharedMaterial = matDroplet;
+            dropMr.shadowCastingMode = ShadowCastingMode.Off;
 
-            // Contenedor de bacterias
-            var bacteriaContainer = new GameObject("BacteriaColony");
-            bacteriaContainer.transform.SetParent(go.transform, false);
+            // Capa A: Particulas circulares ambar concentradas en Zona 3 Toxica
+            var toxinPs = CreateRingParticleLayer(go.transform, "AmberToxinParticles", matToxinParticle,
+                22f, 21.5f, 4.2f, 0.25f, 0.55f, PrimordiaPalette.S1ToxinAmber, PrimordiaPalette.S1ToxinAcid, 0.22f);
 
-            // Capa A: Particulas toxicas ambar en suspension
-            var toxinPs = CreateAmbientParticleLayer(go.transform, "AmberToxinParticles", matToxinParticle,
-                38f, new Vector3(0f, 1.15f, 0f), 3.15f, 0.14f, 0.34f,
-                PrimordiaPalette.S1ToxinAmber, PrimordiaPalette.S1ToxinAcid, 0.18f);
+            // Capa B: Micro-motas suaves bioluminiscentes distribuidas por toda la placa
+            var bioPs = CreateRingParticleLayer(go.transform, "BioMoteParticles", matBioParticle,
+                14f, 14.0f, 8.0f, 0.14f, 0.30f, PrimordiaPalette.S1BioCyan, PrimordiaPalette.S1BioEmerald, 0.28f);
 
-            // Capa B: Micro-motas bioluminiscentes para Depth of Field macro
-            var bioPs = CreateAmbientParticleLayer(go.transform, "BioMoteParticles", matBioParticle,
-                16f, new Vector3(0f, 1.4f, 0f), 5.6f, 0.06f, 0.18f,
-                PrimordiaPalette.S1BioCyan, PrimordiaPalette.S1BioEmerald, 0.28f);
-
-            rig.SetConfig(cfg, dropletCol);
-            rig.BindRuntimeAssets(dropletMr, matMicrobe, matSporeInst, bacillusMesh, flagellumMesh, sphereMesh, bacteriaContainer.transform, toxinPs, bioPs);
+            rig.SetConfig(cfg, null);
+            rig.BindRuntimeAssets(floorMr, dropMr, toxinPs, bioPs);
             return rig;
         }
 
@@ -360,12 +445,10 @@ namespace Primordia.Editor
             Mesh algaeMesh,
             Mesh petriDiscMesh,
             Mesh miniDropletMesh,
-            Mesh sphereMesh,
             Material matConcrete,
             Material matRustPipe,
             Material matPuddleWater,
             Material matAlgaeGlow,
-            Material matSporeInst,
             Material matPetriBase,
             Material matGlassShard,
             Material matDroplet,
@@ -374,6 +457,7 @@ namespace Primordia.Editor
             var go = new GameObject("Scale2_PuddleRig");
             go.transform.SetParent(parent, false);
             var rig = go.AddComponent<Scale2PuddleRig>();
+            var obstacles = new List<Vector3>();
 
             // Suelo base oscuro del laboratorio en ruinas
             var baseFloor = new GameObject("RuinedLabFloor");
@@ -382,40 +466,60 @@ namespace Primordia.Editor
             baseFloor.AddComponent<MeshFilter>().sharedMesh = basinFloorMesh;
             baseFloor.AddComponent<MeshRenderer>().sharedMaterial = matConcrete;
 
-            // Losas irregulares de hormigon agrietado alrededor de la cuenca del charco
-            for (int i = 0; i < 9; i++)
+            // 12 losas fracturadas de hormigon delimitando el charco (r = 37..43)
+            for (int i = 0; i < 12; i++)
             {
-                float ang = (i / 9f) * Mathf.PI * 2f + 0.18f;
-                float dist = 13.5f + (i % 3) * 2.2f;
+                float ang = (i / 12f) * Mathf.PI * 2f + 0.14f;
+                float dist = 38.0f + (i % 3) * 2.4f;
                 Mesh slabMesh = SaveMeshAsset(
-                    ProceduralMeshFactory.CreateFracturedConcreteSlab(4.8f + (i % 2) * 1.4f, 0.85f + (i % 3) * 0.35f, i * 2.7f),
-                    $"Mesh_ConcreteSlab_{i}");
+                    ProceduralMeshFactory.CreateFracturedConcreteSlab(6.8f + (i % 2) * 1.6f, 1.4f + (i % 3) * 0.45f, i * 2.3f, 9),
+                    $"Mesh_ConcreteSlabWide_{i}");
                 var slabGo = new GameObject($"ConcreteSlab_{i}");
                 slabGo.transform.SetParent(go.transform, false);
-                slabGo.transform.localPosition = new Vector3(Mathf.Cos(ang) * dist, -0.12f, Mathf.Sin(ang) * dist);
-                slabGo.transform.localRotation = Quaternion.Euler((i % 2 == 0 ? 2f : -2f), i * 41f, 0f);
+                slabGo.transform.localPosition = new Vector3(Mathf.Cos(ang) * dist, -0.10f, Mathf.Sin(ang) * dist);
+                slabGo.transform.localRotation = Quaternion.Euler(0f, i * 33f, 0f);
                 slabGo.AddComponent<MeshFilter>().sharedMesh = slabMesh;
                 slabGo.AddComponent<MeshRenderer>().sharedMaterial = matConcrete;
             }
 
-            // Tuberias/restos metalicos oxidados emergiendo hacia el charco
-            float[] pipeAngles = { 22f, 115f, 205f, 295f };
+            // 6 bloques bajos de escombros navegables dentro de Zona 2/3 como obstaculos suaves
+            for (int i = 0; i < 6; i++)
+            {
+                float ang = (i / 6f) * Mathf.PI * 2f + 0.55f;
+                float dist = 17.5f + (i % 2) * 5.0f;
+                Vector3 pos = new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
+                Mesh rockMesh = SaveMeshAsset(
+                    ProceduralMeshFactory.CreateFracturedConcreteSlab(1.85f, 1.05f, i + 7.4f, 8),
+                    $"Mesh_LabDebris_{i}");
+                var rGo = new GameObject($"LabDebris_{i}");
+                rGo.transform.SetParent(go.transform, false);
+                rGo.transform.localPosition = pos;
+                rGo.transform.localRotation = Quaternion.Euler(0f, i * 57f, 0f);
+                rGo.AddComponent<MeshFilter>().sharedMesh = rockMesh;
+                rGo.AddComponent<MeshRenderer>().sharedMaterial = matConcrete;
+                obstacles.Add(new Vector3(pos.x, pos.z, 1.85f));
+            }
+
+            // Tuberias oxidadas navegables hacia el borde del charco
+            float[] pipeAngles = { 28f, 118f, 208f, 298f };
             for (int i = 0; i < pipeAngles.Length; i++)
             {
                 float rad = pipeAngles[i] * Mathf.Deg2Rad;
+                Vector3 pos = new Vector3(Mathf.Cos(rad) * 32.5f, 0.45f, Mathf.Sin(rad) * 32.5f);
                 var pGo = new GameObject($"RustedLabPipe_{i}");
                 pGo.transform.SetParent(go.transform, false);
-                pGo.transform.localPosition = new Vector3(Mathf.Cos(rad) * 11.4f, 0.35f + (i % 2) * 0.18f, Mathf.Sin(rad) * 11.4f);
-                pGo.transform.localRotation = Quaternion.Euler(8f + i * 3f, -pipeAngles[i] + 90f, 5f);
+                pGo.transform.localPosition = pos;
+                pGo.transform.localRotation = Quaternion.Euler(6f, -pipeAngles[i] + 90f, 0f);
                 pGo.AddComponent<MeshFilter>().sharedMesh = pipeMesh;
                 pGo.AddComponent<MeshRenderer>().sharedMaterial = matRustPipe;
+                obstacles.Add(new Vector3(pos.x, pos.z, 1.35f));
             }
 
-            // Placa de Petri rota a escala real en el centro exacto del charco (conecta visualmente con Escala 1)
+            // Monumento central: Placa de Petri fracturada del Acto 1 en (0, 0, 0)
             var centerPetri = new GameObject("CenterBrokenPetriDish");
             centerPetri.transform.SetParent(go.transform, false);
-            centerPetri.transform.localPosition = new Vector3(0f, 0.24f, 0f);
-            centerPetri.transform.localScale = Vector3.one * 0.38f;
+            centerPetri.transform.localPosition = new Vector3(0f, 0.20f, 0f);
+            centerPetri.transform.localScale = Vector3.one * 0.34f;
             var petriFloor = new GameObject("PetriBase");
             petriFloor.transform.SetParent(centerPetri.transform, false);
             petriFloor.AddComponent<MeshFilter>().sharedMesh = petriDiscMesh;
@@ -434,49 +538,46 @@ namespace Primordia.Editor
             miniDrop.AddComponent<MeshFilter>().sharedMesh = miniDropletMesh;
             miniDrop.AddComponent<MeshRenderer>().sharedMaterial = matDroplet;
 
-            // Superficie del charco reflectante con shader PuddleWater
+            // Agua amplia del charco con 3 zonas radiales
             var waterGo = new GameObject("PuddleWaterSurface");
             waterGo.transform.SetParent(go.transform, false);
-            waterGo.transform.localPosition = new Vector3(0f, 0.20f, 0f);
+            waterGo.transform.localPosition = new Vector3(0f, 0.16f, 0f);
             waterGo.AddComponent<MeshFilter>().sharedMesh = puddleDiscMesh;
             var waterMr = waterGo.AddComponent<MeshRenderer>();
             waterMr.sharedMaterial = matPuddleWater;
             waterMr.shadowCastingMode = ShadowCastingMode.Off;
-            var waterCol = waterGo.AddComponent<MeshCollider>();
-            waterCol.sharedMesh = puddleDiscMesh;
 
-            // Colonias volumetricas de algas bioluminiscentes
+            // Colonias volumetricas de algas en zonas medias
             var algaeRoots = new List<Transform>();
-            for (int i = 0; i < 14; i++)
+            for (int i = 0; i < 16; i++)
             {
-                float ang = (i / 14f) * Mathf.PI * 2f + (i % 2) * 0.22f;
-                float r = 2.6f + (i % 4) * 2.15f;
+                float ang = (i / 16f) * Mathf.PI * 2f + (i % 2) * 0.25f;
+                float r = 6.5f + (i % 4) * 4.8f;
                 var aGo = new GameObject($"AlgaeColony_{i}");
                 aGo.transform.SetParent(go.transform, false);
                 aGo.transform.localPosition = new Vector3(Mathf.Cos(ang) * r, 0.14f, Mathf.Sin(ang) * r);
-                aGo.transform.localRotation = Quaternion.Euler(0f, i * 37f, 0f);
+                aGo.transform.localRotation = Quaternion.Euler(0f, i * 43f, 0f);
                 aGo.AddComponent<MeshFilter>().sharedMesh = algaeMesh;
                 aGo.AddComponent<MeshRenderer>().sharedMaterial = matAlgaeGlow;
                 algaeRoots.Add(aGo.transform);
             }
 
-            var mistPs = CreateAmbientParticleLayer(go.transform, "PuddleBioSpores", matBioParticle,
-                16f, new Vector3(0f, 0.7f, 0f), 10.5f, 0.12f, 0.28f,
-                PrimordiaPalette.S2AlgaeBio, PrimordiaPalette.S2WaterPure, 0.35f);
+            var mistPs = CreateRingParticleLayer(go.transform, "PuddleBioSpores", matBioParticle,
+                14f, 18.0f, 10.0f, 0.20f, 0.42f, PrimordiaPalette.S2AlgaeBio, PrimordiaPalette.S2WaterPure, 0.30f);
 
-            rig.SetConfig(cfg, waterCol);
-            rig.BindRuntimeAssets(waterMr, matAlgaeGlow, matSporeInst, sphereMesh, algaeRoots, mistPs);
+            rig.SetConfig(cfg, obstacles);
+            rig.BindRuntimeAssets(waterMr, algaeRoots, mistPs);
             go.SetActive(false);
             return rig;
         }
 
-        private static ParticleSystem CreateAmbientParticleLayer(
+        private static ParticleSystem CreateRingParticleLayer(
             Transform parent,
             string name,
             Material mat,
             float rate,
-            Vector3 center,
-            float radius,
+            float shapeRadius,
+            float thickness,
             float minSize,
             float maxSize,
             Color colA,
@@ -485,106 +586,91 @@ namespace Primordia.Editor
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            go.transform.localPosition = center;
+            go.transform.localPosition = new Vector3(0f, 1.1f, 0f);
+            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
 
             var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
             var main = ps.main;
             main.loop = true;
             main.playOnAwake = true;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(4.5f, 8.5f);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(4.5f, 7.5f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(speed * 0.4f, speed);
             main.startSize = new ParticleSystem.MinMaxCurve(minSize, maxSize);
             main.startColor = new ParticleSystem.MinMaxGradient(colA, colB);
-            main.maxParticles = 320;
+            main.maxParticles = 240;
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
 
             var em = ps.emission;
             em.rateOverTime = rate;
 
             var shape = ps.shape;
-            shape.shapeType = ParticleSystemShapeType.Sphere;
-            shape.radius = radius;
+            shape.shapeType = ParticleSystemShapeType.Donut;
+            shape.radius = shapeRadius;
+            shape.donutRadius = thickness;
 
             var colLife = ps.colorOverLifetime;
             colLife.enabled = true;
             var grad = new Gradient();
             grad.SetKeys(
                 new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.25f), new GradientAlphaKey(0.85f, 0.75f), new GradientAlphaKey(0f, 1f) }
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.75f, 0.25f), new GradientAlphaKey(0.75f, 0.75f), new GradientAlphaKey(0f, 1f) }
             );
             colLife.color = grad;
 
             var rend = go.GetComponent<ParticleSystemRenderer>();
             rend.sharedMaterial = mat;
             rend.shadowCastingMode = ShadowCastingMode.Off;
+            ps.Play();
             return ps;
         }
 
-        private static List<MutationDefinition> CreateMutationAssets()
+        private static List<UpgradeBranchDefinition> CreateUpgradeBranchAssets()
         {
-            var list = new List<MutationDefinition>
+            return new List<UpgradeBranchDefinition>
             {
-                CreateOrUpdateMutation("Mutation_Mitosis", MutationId.MitosisExtremofila,
-                    "Mitosis Extremófila",
-                    "Acelera la división celular y añade nuevas bacterias activas dentro del espécimen.",
-                    "+Biomasa/seg · Instancia nuevas bacterias", 12.0, 1.38, 1.8),
-                CreateOrUpdateMutation("Mutation_Flagella", MutationId.FlagelosPropulsores,
-                    "Flagelos Propulsores",
-                    "Desarrolla flagelos ondulantes para propulsión fluida y mayor metabolismo celular.",
-                    "+Motilidad y flagelos 3D · +14% tasa global", 24.0, 1.42, 2.6),
-                CreateOrUpdateMutation("Mutation_Enzymes", MutationId.EnzimasPurificadoras,
-                    "Enzimas Purificadoras",
-                    "Degrada toxinas ámbar y aclara progresivamente el medio acuoso hacia turquesa puro.",
-                    "-Toxinas ámbar · Aclara shader del líquido", 38.0, 1.45, 4.2),
-                CreateOrUpdateMutation("Mutation_Symbiosis", MutationId.SimbiosisBioluminiscente,
-                    "Simbiosis Bioluminiscente",
-                    "Amplifica el resplandor orgánico HDR, añade esporas y potencia el Pulso Químico.",
-                    "+Bloom bioluminiscente · +45% potencia pulso", 60.0, 1.48, 7.2)
+                CreateOrUpdateBranch("Upgrade_Motility", UpgradeBranchId.Motility, "Propulsión Flagelar",
+                    "Aumenta la velocidad y agilidad de desplazamiento.", 14, 18.0, 450.0, 1.56),
+                CreateOrUpdateBranch("Upgrade_Chemotaxis", UpgradeBranchId.Chemotaxis, "Campo Quimiotáctico",
+                    "Amplía el radio físico de absorción y fuerza del imán.", 14, 24.0, 600.0, 1.58),
+                CreateOrUpdateBranch("Upgrade_Metabolism", UpgradeBranchId.Metabolism, "Metabolismo Enzimático",
+                    "Multiplica la Biomasa extraída de cada nodo recolectado.", 14, 32.0, 800.0, 1.60),
+                CreateOrUpdateBranch("Upgrade_Resistance", UpgradeBranchId.Resistance, "Resistencia Extremófila",
+                    "Mitiga la penalización tóxica y acelera la absorción Tier 3.", 14, 45.0, 1125.0, 1.60),
+                CreateOrUpdateBranch("Upgrade_Fecundity", UpgradeBranchId.Fecundity, "Fecundidad del Ecosistema",
+                    "Aumenta densidad, respawn y probabilidad de nodos Tier 2 y 3.", 14, 60.0, 1500.0, 1.62),
+                CreateOrUpdateBranch("Upgrade_SymbioticColony", UpgradeBranchId.SymbioticColony, "Colonia Simbiótica",
+                    "Instancia organismos aliados autónomos que cosechan nodos.", 14, 85.0, 2125.0, 1.64)
             };
-            return list;
         }
 
-        private static MutationDefinition CreateOrUpdateMutation(string fileName, MutationId id, string title, string desc, string impact, double baseCost, double growth, double baseProd)
+        private static UpgradeBranchDefinition CreateOrUpdateBranch(string fileName, UpgradeBranchId id, string title, string desc, int maxLvl, double s1Cost, double s2Cost, double growth)
         {
             string path = $"{DataDir}/{fileName}.asset";
-            var asset = AssetDatabase.LoadAssetAtPath<MutationDefinition>(path);
+            var asset = AssetDatabase.LoadAssetAtPath<UpgradeBranchDefinition>(path);
             if (asset == null)
             {
-                asset = ScriptableObject.CreateInstance<MutationDefinition>();
+                asset = ScriptableObject.CreateInstance<UpgradeBranchDefinition>();
                 AssetDatabase.CreateAsset(asset, path);
             }
             asset.id = id;
             asset.displayName = title;
             asset.description = desc;
-            asset.impactTag = impact;
-            asset.baseCost = baseCost;
+            asset.maxLevel = maxLvl;
+            asset.scale1BaseCost = s1Cost;
+            asset.scale2BaseCost = s2Cost;
             asset.costGrowth = growth;
-            asset.baseProductionPerSec = baseProd;
-            asset.visualSaturationLevel = 8;
             EditorUtility.SetDirty(asset);
             return asset;
         }
 
         private static ScaleConfig CreateScaleConfigAsset(
-            string fileName,
-            int scaleIdx,
-            string shortName,
-            string subtitle,
-            double threshold,
-            Color bg,
-            Color fog,
-            float fogDens,
-            Color ambSky,
-            Color ambEq,
-            Color ambGrd,
-            float bloom,
-            bool macroDof,
-            float aperture,
-            float focalLen,
-            float defDist,
-            float minDist,
-            float maxDist,
-            float fov)
+            string fileName, int scaleIdx, string shortName, string subtitle,
+            double baseYield, double ascensionReq, float playableR, float z1R, float z2R, float planeY,
+            Color bg, Color fog, float fogDens, Color ambSky, Color ambEq, Color ambGrd,
+            float bloom, bool macroDof, float aperture, float focalLen,
+            float defDist, float minDist, float maxDist, float fov)
         {
             string path = $"{DataDir}/{fileName}.asset";
             var asset = AssetDatabase.LoadAssetAtPath<ScaleConfig>(path);
@@ -596,7 +682,12 @@ namespace Primordia.Editor
             asset.scaleIndex = scaleIdx;
             asset.shortName = shortName;
             asset.subtitle = subtitle;
-            asset.unlockBiomassThreshold = threshold;
+            asset.baseNodeYield = baseYield;
+            asset.ascensionBiomassRequired = ascensionReq;
+            asset.playableRadius = playableR;
+            asset.zone1Radius = z1R;
+            asset.zone2Radius = z2R;
+            asset.playPlaneHeight = planeY;
             asset.backgroundColor = bg;
             asset.fogColor = fog;
             asset.fogDensity = fogDens;
@@ -611,6 +702,10 @@ namespace Primordia.Editor
             asset.minDistance = minDist;
             asset.maxDistance = maxDist;
             asset.baseFov = fov;
+            asset.defaultPitch = 52f;
+            asset.pitchMin = 36f;
+            asset.pitchMax = 68f;
+            asset.defaultYaw = 24f;
             EditorUtility.SetDirty(asset);
             return asset;
         }
@@ -620,13 +715,11 @@ namespace Primordia.Editor
             PlayerSettings.productName = "PRIMORDIA: Macro-Genesis";
             PlayerSettings.companyName = "PRIMORDIA Studio";
 
-            // Asegura calidad PC activa y asignada al RPAsset PC sin referencias moviles huerfanas
             var pcRp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_RPAsset.asset");
             if (pcRp != null)
             {
                 pcRp.supportsHDR = true;
                 EditorUtility.SetDirty(pcRp);
-
                 int pcLevel = -1;
                 string[] names = QualitySettings.names;
                 for (int i = 0; i < names.Length; i++)
@@ -655,27 +748,28 @@ namespace Primordia.Editor
 
             var bloom = profile.Add<Bloom>(true);
             bloom.active = true;
-            bloom.threshold.Override(1.08f);
-            bloom.intensity.Override(0.56f);
-            bloom.scatter.Override(0.62f);
+            bloom.threshold.Override(1.25f);
+            bloom.intensity.Override(0.42f);
+            bloom.clamp.Override(3.2f);
+            bloom.scatter.Override(0.55f);
             bloom.highQualityFiltering.Override(true);
 
             var dof = profile.Add<DepthOfField>(true);
             dof.active = true;
             dof.mode.Override(DepthOfFieldMode.Bokeh);
-            dof.focusDistance.Override(11.8f);
-            dof.aperture.Override(2.0f);
-            dof.focalLength.Override(94f);
+            dof.focusDistance.Override(20.0f);
+            dof.aperture.Override(5.4f);
+            dof.focalLength.Override(52f);
 
             var vig = profile.Add<Vignette>(true);
             vig.active = true;
             vig.color.Override(new Color(0.02f, 0.043f, 0.055f, 1f));
-            vig.intensity.Override(0.28f);
+            vig.intensity.Override(0.26f);
             vig.smoothness.Override(0.45f);
 
             var cadj = profile.Add<ColorAdjustments>(true);
             cadj.active = true;
-            cadj.contrast.Override(12f);
+            cadj.contrast.Override(10f);
             cadj.saturation.Override(8f);
 
             foreach (var comp in profile.components)

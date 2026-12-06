@@ -2,68 +2,71 @@
 
 ## 1. Organización del Proyecto (`Assets/Primordia/`)
 
-Todo el código fuente, shaders, configuraciones y recursos generados para **PRIMORDIA: Macro-Genesis** viven de forma aislada y ordenada bajo `Assets/Primordia/`:
-
 ```text
 Assets/Primordia/
-├── Audio/                  # Activos o perfiles de audio procedural si se serializan
-├── Data/                   # ScriptableObjects (Mutation_*.asset, Scale_*.asset)
-├── Editor/                 # PrimordiaSceneBuilder.cs (construcción determinista de escena y assets)
-├── Materials/              # Materiales URP y custom HLSL por escala
-├── Prefabs/                # Prefabs reutilizables si aplica
+├── Data/                   # ScriptableObjects (Upgrade_*.asset, Scale_*.asset)
+├── Editor/                 # PrimordiaSceneBuilder.cs (reconstruccion determinista)
+├── GeneratedMeshes/        # Mallas organicas/fracturadas generadas
+├── GeneratedTextures/      # Texturas procedurales (Tex_SoftGlowCircle, PetriGlass, Concrete, Rust)
+├── Materials/              # Materiales URP y HLSL configurados por escala
 ├── Scripts/
-│   ├── Audio/              # PrimordiaAudio.cs (síntesis subacuática/biológica en tiempo real)
+│   ├── Audio/              # PrimordiaAudio.cs (sintesis subacuatica, pops de recoleccion, pulsos)
 │   ├── Core/               # PrimordiaPalette.cs, NumberFormatter.cs, PrimordiaGameController.cs
-│   ├── Economy/            # EconomyManager.cs, MutationDefinition.cs, ScaleConfig.cs
-│   ├── Scales/             # ScaleRig.cs, ScaleSpaceManager.cs, Scale1MicroscopicRig.cs, Scale2PuddleRig.cs
-│   ├── UI/                 # PrimordiaHUD.cs (HUD 16:9 sci-fi PC en español)
+│   ├── Economy/            # UpgradeBranchDefinition.cs, ScaleConfig.cs, EconomyManager.cs
+│   ├── Gameplay/           # ResourceNodeManager.cs (pooling de nodos 3 tiers y aliados autonomos)
+│   ├── Persistence/        # SaveSystem.cs (autoguardado JSON local cada 15s / pausa / salida)
+│   ├── Player/             # PlayerOrganismController.cs (WASD + Clic Izq, anillo, Pulso, avatares)
+│   ├── Scales/             # ScaleRig.cs, Scale1MicroscopicRig.cs, Scale2PuddleRig.cs, ScaleSpaceManager.cs
+│   ├── UI/                 # PrimordiaHUD.cs (HUD 16:9, 6 mejoras, maestria, popups y pausa)
 │   └── Visuals/            # ProceduralMeshFactory.cs, ProceduralTextureFactory.cs,
 │                           # OrbitalCameraRig.cs, VolumeAtmosphereController.cs, ShockwavePulseEffect.cs
-└── Shaders/                # BioDroplet.shader, MicrobeOrganism.shader, PuddleWater.shader (HLSL URP puro)
+└── Shaders/                # SoftParticle.shader, ZoneArenaFloor.shader,
+                            # BioDroplet.shader, MicrobeOrganism.shader, PuddleWater.shader
 ```
 
 ---
 
-## 2. Economía Incremental (`double` + `ScriptableObjects`)
+## 2. Bucle de Recolección Activa 3D
 
-- **Precisión numérica:** Todos los contadores de Biomasa (`Biomass`, `TotalBiomass`, `StageBiomass`), producción pasiva (`BiomassPerSecond`), potencia de pulso activo y costos utilizan `double` en `EconomyManager` para escalar sin desbordamientos desde micras hasta escala planetaria ($10^{308}$).
-- **Formateo científico/idle (`NumberFormatter`):** Convierte valores `double` a cadenas legibles con sufijos estándar (`K`, `M`, `B`, `T`, `Qa`, `Qi`, `Sx`, `Sp`, `Oc`, `No`, `Dc`) o notación científica limpia para magnitudes extremas.
-- **Curvas configurables:** Cada mutación hereda su balance de un `ScriptableObject` (`MutationDefinition`):
-  $$\text{Costo}(n) = \text{BaseCost} \cdot (\text{CostGrowth})^n$$
-  y expone efectos paramétricos que tanto `EconomyManager` como los `ScaleRig` consumen directamente en tiempo real (cantidad de bacterias, intensidad de flagelos, factor de pureza del medio `0..1`, intensidad bioluminiscente `0..1`).
-- **Estímulo activo 3D (Pulso Químico/Térmico):** El clic izquierdo lanza un raycast contra el collider del `ScaleRig` activo, inyecta Biomasa instantánea, activa un multiplicador temporal de metabolismo decaimiento suave y dispara una onda expansiva 3D + impulso físico sobre las bacterias y partículas cercanas.
-
----
-
-## 3. Patrón **Scale-Space Swapping** (Anti Floating-Point Jitter)
-
-Para evitar pérdida de precisión de coma flotante al recorrer desde micras ($10^{-6}\text{ m}$) hasta un planeta ($10^7\text{ m}$), **las escalas nunca coexisten en coordenadas del mundo reales absolutas**.
-
-1. **Coordenadas normalizadas (`1` a `100` unidades de Unity):**
-   - Cada Acto vive encapsulado dentro de un componente `ScaleRig` centrado en `(0, 0, 0)` con diámetro de trabajo aproximado de `10` a `80` unidades de Unity.
-   - Esto garantiza sombras nítidas, precisión de física/raycast y ausencia total de *floating-point jitter*.
-2. **Puente volumétrico continuo sin pantallas de carga (`ScaleSpaceManager`):**
-   - El arreglo de `ScaleRig` contempla las **5 escalas** (Escala 1 y Escala 2 completamente implementadas y conectadas; Escalas 3–5 preparadas estructuralmente).
-   - Al ejecutar el cambio (expansión por umbral o inspección `[1]`/`[2]`):
-     - La cámara orbital (`OrbitalCameraRig` + `CinemachineCamera`) realiza un zoom out cinematográfico ampliando el **FOV** y alejando el enfoque.
-     - La niebla exponencial (`VolumeAtmosphereController`) aumenta su densidad transitoriamente en la mitad de la curva para actuar como velo volumétrico atmosférico sin cortes.
-     - El `ScaleRig` saliente reduce su escala hacia el origen (`1.0 -> 0.015`) mientras el `ScaleRig` entrante emerge desde escala expandida/contenida hasta `(1, 1, 1)` perfectamente alineado en el centro (por ejemplo, la gota microscópica de Escala 1 queda embebida dentro de la placa de Petri fracturada en el centro exacto del charco de Escala 2).
-     - El *Depth of Field* macro transiciona suavemente a profundidad ambiental de diorama.
+1. **Control del Jugador (`PlayerOrganismController`):**
+   - **Movimiento simultáneo 100% PC:** `WASD / Flechas` y guiado suave hacia el cursor manteniendo **Clic Izquierdo**.
+   - **Zonas y Resistencia:** Evalúa el radio respecto al centro del `ScaleRig`. Entrar en Zona 3 (Periferia Tóxica $> \text{zone2Radius}$) aplica la penalización de velocidad gobernada por *Resistencia Extremófila*, mientras que los **Catalizadores Tier 3** requieren canalización dentro del radio cuando la resistencia aún es baja.
+   - **Avatares evolutivos:** Activa el bacilo con flagelos animados en Escala 1 o el Núcleo de Colonia Simbiótica con zarcillos/satélites en Escala 2, junto a un **anillo físico de absorción** en el plano del suelo escalado dinámicamente al radio real.
+   - **Pulso de Absorción (`Espacio` o Clic Derecho breve):** Onda limpia con cooldown de 6s que atrae nutrientes en radio ampliado (`2.15x`).
+2. **Nodos y Aliados Simbióticos (`ResourceNodeManager`):**
+   - Pool de hasta `150` nodos distribuidos según las 3 zonas (Tier 1 cian, Tier 2 esmeralda con deriva orgánica, Tier 3 catalizador dorado/violeta).
+   - Magnetismo parabólico al entrar en el radio de absorción, pop circular suave y suma directa en `EconomyManager`.
+   - Pool de hasta `14` organismos aliados (**Colonia Simbiótica**) que patrullan y recolectan nodos cercanos autónomamente.
+3. **Cámara de Seguimiento Orbital (`OrbitalCameraRig`):**
+   - Sigue suavemente al `PlayerOrganismController` en vista cenital inclinada (~52°), rotando con `Q/E` o arrastrando **Clic Derecho**, zoom con rueda del ratón y soporte de transición volumétrica.
 
 ---
 
-## 4. Rendimiento de Organismos y Partículas
+## 3. Economía Calibrada (~60 min/escala) y Maestría
 
-- **Instancing masivo (`Graphics.DrawMeshInstanced`):** Se utiliza para renderizar cientos de esporas bioluminiscentes y microorganismos flotantes periféricos en un solo *draw call* por tipo de malla, manteniendo fluidez en 16:9 a alto framerate.
-- **Organismos hero con animación orgánica:** El enjambre bacteriano principal (piscina dinámica escalada por *Mitosis Extremófila*) utiliza movimiento browniano/boids 3D acotado al volumen elipsoidal/esférico de la gota, animación sinusoidal de flagelos procedurales y secuencia visual de **mitosis celular** (elongación $\rightarrow$ estrangulación $\rightarrow$ escisión en dos células hijas con destello cian).
-- **Sistemas de partículas (`ParticleSystem`):**
-  - Capa de toxinas ámbar/ácidas en suspensión cuya densidad/opacidad responde al nivel de *Enzimas Purificadoras*.
-  - Capa de micro-motas luminosas bokeh para resaltar el *Depth of Field* macro en Escala 1 y esporas flotantes sobre el agua en Escala 2.
+- **Precisión `double` sin errores de escala:**
+  - Eliminada la producción pasiva exponencial descontrolada. Toda la Biomasa proviene de recolección activa del jugador y sus aliados simbióticos, medida en `EconomyManager.RecentBiomassPerSecond` mediante una **ventana móvil real de 5 segundos**.
+- **6 Ramas de Mejora (`UpgradeBranchDefinition`, Nivel Máx `14` c/u):**
+  1. **Propulsión Flagelar (`Motility`)**: Velocidad y agilidad (`growth: 1.56`).
+  2. **Campo Quimiotáctico (`Chemotaxis`)**: Radio físico de absorción y velocidad de imán (`growth: 1.58`).
+  3. **Metabolismo Enzimático (`Metabolism`)**: Multiplicador acotado por nodo (`1.0x` hasta `14.7x`, `growth: 1.60`).
+  4. **Resistencia Extremófila (`Resistance`)**: Mitiga ralentización tóxica y canalización Tier 3 (`growth: 1.60`).
+  5. **Fecundidad del Ecosistema (`Fecundity`)**: Densidad máxima (`45 -> 143`), respawn (`1.25s -> 0.28s`) y ratio Tier 2/3 (`growth: 1.62`).
+  6. **Colonia Simbiótica (`SymbioticColony`)**: Instancia recolectores autónomos 3D (`0 -> 14`, `growth: 1.64`).
+- **Compuerta de Maestría Obligatoria:**
+  - Desbloquear **EXPANDIR ESCALA** requiere simultáneamente: **`MasteredBranchCount == 6`** (todas las ramas al nivel máximo) **Y** **`Biomass >= AscensionBiomassRequired`** (`250,000` en Escala 1).
+  - Atajos del Director: **`F9`** otorga biomasa acotada de prueba; **`[1]` / `[2]`** inspeccionan Escala 1 y Escala 2.
 
 ---
 
-## 5. Restricciones Técnicas Estrictas
+## 4. Scale-Space Swapping y Persistencia Local
 
-- **100% PC:** Cero dependencias activas de móviles, orientación táctil, `OnScreenStick`, anuncios, IAP ni pantallas de leaderboards de nube.
-- **Cero compilaciones `.exe` automáticas:** Los agentes **no** deben lanzar builds `StandaloneWindows64` salvo instrucción expresa del Director del Proyecto. La validación continua se realiza verificando **0 errores en la consola de Unity** y probando en **Play Mode**.
-- **Shaders HLSL puros:** Todos los shaders personalizados se escriben en código HLSL compatible con URP (`UniversalPipeline`). Prohibido editar `.shadergraph` manualmente como texto.
+- **Scale-Space Swapping (`ScaleSpaceManager`):** Cada acto vive centrado en `(0,0,0)` dentro de su `ScaleRig` normalizado. Al evolucionar, escala ambos rigs simultáneamente a través de un puente de niebla exponencial, FOV dinámico y transferencia directa del jugador, nodos y cámara al nuevo acto.
+- **Autoguardado (`SaveSystem`):** Serializa `PrimordiaSaveData` en `Application.persistentDataPath/primordia_save.json` automáticamente cada 15s, al pausar (`[ESC]`) y al cerrar la aplicación. Permite reiniciar partida con confirmación en el menú de Pausa.
+
+---
+
+## 5. Sincronización GitHub y Reglas Técnicas
+
+- **Repositorio remoto oficial (`origin`):** `https://github.com/Yayosil/primordia-macro-genesis.git` en rama `main`.
+- **Regla estricta:** Cero builds `.exe` automáticas sin orden del Director; validación continua en Play Mode con 0 errores/advertencias de consola y shaders HLSL puros.

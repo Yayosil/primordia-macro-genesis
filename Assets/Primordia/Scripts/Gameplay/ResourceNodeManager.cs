@@ -1,0 +1,560 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Primordia.Audio;
+using Primordia.Core;
+using Primordia.Economy;
+using Primordia.Player;
+using Primordia.Visuals;
+
+namespace Primordia.Gameplay
+{
+    /// <summary>
+    /// Gestiona mediante Object Pooling los nodos recolectables (Tier 1/2/3 en 3 zonas)
+    /// y los organismos recolectores autonomos de Colonia Simbiotica.
+    /// </summary>
+    public class ResourceNodeManager : MonoBehaviour
+    {
+        public static ResourceNodeManager Instance { get; private set; }
+
+        private class PooledNode
+        {
+            public GameObject go;
+            public MeshFilter mf;
+            public MeshRenderer mr;
+            public MaterialPropertyBlock mpb;
+            public bool active;
+            public int tier; // 1 = Cian seguro, 2 = Esmeralda movil, 3 = Catalizador dorado/violeta
+            public Vector3 homePos;
+            public Vector3 driftDir;
+            public float driftPhase;
+            public Color baseColor;
+            public float baseScale;
+            public float channelTimer;
+            public bool pulled;
+            public Transform pullTarget;
+            public bool pulledByPlayer;
+            public float pullSpeed;
+        }
+
+        private class SymbioticAlly
+        {
+            public GameObject go;
+            public Transform flagellumPivot;
+            public Vector3 wanderDir;
+            public int targetNodeIndex = -1;
+            public float phase;
+        }
+
+        private const int PoolSize = 155;
+        private const int MaxAllies = 14;
+
+        private readonly List<PooledNode> _nodes = new List<PooledNode>(PoolSize);
+        private readonly List<SymbioticAlly> _allies = new List<SymbioticAlly>(MaxAllies);
+
+        private Mesh _sporeMesh;
+        private Mesh _lipidMesh;
+        private Mesh _crystalMesh;
+        private Mesh _flagellumMesh;
+        private Material _nodeMaterial;
+        private Transform _nodesRoot;
+        private Transform _alliesRoot;
+
+        private ScaleConfig _cfg;
+        private int _scaleIndex = 1;
+        private float _respawnTimer;
+
+        public event Action<double, Vector3, int> ResourcePopupRequested;
+
+        private void Awake()
+        {
+            Instance = this;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+        }
+
+        public void InitializeAssets(Mesh sporeMesh, Mesh lipidMesh, Mesh crystalMesh, Mesh flagellumMesh, Material nodeMat)
+        {
+            _sporeMesh = sporeMesh;
+            _lipidMesh = lipidMesh;
+            _crystalMesh = crystalMesh;
+            _flagellumMesh = flagellumMesh;
+            _nodeMaterial = nodeMat;
+
+            BuildPools();
+        }
+
+        private void BuildPools()
+        {
+            if (_nodesRoot == null)
+            {
+                var nr = new GameObject("ResourceNodesPool");
+                nr.transform.SetParent(transform, false);
+                _nodesRoot = nr.transform;
+            }
+            if (_alliesRoot == null)
+            {
+                var ar = new GameObject("SymbioticAlliesPool");
+                ar.transform.SetParent(transform, false);
+                _alliesRoot = ar.transform;
+            }
+
+            if (_nodes.Count == 0)
+            {
+                for (int i = 0; i < PoolSize; i++)
+                {
+                    var go = new GameObject($"Node_{i}");
+                    go.transform.SetParent(_nodesRoot, false);
+                    var mf = go.AddComponent<MeshFilter>();
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = _nodeMaterial;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    go.SetActive(false);
+
+                    _nodes.Add(new PooledNode
+                    {
+                        go = go,
+                        mf = mf,
+                        mr = mr,
+                        mpb = new MaterialPropertyBlock()
+                    });
+                }
+            }
+
+            if (_allies.Count == 0)
+            {
+                for (int i = 0; i < MaxAllies; i++)
+                {
+                    var go = new GameObject($"SymbioticAlly_{i}");
+                    go.transform.SetParent(_alliesRoot, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = _lipidMesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = _nodeMaterial;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                    var mpb = new MaterialPropertyBlock();
+                    mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioCyan);
+                    mpb.SetFloat("_InstanceBoost", 0.45f);
+                    mr.SetPropertyBlock(mpb);
+
+                    var tailGo = new GameObject("AllyFlagellum");
+                    tailGo.transform.SetParent(go.transform, false);
+                    tailGo.transform.localPosition = new Vector3(0f, 0f, -0.34f);
+                    tailGo.AddComponent<MeshFilter>().sharedMesh = _flagellumMesh;
+                    var fmr = tailGo.AddComponent<MeshRenderer>();
+                    fmr.sharedMaterial = _nodeMaterial;
+                    fmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    fmr.SetPropertyBlock(mpb);
+
+                    go.SetActive(false);
+                    _allies.Add(new SymbioticAlly
+                    {
+                        go = go,
+                        flagellumPivot = tailGo.transform,
+                        wanderDir = UnityEngine.Random.onUnitSphere,
+                        phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f)
+                    });
+                }
+            }
+        }
+
+        public void ConfigureForScale(int scaleIndex, ScaleConfig cfg)
+        {
+            _scaleIndex = Mathf.Clamp(scaleIndex, 1, 2);
+            _cfg = cfg;
+            EnsureInitializedFallback();
+
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                _nodes[i].active = false;
+                _nodes[i].pulled = false;
+                _nodes[i].go.SetActive(false);
+            }
+
+            int desired = EconomyManager.Instance != null ? EconomyManager.Instance.MaxActiveNodes : 45;
+            desired = Mathf.Clamp(desired, 20, PoolSize);
+            for (int i = 0; i < desired; i++)
+                TrySpawnOneNode();
+
+            SyncSymbioticAllies();
+        }
+
+        private void EnsureInitializedFallback()
+        {
+            if (_sporeMesh == null)
+            {
+                var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _sporeMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+                Destroy(tmp);
+            }
+            if (_lipidMesh == null)
+                _lipidMesh = ProceduralMeshFactory.CreateBacillusBodyMesh(0.18f, 0.28f, 12, 14);
+            if (_crystalMesh == null)
+                _crystalMesh = ProceduralMeshFactory.CreateResourceCrystalMesh();
+            if (_flagellumMesh == null)
+                _flagellumMesh = ProceduralMeshFactory.CreateTaperedFlagellumMesh(0.52f, 0.045f, 8, 6);
+            if (_nodeMaterial == null)
+                _nodeMaterial = new Material(Shader.Find("Primordia/MicrobeOrganism"));
+            BuildPools();
+        }
+
+        public void TriggerAbsorptionPulse(Vector3 center, float pulseRadius)
+        {
+            Transform playerTf = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform : null;
+            if (playerTf == null) return;
+
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active || n.pulled) continue;
+
+                Vector2 d = new Vector2(n.go.transform.position.x - center.x, n.go.transform.position.z - center.z);
+                if (d.magnitude <= pulseRadius)
+                {
+                    n.pulled = true;
+                    n.pullTarget = playerTf;
+                    n.pulledByPlayer = true;
+                    n.pullSpeed = (EconomyManager.Instance != null ? EconomyManager.Instance.MagnetPullSpeed : 9f) * 1.45f;
+                }
+            }
+        }
+
+        private void Update()
+        {
+            if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode != PrimordiaMode.Playing)
+                return;
+
+            float dt = Time.deltaTime;
+            if (dt <= 0f || _cfg == null) return;
+
+            EconomyManager eco = EconomyManager.Instance;
+            int maxNodes = eco != null ? Mathf.Clamp(eco.MaxActiveNodes, 20, PoolSize) : 45;
+            float respawnInterval = eco != null ? eco.NodeRespawnInterval : 1.0f;
+
+            // Respawn progresivo segun Fecundidad del Ecosistema
+            _respawnTimer += dt;
+            if (_respawnTimer >= respawnInterval)
+            {
+                _respawnTimer = 0f;
+                if (CountActiveNodes() < maxNodes)
+                    TrySpawnOneNode();
+            }
+
+            SyncSymbioticAllies();
+            UpdateNodes(dt, eco);
+            UpdateAllies(dt, eco);
+        }
+
+        private int CountActiveNodes()
+        {
+            int c = 0;
+            for (int i = 0; i < _nodes.Count; i++)
+                if (_nodes[i].active) c++;
+            return c;
+        }
+
+        private void UpdateNodes(float dt, EconomyManager eco)
+        {
+            Transform playerTf = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform : null;
+            Vector3 playerPos = playerTf != null ? playerTf.position : Vector3.zero;
+
+            float absRadius = eco != null ? eco.AbsorptionRadius : 2.4f;
+            float pullSpeed = eco != null ? eco.MagnetPullSpeed : 8.5f;
+            float tier3Delay = eco != null ? eco.Tier3ChannelDelay : 1.2f;
+
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active) continue;
+
+                Transform tf = n.go.transform;
+                if (!n.pulled)
+                {
+                    // Flotacion suave; Tier 2 ademas se desliza organicamente dentro de Zona 2
+                    float bob = Mathf.Sin(Time.time * 2.2f + n.driftPhase) * 0.08f;
+                    if (n.tier == 2)
+                    {
+                        Vector3 next = tf.position + n.driftDir * (dt * 0.75f);
+                        float r = new Vector2(next.x, next.z).magnitude;
+                        if (r < _cfg.zone1Radius || r > _cfg.zone2Radius)
+                            n.driftDir = -n.driftDir;
+                        else
+                            tf.position = new Vector3(next.x, _cfg.playPlaneHeight + bob, next.z);
+                    }
+                    else
+                    {
+                        tf.position = new Vector3(n.homePos.x, _cfg.playPlaneHeight + bob, n.homePos.z);
+                    }
+
+                    tf.Rotate(Vector3.up, dt * (n.tier == 3 ? 52f : 28f), Space.World);
+
+                    if (playerTf != null)
+                    {
+                        float d = Vector2.Distance(new Vector2(tf.position.x, tf.position.z), new Vector2(playerPos.x, playerPos.z));
+                        if (d <= absRadius)
+                        {
+                            if (n.tier == 3 && tier3Delay > 0.05f)
+                            {
+                                n.channelTimer += dt;
+                                float jitter = 1f + Mathf.Sin(Time.time * 28f) * 0.10f;
+                                tf.localScale = Vector3.one * (n.baseScale * jitter);
+                                if (n.channelTimer >= tier3Delay)
+                                    DetachNode(n, playerTf, byPlayer: true, pullSpeed);
+                            }
+                            else
+                            {
+                                DetachNode(n, playerTf, byPlayer: true, pullSpeed);
+                            }
+                        }
+                        else if (n.channelTimer > 0f)
+                        {
+                            n.channelTimer = Mathf.Max(0f, n.channelTimer - dt * 2f);
+                            tf.localScale = Vector3.one * n.baseScale;
+                        }
+                    }
+                }
+                else
+                {
+                    if (n.pullTarget == null)
+                    {
+                        n.active = false;
+                        n.go.SetActive(false);
+                        continue;
+                    }
+
+                    n.pullSpeed += dt * 16.0f;
+                    Vector3 dest = n.pullTarget.position;
+                    Vector3 toDest = dest - tf.position;
+                    float dist = toDest.magnitude;
+                    if (dist < 0.72f)
+                    {
+                        CompleteNodeCollection(n, dest);
+                    }
+                    else
+                    {
+                        tf.position += toDest.normalized * Mathf.Min(dist, n.pullSpeed * dt);
+                        float shrink = Mathf.Lerp(0.55f, 1.0f, Mathf.Clamp01(dist / 2.2f));
+                        tf.localScale = Vector3.one * (n.baseScale * shrink);
+                    }
+                }
+            }
+        }
+
+        private void DetachNode(PooledNode n, Transform target, bool byPlayer, float speed)
+        {
+            n.pulled = true;
+            n.pullTarget = target;
+            n.pulledByPlayer = byPlayer;
+            n.pullSpeed = speed;
+        }
+
+        private void CompleteNodeCollection(PooledNode n, Vector3 collectWorldPos)
+        {
+            n.active = false;
+            n.pulled = false;
+            n.channelTimer = 0f;
+            n.go.SetActive(false);
+
+            double gained = EconomyManager.Instance != null
+                ? EconomyManager.Instance.CollectResource(n.tier, collectWorldPos, n.pulledByPlayer)
+                : 1.0;
+
+            ShockwavePulseEffect.Instance?.SpawnCollectPop(collectWorldPos, n.baseColor);
+            PrimordiaAudio.Instance?.PlayCollectPop(n.tier);
+            if (n.pulledByPlayer || n.tier >= 2)
+                ResourcePopupRequested?.Invoke(gained, collectWorldPos, n.tier);
+        }
+
+        private void SyncSymbioticAllies()
+        {
+            int count = EconomyManager.Instance != null ? Mathf.Clamp(EconomyManager.Instance.SymbioticAllyCount, 0, MaxAllies) : 0;
+            float allyScale = _scaleIndex >= 2 ? 0.95f : 0.72f;
+
+            for (int i = 0; i < MaxAllies; i++)
+            {
+                bool shouldBeActive = i < count;
+                if (_allies[i].go.activeSelf != shouldBeActive)
+                {
+                    _allies[i].go.SetActive(shouldBeActive);
+                    if (shouldBeActive && _cfg != null)
+                    {
+                        float ang = (i / (float)Mathf.Max(1, count)) * Mathf.PI * 2f;
+                        float r = 2.8f;
+                        _allies[i].go.transform.position = new Vector3(Mathf.Cos(ang) * r, _cfg.playPlaneHeight, Mathf.Sin(ang) * r);
+                        _allies[i].targetNodeIndex = -1;
+                    }
+                }
+                if (shouldBeActive)
+                    _allies[i].go.transform.localScale = Vector3.one * allyScale;
+            }
+        }
+
+        private void UpdateAllies(float dt, EconomyManager eco)
+        {
+            float allySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.72f;
+            float allyAbsorbR = Mathf.Max(1.65f, (eco != null ? eco.AbsorptionRadius : 2.4f) * 0.48f);
+            float resist = eco != null ? eco.ResistanceFactor : 0f;
+            float pullSpeed = (eco != null ? eco.MagnetPullSpeed : 8.5f) * 0.9f;
+
+            for (int i = 0; i < _allies.Count; i++)
+            {
+                SymbioticAlly ally = _allies[i];
+                if (!ally.go.activeSelf) continue;
+
+                Transform atf = ally.go.transform;
+                int targetIdx = ally.targetNodeIndex;
+                if (targetIdx < 0 || targetIdx >= _nodes.Count || !_nodes[targetIdx].active || _nodes[targetIdx].pulled)
+                {
+                    targetIdx = FindNearestNodeForAlly(atf.position, resist);
+                    ally.targetNodeIndex = targetIdx;
+                }
+
+                Vector3 moveDir;
+                if (targetIdx >= 0)
+                {
+                    Vector3 toNode = _nodes[targetIdx].go.transform.position - atf.position;
+                    toNode.y = 0f;
+                    float dist = toNode.magnitude;
+                    if (dist <= allyAbsorbR)
+                    {
+                        DetachNode(_nodes[targetIdx], atf, byPlayer: false, pullSpeed);
+                        ally.targetNodeIndex = -1;
+                    }
+                    moveDir = dist > 0.05f ? toNode / dist : ally.wanderDir;
+                }
+                else
+                {
+                    ally.wanderDir = (ally.wanderDir + UnityEngine.Random.insideUnitSphere * (dt * 1.4f));
+                    ally.wanderDir.y = 0f;
+                    if (new Vector2(atf.position.x, atf.position.z).magnitude > _cfg.zone2Radius)
+                        ally.wanderDir = new Vector3(-atf.position.x, 0f, -atf.position.z);
+                    moveDir = ally.wanderDir.sqrMagnitude > 0.01f ? ally.wanderDir.normalized : Vector3.forward;
+                }
+
+                Vector3 nextPos = atf.position + moveDir * (allySpeed * dt);
+                nextPos.y = _cfg.playPlaneHeight + Mathf.Sin(Time.time * 2.8f + ally.phase) * 0.06f;
+                atf.position = nextPos;
+
+                if (moveDir.sqrMagnitude > 0.01f)
+                    atf.rotation = Quaternion.Slerp(atf.rotation, Quaternion.LookRotation(moveDir, Vector3.up), dt * 7f);
+
+                if (ally.flagellumPivot != null)
+                {
+                    float swing = Mathf.Sin(Time.time * 11f + ally.phase) * 26f;
+                    ally.flagellumPivot.localRotation = Quaternion.Euler(0f, swing, 0f);
+                }
+            }
+        }
+
+        private int FindNearestNodeForAlly(Vector3 fromPos, float resist)
+        {
+            int bestIdx = -1;
+            float bestSqr = float.MaxValue;
+            int maxTierAllowed = resist >= 0.35f ? 3 : 2;
+
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active || n.pulled || n.tier > maxTierAllowed) continue;
+                float sqr = (n.go.transform.position - fromPos).sqrMagnitude;
+                if (sqr < bestSqr)
+                {
+                    bestSqr = sqr;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
+
+        private void TrySpawnOneNode()
+        {
+            if (_cfg == null) return;
+
+            PooledNode free = null;
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                if (!_nodes[i].active)
+                {
+                    free = _nodes[i];
+                    break;
+                }
+            }
+            if (free == null) return;
+
+            float highTierBonus = EconomyManager.Instance != null ? EconomyManager.Instance.HighTierBonusProbability : 0f;
+            float roll = UnityEngine.Random.value;
+
+            int tier;
+            float rMin;
+            float rMax;
+            if (roll < 0.16f + highTierBonus * 0.45f)
+            {
+                tier = 3;
+                rMin = _cfg.zone2Radius + 0.6f;
+                rMax = _cfg.playableRadius - 1.3f;
+            }
+            else if (roll < 0.52f + highTierBonus)
+            {
+                tier = 2;
+                rMin = _cfg.zone1Radius + 0.5f;
+                rMax = _cfg.zone2Radius - 0.5f;
+            }
+            else
+            {
+                tier = 1;
+                rMin = 1.6f;
+                rMax = _cfg.zone1Radius - 0.5f;
+            }
+
+            float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float dist = Mathf.Sqrt(UnityEngine.Random.Range(rMin * rMin, Mathf.Max(rMin * rMin + 1f, rMax * rMax)));
+            Vector3 pos = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
+
+            float scaleUnit = _scaleIndex >= 2 ? 1.35f : 1.0f;
+            free.active = true;
+            free.pulled = false;
+            free.pullTarget = null;
+            free.channelTimer = 0f;
+            free.tier = tier;
+            free.homePos = pos;
+            free.driftPhase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+
+            Vector2 d2 = UnityEngine.Random.insideUnitCircle.normalized;
+            free.driftDir = new Vector3(d2.x, 0f, d2.y);
+
+            if (tier == 3)
+            {
+                free.mf.sharedMesh = _crystalMesh;
+                free.baseScale = 0.72f * scaleUnit;
+                free.baseColor = (UnityEngine.Random.value > 0.45f)
+                    ? PrimordiaPalette.Hex("#F59E0B")
+                    : PrimordiaPalette.Hex("#A855F7");
+            }
+            else if (tier == 2)
+            {
+                free.mf.sharedMesh = _lipidMesh;
+                free.baseScale = 0.78f * scaleUnit;
+                free.baseColor = PrimordiaPalette.S1BioEmerald;
+            }
+            else
+            {
+                free.mf.sharedMesh = _sporeMesh;
+                free.baseScale = 0.36f * scaleUnit;
+                free.baseColor = PrimordiaPalette.S1BioCyan;
+            }
+
+            free.mpb.SetColor("_InstanceTint", free.baseColor);
+            free.mpb.SetFloat("_InstanceBoost", tier == 3 ? 0.65f : 0.35f);
+            free.mr.SetPropertyBlock(free.mpb);
+
+            free.go.transform.position = pos;
+            free.go.transform.localScale = Vector3.one * free.baseScale;
+            free.go.SetActive(true);
+        }
+    }
+}

@@ -420,12 +420,56 @@ namespace Primordia.Visuals
             {
                 int a = i * 2;
                 int b = (i + 1) * 2;
-                tris.Add(a); tris.Add(a + 1); tris.Add(b + 1);
-                tris.Add(a); tris.Add(b + 1); tris.Add(b);
+                // Orden horario mirando desde +Y para que la normal apunte hacia arriba (+Y)
+                tris.Add(a); tris.Add(b + 1); tris.Add(a + 1);
+                tris.Add(a); tris.Add(b); tris.Add(b + 1);
             }
 
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateThinRingMesh(float innerRadius = 0.962f, float outerRadius = 1.0f, int segments = 64)
+        {
+            Mesh m = CreateShockwaveRingMesh(innerRadius, outerRadius, segments);
+            m.name = "Proc_ThinRing";
+            return m;
+        }
+
+        public static Mesh CreateResourceCrystalMesh(float radius = 0.34f, float height = 0.56f)
+        {
+            var mesh = new Mesh { name = "Proc_ResourceCrystal" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            int sides = 6;
+            Vector3 top = new Vector3(0f, height * 0.58f, 0f);
+            Vector3 bottom = new Vector3(0f, -height * 0.42f, 0f);
+            Vector3[] ring = new Vector3[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                float ang = (i / (float)sides) * Mathf.PI * 2f;
+                float r = radius * (0.85f + 0.15f * Mathf.Sin(i * 2.1f));
+                ring[i] = new Vector3(Mathf.Cos(ang) * r, 0f, Mathf.Sin(ang) * r);
+            }
+
+            for (int i = 0; i < sides; i++)
+            {
+                int next = (i + 1) % sides;
+                int s0 = verts.Count;
+                verts.Add(top); verts.Add(ring[next]); verts.Add(ring[i]);
+                tris.Add(s0); tris.Add(s0 + 1); tris.Add(s0 + 2);
+
+                int s1 = verts.Count;
+                verts.Add(bottom); verts.Add(ring[i]); verts.Add(ring[next]);
+                tris.Add(s1); tris.Add(s1 + 1); tris.Add(s1 + 2);
+            }
+
+            mesh.SetVertices(verts);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();

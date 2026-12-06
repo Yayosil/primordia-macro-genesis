@@ -15,22 +15,27 @@ MonoBehaviour:
   scaleIndex: 1
   shortName: "MICROSC\xD3PICA"
   subtitle: "Placa de Petri fracturada \xB7 Escala en micras"
-  unlockBiomassThreshold: 250
+  baseNodeYield: 1
+  ascensionBiomassRequired: 250000
+  playableRadius: 26
+  zone1Radius: 10.5
+  zone2Radius: 18.5
+  playPlaneHeight: 0.35
   backgroundColor: {r: 0.03137255, g: 0.0627451, b: 0.078431375, a: 1}
-  fogColor: {r: 0.045, g: 0.095, b: 0.118, a: 1}
-  fogDensity: 0.022
-  ambientSky: {r: 0.08, g: 0.22, b: 0.25, a: 1}
-  ambientEquator: {r: 0.04, g: 0.1, b: 0.12, a: 1}
+  fogColor: {r: 0.036, g: 0.075, b: 0.095, a: 1}
+  fogDensity: 0.011
+  ambientSky: {r: 0.09, g: 0.22, b: 0.26, a: 1}
+  ambientEquator: {r: 0.05, g: 0.11, b: 0.13, a: 1}
   ambientGround: {r: 0.02, g: 0.04, b: 0.05, a: 1}
-  baseBloomIntensity: 0.56
+  baseBloomIntensity: 0.42
   useMacroDepthOfField: 1
-  dofAperture: 2
-  dofFocalLength: 94
-  defaultDistance: 11.8
-  minDistance: 6.2
-  maxDistance: 19.5
-  baseFov: 38
-  pitchMin: 16
-  pitchMax: 72
-  defaultPitch: 32
-  defaultYaw: 28
+  dofAperture: 5.4
+  dofFocalLength: 52
+  defaultDistance: 20
+  minDistance: 12
+  maxDistance: 32
+  baseFov: 44
+  pitchMin: 36
+  pitchMax: 68
+  defaultPitch: 52
+  defaultYaw: 24
