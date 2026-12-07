@@ -3,11 +3,11 @@ Shader "Primordia/ZoneArenaFloor"
     Properties
     {
         _BaseMap ("Substrate Texture", 2D) = "white" {}
-        _SafeColor ("Zone 1 Safe Color", Color) = (0.035, 0.082, 0.105, 1)
-        _MidColor ("Zone 2 Mid Color", Color) = (0.045, 0.135, 0.120, 1)
-        _ToxicColor ("Zone 3 Toxic Color", Color) = (0.205, 0.155, 0.045, 1)
-        _RingColorSafe ("Zone 1/2 Ring Color", Color) = (0.098, 0.961, 0.847, 1)
-        _RingColorToxic ("Zone 2/3 Ring Color", Color) = (0.769, 0.361, 0.149, 1)
+        _SafeColor ("Zone 1 Safe Color", Color) = (0.042, 0.105, 0.135, 1)
+        _CausticColor ("Caustics Color", Color) = (0.098, 0.880, 0.820, 1)
+        _MidColor ("Zone 2 Mid Color", Color) = (0.045, 0.185, 0.140, 1)
+        _ToxicAmber ("Zone 3 Amber Stain", Color) = (0.420, 0.310, 0.075, 1)
+        _ToxicAcid ("Zone 3 Corrosive Rust", Color) = (0.580, 0.235, 0.085, 1)
         _Zone1Radius ("Zone 1 Radius", Float) = 10.5
         _Zone2Radius ("Zone 2 Radius", Float) = 18.5
         _MaxRadius ("Max Arena Radius", Float) = 28.5
@@ -19,14 +19,18 @@ Shader "Primordia/ZoneArenaFloor"
         Tags
         {
             "RenderPipeline" = "UniversalPipeline"
-            "Queue" = "Geometry"
-            "RenderType" = "Opaque"
+            "Queue" = "Transparent-100"
+            "RenderType" = "Transparent"
         }
 
         Pass
         {
             Name "UniversalForward"
             Tags { "LightMode" = "UniversalForward" }
+
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            Cull Back
 
             HLSLPROGRAM
             #pragma vertex vert
@@ -59,15 +63,47 @@ Shader "Primordia/ZoneArenaFloor"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 float4 _SafeColor;
+                float4 _CausticColor;
                 float4 _MidColor;
-                float4 _ToxicColor;
-                float4 _RingColorSafe;
-                float4 _RingColorToxic;
+                float4 _ToxicAmber;
+                float4 _ToxicAcid;
                 float _Zone1Radius;
                 float _Zone2Radius;
                 float _MaxRadius;
                 float _ResistanceFactor;
             CBUFFER_END
+
+            float hash21(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float vnoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + float2(1.0, 0.0));
+                float c = hash21(i + float2(0.0, 1.0));
+                float d = hash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float fbm3(float2 p)
+            {
+                float sum = 0.0;
+                float amp = 0.5;
+                for (int i = 0; i < 3; i++)
+                {
+                    sum += amp * vnoise(p);
+                    p = p * 2.03 + float2(13.1, 7.7);
+                    amp *= 0.5;
+                }
+                return sum;
+            }
 
             Varyings vert(Attributes IN)
             {
@@ -84,41 +120,51 @@ Shader "Primordia/ZoneArenaFloor"
             half4 frag(Varyings IN) : SV_Target
             {
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
-                float r = length(IN.positionOS.xz);
+                float2 wp = IN.positionOS.xz;
+                float t = _Time.y;
 
-                float midBlend = smoothstep(_Zone1Radius - 1.4, _Zone1Radius + 1.4, r);
-                float toxicBlend = smoothstep(_Zone2Radius - 1.4, _Zone2Radius + 1.4, r);
+                // Deformacion organica FBM (elimina anillos geometricos tipo radar 2D)
+                float fbmWarp = fbm3(wp * 0.11 + float2(t * 0.035, -t * 0.028));
+                float fbmDetail = fbm3(wp * 0.24 - float2(t * 0.05, t * 0.04));
+                float rBase = length(wp);
+                float rOrg = rBase + (fbmWarp - 0.5) * 5.2 + (fbmDetail - 0.5) * 2.1;
 
-                // Al aumentar Resistencia Extremofila se atenua levemente la turbidez acida sin borrar la zona
-                float3 toxicCol = lerp(_ToxicColor.rgb, _MidColor.rgb * 1.1, _ResistanceFactor * 0.35);
+                float midBlend = smoothstep(_Zone1Radius - 2.6, _Zone1Radius + 2.8, rOrg);
+                float toxicBlend = smoothstep(_Zone2Radius - 2.8, _Zone2Radius + 3.4, rOrg);
+
+                // Causticas liquidas animadas sutiles en zona central y media
+                float2 cUv1 = wp * 0.26 + float2(t * 0.14, t * 0.09);
+                float2 cUv2 = wp * 0.31 + float2(-t * 0.11, t * 0.16);
+                float c1 = abs(sin(cUv1.x + fbm3(cUv1) * 3.2) * cos(cUv1.y + fbmDetail * 2.8));
+                float c2 = abs(cos(cUv2.x * 1.2 - fbmDetail * 2.6) * sin(cUv2.y + fbmWarp * 2.4));
+                float caustics = pow(saturate(1.0 - min(c1, c2)), 4.0) * (1.0 - toxicBlend * 0.85);
+
+                // Mancha toxica ambar borboteante en periferia
+                float bubbleField = fbm3(wp * 0.36 + float2(0.0, t * 0.18));
+                float bubbleHighlight = smoothstep(0.54, 0.88, bubbleField) * toxicBlend * (1.0 - _ResistanceFactor * 0.35);
+                float3 toxicBase = lerp(_ToxicAmber.rgb, _ToxicAcid.rgb, fbmDetail);
+                toxicBase = lerp(toxicBase, _MidColor.rgb * 0.9, _ResistanceFactor * 0.28);
 
                 float3 zoneCol = lerp(_SafeColor.rgb, _MidColor.rgb, midBlend);
-                zoneCol = lerp(zoneCol, toxicCol, toxicBlend);
+                zoneCol = lerp(zoneCol, toxicBase, toxicBlend);
 
-                // Textura de laboratorio / rayaduras modulada sobre la zona
-                float texShade = 0.65 + 0.70 * dot(tex.rgb, float3(0.33, 0.34, 0.33));
+                float texShade = 0.72 + 0.56 * dot(tex.rgb, float3(0.33, 0.34, 0.33));
                 float3 col = zoneCol * texShade;
 
-                // Iluminacion direccional suave
                 Light mainLight = GetMainLight();
                 float ndotl = saturate(dot(normalize(IN.normalWS), normalize(mainLight.direction)));
-                col *= (0.72 + 0.35 * ndotl);
+                col *= (0.76 + 0.30 * ndotl);
 
-                // Anillos concentricos finos delimitando Zona 1 -> Zona 2 -> Zona 3 Toxica
-                float ring1 = exp(-pow((r - _Zone1Radius) * 9.5, 2.0));
-                float ring2 = exp(-pow((r - _Zone2Radius) * 9.0, 2.0));
+                col += _CausticColor.rgb * (caustics * 0.24);
+                col += _ToxicAcid.rgb * (bubbleHighlight * 0.36);
 
-                // Vetillas ambar organicas suaves dentro de la Zona 3
-                float2 wp = IN.positionOS.xz;
-                float vein = sin(wp.x * 0.45 + cos(wp.y * 0.52 + _Time.y * 0.25)) * 0.5 + 0.5;
-                float toxicVein = smoothstep(0.60, 0.96, vein) * toxicBlend * (1.0 - _ResistanceFactor * 0.35);
+                // Transparencia equilibrada para ver capa de paralaje sumergida (Y = -2.5..-6.0)
+                float edgeFade = smoothstep(_MaxRadius + 0.4, _MaxRadius - 1.6, rBase);
+                float alpha = saturate(lerp(0.62, 0.82, saturate(midBlend * 0.45 + toxicBlend * 0.75)) * edgeFade);
 
-                col += _RingColorSafe.rgb * (ring1 * 0.55);
-                col += _RingColorToxic.rgb * (ring2 * 0.65 + toxicVein * 0.28);
-
-                col = min(col, float3(1.4, 1.4, 1.4));
+                col = min(col, float3(1.38, 1.38, 1.38));
                 col = MixFog(col, IN.fogFactor);
-                return half4(col, 1.0);
+                return half4(col, alpha);
             }
             ENDHLSL
         }

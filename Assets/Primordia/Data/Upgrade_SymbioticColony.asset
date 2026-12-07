@@ -13,8 +13,12 @@ MonoBehaviour:
   m_Name: Upgrade_SymbioticColony
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 5
-  displayName: "Colonia Simbi\xF3tica"
-  description: "Instancia organismos aliados aut\xF3nomos que cosechan nodos."
+  scale1Name: "Colonia Simbi\xF3tica"
+  scale1Description: "Recluta organismos aut\xF3nomos que cosechan contigo."
+  scale1AccentHex: '#A855F7'
+  scale2Name: Enjambre Colonial
+  scale2Description: "Despliega un enjambre simbi\xF3tico por todo el laboratorio."
+  scale2AccentHex: '#A855F7'
   maxLevel: 14
   scale1BaseCost: 85
   scale2BaseCost: 2125

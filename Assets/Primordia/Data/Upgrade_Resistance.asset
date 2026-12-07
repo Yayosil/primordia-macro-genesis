@@ -13,8 +13,12 @@ MonoBehaviour:
   m_Name: Upgrade_Resistance
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 3
-  displayName: "Resistencia Extrem\xF3fila"
-  description: "Mitiga la penalizaci\xF3n t\xF3xica y acelera la absorci\xF3n Tier 3."
+  scale1Name: "Resistencia Extrem\xF3fila"
+  scale1Description: "Refuerza la cut\xEDcula celular contra toxinas \xE1mbar."
+  scale1AccentHex: '#F59E0B'
+  scale2Name: "Cut\xEDcula Anticorrosiva"
+  scale2Description: Blinda la membrana para cosechar catalizadores corrosivos.
+  scale2AccentHex: '#F59E0B'
   maxLevel: 14
   scale1BaseCost: 45
   scale2BaseCost: 1125

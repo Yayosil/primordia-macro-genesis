@@ -4,15 +4,16 @@ using Primordia.Economy;
 namespace Primordia.Scales
 {
     /// <summary>
-    /// Escala 1 - Arena Microscopica Amplia (radio navegable 26u):
-    /// - Cristal rayado de placa de Petri con 3 zonas visuales claras (Segura / Media / Toxica Ambar)
-    /// - Borde periferico de menisco liquido translucido sin quemado central
-    /// - Particulas circulares suaves de toxina ambar en la periferia y motas atmosfericas
+    /// Escala 1 - Arena Microscopica Organica (radio navegable 26u):
+    /// - Medio gelatinoso translucido con causticas y transiciones FBM (sin anillos radar duros)
+    /// - Capa de paralaje sumergida (Y = -2.5..-6.0) con fibras organicas y particulas en suspension
+    /// - Gotas adheridas al cristal biselado de la placa de Petri
     /// </summary>
     public class Scale1MicroscopicRig : ScaleRig
     {
         [SerializeField] private MeshRenderer arenaFloorRenderer;
         [SerializeField] private MeshRenderer dropletMeniscusRenderer;
+        [SerializeField] private Transform parallaxLayerRoot;
         [SerializeField] private ParticleSystem amberToxinParticles;
         [SerializeField] private ParticleSystem bioMoteParticles;
 
@@ -22,11 +23,13 @@ namespace Primordia.Scales
         public void BindRuntimeAssets(
             MeshRenderer floorMr,
             MeshRenderer meniscusMr,
+            Transform parallaxRoot,
             ParticleSystem toxinPs,
             ParticleSystem bioPs)
         {
             arenaFloorRenderer = floorMr;
             dropletMeniscusRenderer = meniscusMr;
+            parallaxLayerRoot = parallaxRoot;
             amberToxinParticles = toxinPs;
             bioMoteParticles = bioPs;
         }
@@ -58,6 +61,11 @@ namespace Primordia.Scales
                 dropletMeniscusRenderer.SetPropertyBlock(_meniscusMpb);
             }
 
+            if (parallaxLayerRoot != null)
+            {
+                parallaxLayerRoot.Rotate(Vector3.up, Time.deltaTime * 0.65f, Space.World);
+            }
+
             if (amberToxinParticles != null)
             {
                 var em = amberToxinParticles.emission;
@@ -73,7 +81,6 @@ namespace Primordia.Scales
 
         public override void OnUpgradePurchased(UpgradeBranchId id, int newLevel)
         {
-            // Visuales reaccionan continuamente por MaterialPropertyBlock
         }
     }
 }

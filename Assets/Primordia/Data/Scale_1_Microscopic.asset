@@ -22,8 +22,8 @@ MonoBehaviour:
   zone2Radius: 18.5
   playPlaneHeight: 0.35
   backgroundColor: {r: 0.03137255, g: 0.0627451, b: 0.078431375, a: 1}
-  fogColor: {r: 0.036, g: 0.075, b: 0.095, a: 1}
-  fogDensity: 0.011
+  fogColor: {r: 0.032, g: 0.068, b: 0.088, a: 1}
+  fogDensity: 0.01
   ambientSky: {r: 0.09, g: 0.22, b: 0.26, a: 1}
   ambientEquator: {r: 0.05, g: 0.11, b: 0.13, a: 1}
   ambientGround: {r: 0.02, g: 0.04, b: 0.05, a: 1}

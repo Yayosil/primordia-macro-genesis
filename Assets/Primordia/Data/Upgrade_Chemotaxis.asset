@@ -13,8 +13,12 @@ MonoBehaviour:
   m_Name: Upgrade_Chemotaxis
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 1
-  displayName: "Campo Quimiot\xE1ctico"
-  description: "Ampl\xEDa el radio f\xEDsico de absorci\xF3n y fuerza del im\xE1n."
+  scale1Name: "Campo Quimiot\xE1ctico"
+  scale1Description: "Expande tu aura org\xE1nica de absorci\xF3n y filamentos."
+  scale1AccentHex: '#38BDF8'
+  scale2Name: "Red de Absorci\xF3n"
+  scale2Description: "Ampl\xEDa la red quimiot\xE1ctica para atraer algas y esporas."
+  scale2AccentHex: '#38BDF8'
   maxLevel: 14
   scale1BaseCost: 24
   scale2BaseCost: 600

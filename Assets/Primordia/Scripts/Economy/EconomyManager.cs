@@ -18,6 +18,8 @@ namespace Primordia.Economy
 
         public const int TotalBranches = 6;
         private const float RateWindowSeconds = 5.0f;
+        private const float FlowWindowSeconds = 2.8f;
+        private const float MaxFlowMultiplier = 2.5f;
 
         [SerializeField] private List<UpgradeBranchDefinition> branches = new List<UpgradeBranchDefinition>();
 
@@ -25,6 +27,8 @@ namespace Primordia.Economy
         private readonly int[] _scale2Levels = new int[TotalBranches];
         private readonly Queue<(float time, double amount)> _recentCollections = new Queue<(float, double)>();
         private double _windowSum;
+        private float _flowCharge;
+        private float _flowWindowRemaining;
 
         public double Biomass { get; private set; }
         public double TotalBiomass { get; private set; }
@@ -43,6 +47,11 @@ namespace Primordia.Economy
                 return _windowSum / RateWindowSeconds;
             }
         }
+
+        public float MetabolicFlowCharge => _flowCharge;
+        public float MetabolicFlowMultiplier => Mathf.Lerp(1.0f, MaxFlowMultiplier, _flowCharge);
+        public float FlowWindowNormalized => Mathf.Clamp01(_flowWindowRemaining / FlowWindowSeconds);
+        public bool IsHighFlow => MetabolicFlowMultiplier >= 2.0f;
 
         // Niveles por rama en la escala actual
         public int MotilityLevel => GetLevel(UpgradeBranchId.Motility);
@@ -71,9 +80,9 @@ namespace Primordia.Economy
 
         public float ResistanceFactor => Mathf.Clamp01(ResistanceLevel / 14f);
 
-        public int MaxActiveNodes => 45 + FecundityLevel * 7;
+        public int MaxActiveNodes => 64 + FecundityLevel * 8;
 
-        public float NodeRespawnInterval => Mathf.Lerp(1.25f, 0.28f, FecundityLevel / 14f);
+        public float NodeRespawnInterval => Mathf.Lerp(0.90f, 0.22f, FecundityLevel / 14f);
 
         public float HighTierBonusProbability => Mathf.Clamp01(FecundityLevel / 14f) * 0.28f;
 
@@ -138,6 +147,15 @@ namespace Primordia.Economy
             if (dt <= 0f) return;
             TotalPlayTimeSeconds += dt;
             PruneRateWindow();
+
+            if (_flowWindowRemaining > 0f)
+            {
+                _flowWindowRemaining = Mathf.Max(0f, _flowWindowRemaining - dt);
+            }
+            else if (_flowCharge > 0f)
+            {
+                _flowCharge = Mathf.Max(0f, _flowCharge - dt * 0.22f);
+            }
         }
 
         public double CollectResource(int tier, Vector3 worldPos, bool collectedByPlayer)
@@ -149,8 +167,16 @@ namespace Primordia.Economy
                 _ => 1.0
             };
 
+            if (collectedByPlayer)
+            {
+                _flowWindowRemaining = FlowWindowSeconds;
+                float gainCharge = tier >= 3 ? 0.11f : (tier == 2 ? 0.065f : 0.045f);
+                _flowCharge = Mathf.Clamp01(_flowCharge + gainCharge);
+            }
+
+            double flowMult = MetabolicFlowMultiplier;
             double allyMult = collectedByPlayer ? 1.0 : 0.65;
-            double amount = BaseNodeYield * tierMult * NodeYieldMultiplier * allyMult;
+            double amount = BaseNodeYield * tierMult * NodeYieldMultiplier * allyMult * flowMult;
 
             Biomass += amount;
             TotalBiomass += amount;
@@ -270,15 +296,18 @@ namespace Primordia.Economy
                 case UpgradeBranchId.Resistance:
                     int pctCur = Mathf.RoundToInt((cur / 14f) * 100f);
                     int pctNext = Mathf.RoundToInt(((cur + 1) / 14f) * 100f);
-                    return atMax ? $"Resistencia tóxica: {pctCur}% (MAX)" : $"Resistencia tóxica: {pctCur}% → {pctNext}%";
+                    string rLbl = CurrentScaleIndex >= 2 ? "Anticorrosión" : "Resistencia tóxica";
+                    return atMax ? $"{rLbl}: {pctCur}% (MAX)" : $"{rLbl}: {pctCur}% → {pctNext}%";
 
                 case UpgradeBranchId.Fecundity:
                     int nCur = MaxActiveNodes;
-                    int nNext = 45 + (cur + 1) * 7;
-                    return atMax ? $"Nodos activos: {nCur} (MAX)" : $"Nodos activos: {nCur} → {nNext}";
+                    int nNext = 64 + (cur + 1) * 8;
+                    string fLbl = CurrentScaleIndex >= 2 ? "Floración algal" : "Densidad sustrato";
+                    return atMax ? $"{fLbl}: {nCur} (MAX)" : $"{fLbl}: {nCur} → {nNext}";
 
                 case UpgradeBranchId.SymbioticColony:
-                    return atMax ? $"Recolectores: {cur} (MAX)" : $"Recolectores aliados: {cur} → {cur + 1}";
+                    string sLbl = CurrentScaleIndex >= 2 ? "Enjambre colonial" : "Colonia simbiótica";
+                    return atMax ? $"{sLbl}: {cur} (MAX)" : $"{sLbl}: {cur} → {cur + 1}";
 
                 default:
                     return string.Empty;

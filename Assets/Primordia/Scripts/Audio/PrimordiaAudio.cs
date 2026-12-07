@@ -20,6 +20,9 @@ namespace Primordia.Audio
         private AudioClip _ambientDroneClip;
         private AudioClip _liquidPulseClip;
         private AudioClip _collectPopClip;
+        private AudioClip _flowHarmonicClip;
+        private AudioClip _eventAlertClip;
+        private AudioClip _cystBurstClip;
         private AudioClip _mutationChordClip;
         private AudioClip _scaleExpandClip;
         private AudioClip _uiSubtleClip;
@@ -96,7 +99,7 @@ namespace Primordia.Audio
             PlayLiquidPulse();
         }
 
-        public void PlayCollectPop(int tier)
+        public void PlayCollectPop(int tier, bool highFlow = false)
         {
             if (_muted || _sfxSource == null || _collectPopClip == null) return;
             if (Time.unscaledTime - _lastPopTime < 0.065f) return;
@@ -104,6 +107,24 @@ namespace Primordia.Audio
             float basePitch = tier >= 3 ? 1.28f : (tier == 2 ? 1.10f : 0.94f);
             _sfxSource.pitch = basePitch + Random.Range(-0.04f, 0.04f);
             _sfxSource.PlayOneShot(_collectPopClip, (tier >= 3 ? 0.55f : 0.36f) * sfxVolume);
+            if (highFlow && _flowHarmonicClip != null)
+            {
+                _sfxSource.PlayOneShot(_flowHarmonicClip, 0.22f * sfxVolume);
+            }
+        }
+
+        public void PlayEventAlert()
+        {
+            if (_muted || _sfxSource == null || _eventAlertClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_eventAlertClip, 0.70f * sfxVolume);
+        }
+
+        public void PlayCystBurst()
+        {
+            if (_muted || _sfxSource == null || _cystBurstClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_cystBurstClip, 0.82f * sfxVolume);
         }
 
         public void PlayLiquidPulse()
@@ -140,6 +161,9 @@ namespace Primordia.Audio
             _ambientDroneClip = CreateSubAquaticDrone("Primordia_AmbientDrone", sr, 8.0f);
             _liquidPulseClip = CreateLiquidPulse("Primordia_LiquidPulse", sr, 0.24f);
             _collectPopClip = CreateLiquidPulse("Primordia_CollectPop", sr, 0.09f, 440f, 760f, 0.36f);
+            _flowHarmonicClip = CreateHarmonicPad("Primordia_FlowHarmonic", sr, new[] { 587.33f, 880f }, 0.14f);
+            _eventAlertClip = CreateHarmonicPad("Primordia_EventAlert", sr, new[] { 392f, 523.25f }, 0.45f);
+            _cystBurstClip = CreateHarmonicPad("Primordia_CystBurst", sr, new[] { 261.63f, 329.63f, 392f, 523.25f, 659.25f }, 0.65f);
             _mutationChordClip = CreateHarmonicPad("Primordia_MutationChord", sr, new[] { 220f, 277.18f, 329.63f, 440f }, 0.72f);
             _scaleExpandClip = CreateScaleExpansionSweep("Primordia_ScaleExpand", sr, 2.2f);
             _uiSubtleClip = CreateLiquidPulse("Primordia_UiClick", sr, 0.055f, 520f, 290f, 0.22f);

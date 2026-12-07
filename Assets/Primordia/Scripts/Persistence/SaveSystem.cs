@@ -85,7 +85,7 @@ namespace Primordia.Persistence
             eco.ExportSaveLevels(out int[] s1, out int[] s2);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 2,
+                saveVersion = 3,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,

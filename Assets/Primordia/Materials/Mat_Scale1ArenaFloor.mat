@@ -34,10 +34,13 @@ Material:
     - _Zone1Radius: 10.5
     - _Zone2Radius: 18.5
     m_Colors:
-    - _MidColor: {r: 0.065, g: 0.18, b: 0.155, a: 1}
+    - _CausticColor: {r: 0.098, g: 0.88, b: 0.82, a: 1}
+    - _MidColor: {r: 0.045, g: 0.185, b: 0.14, a: 1}
     - _RingColorSafe: {r: 0.09803922, g: 0.9607843, b: 0.84705883, a: 1}
     - _RingColorToxic: {r: 0.76862746, g: 0.36078432, b: 0.14901961, a: 1}
-    - _SafeColor: {r: 0.055, g: 0.115, b: 0.145, a: 1}
+    - _SafeColor: {r: 0.042, g: 0.105, b: 0.135, a: 1}
+    - _ToxicAcid: {r: 0.58, g: 0.235, b: 0.085, a: 1}
+    - _ToxicAmber: {r: 0.42, g: 0.31, b: 0.075, a: 1}
     - _ToxicColor: {r: 0.265, g: 0.185, b: 0.052, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

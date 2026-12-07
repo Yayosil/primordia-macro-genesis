@@ -475,5 +475,222 @@ namespace Primordia.Visuals
             mesh.RecalculateBounds();
             return mesh;
         }
+
+        public static Mesh CreateBeveledConcreteSlabMesh(float radius, float height, float seed, int segs = 10)
+        {
+            var mesh = new Mesh { name = $"Proc_BeveledSlab_{seed:F1}" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            Vector3[] innerTop = new Vector3[segs];
+            Vector3[] bevelMid = new Vector3[segs];
+            Vector3[] botRing = new Vector3[segs];
+
+            float bevelDrop = height * 0.18f;
+            for (int i = 0; i < segs; i++)
+            {
+                float t = i / (float)segs;
+                float ang = t * Mathf.PI * 2f + 0.18f * Mathf.Sin(seed + i * 2.1f);
+                float jag = 0.72f + 0.32f * Mathf.Sin(i * 2.3f + seed) * Mathf.Cos(i * 1.5f - seed);
+                float r = radius * Mathf.Clamp(jag, 0.56f, 1.08f);
+                float c = Mathf.Cos(ang);
+                float s = Mathf.Sin(ang);
+
+                innerTop[i] = new Vector3(c * r * 0.86f, height, s * r * 0.86f);
+                bevelMid[i] = new Vector3(c * r * 1.00f, height - bevelDrop, s * r * 1.00f);
+                botRing[i] = new Vector3(c * r * 1.08f, 0f, s * r * 1.08f);
+            }
+
+            // Tapa superior plana
+            int tc = verts.Count;
+            verts.Add(new Vector3(0f, height, 0f));
+            uvs.Add(new Vector2(0.5f, 0.5f));
+            int ts = verts.Count;
+            for (int i = 0; i < segs; i++)
+            {
+                verts.Add(innerTop[i]);
+                uvs.Add(new Vector2(0.5f + innerTop[i].x / (radius * 2f), 0.5f + innerTop[i].z / (radius * 2f)));
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int next = (i + 1) % segs;
+                tris.Add(tc); tris.Add(ts + next); tris.Add(ts + i);
+            }
+
+            // Chaflan biselado superior + muro lateral fracturado
+            for (int i = 0; i < segs; i++)
+            {
+                int next = (i + 1) % segs;
+                int bIdx = verts.Count;
+                verts.Add(innerTop[i]); verts.Add(innerTop[next]);
+                verts.Add(bevelMid[next]); verts.Add(bevelMid[i]);
+                uvs.Add(new Vector2(0f, 1f)); uvs.Add(new Vector2(1f, 1f));
+                uvs.Add(new Vector2(1f, 0.75f)); uvs.Add(new Vector2(0f, 0.75f));
+                tris.Add(bIdx); tris.Add(bIdx + 1); tris.Add(bIdx + 2);
+                tris.Add(bIdx); tris.Add(bIdx + 2); tris.Add(bIdx + 3);
+
+                int sIdx = verts.Count;
+                verts.Add(bevelMid[i]); verts.Add(bevelMid[next]);
+                verts.Add(botRing[next]); verts.Add(botRing[i]);
+                uvs.Add(new Vector2(0f, 0.75f)); uvs.Add(new Vector2(1f, 0.75f));
+                uvs.Add(new Vector2(1f, 0f)); uvs.Add(new Vector2(0f, 0f));
+                tris.Add(sIdx); tris.Add(sIdx + 1); tris.Add(sIdx + 2);
+                tris.Add(sIdx); tris.Add(sIdx + 2); tris.Add(sIdx + 3);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateMossPatchMesh(float radius, float seed, int segs = 14)
+        {
+            var mesh = new Mesh { name = $"Proc_MossPatch_{seed:F1}" };
+            var verts = new List<Vector3> { new Vector3(0f, 0.14f, 0f) };
+            var tris = new List<int>();
+
+            for (int i = 0; i <= segs; i++)
+            {
+                float ang = (i / (float)segs) * Mathf.PI * 2f;
+                float r = radius * (0.72f + 0.28f * Mathf.Sin(ang * 3f + seed));
+                float y = 0.02f + 0.05f * Mathf.Cos(ang * 4f - seed);
+                verts.Add(new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r));
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                tris.Add(0); tris.Add(1 + i + 1); tris.Add(1 + i);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateFlangedCorrodedPipeMesh(float length = 7.2f, float radius = 0.45f, float bendRad = 0.48f, int segs = 20, int radial = 14)
+        {
+            var mesh = new Mesh { name = "Proc_FlangedPipe" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                float z = (t - 0.5f) * length;
+                float xOff = Mathf.Sin(t * Mathf.PI) * bendRad;
+
+                // 3 bridas / collarines metalicos salientes a lo largo del tubo
+                bool isFlange = (Mathf.Abs(t - 0.18f) < 0.035f) || (Mathf.Abs(t - 0.50f) < 0.035f) || (Mathf.Abs(t - 0.82f) < 0.035f);
+                float rBase = isFlange ? radius * 1.32f : radius * (1f + 0.05f * Mathf.Sin(t * 19f));
+
+                for (int j = 0; j <= radial; j++)
+                {
+                    float phi = (j / (float)radial) * Mathf.PI * 2f;
+                    float dent = isFlange ? 1f : (1f - 0.07f * Mathf.Max(0f, Mathf.Sin(phi * 3f + t * 8f)));
+                    float rr = rBase * dent;
+                    verts.Add(new Vector3(xOff + Mathf.Cos(phi) * rr, Mathf.Sin(phi) * rr, z));
+                    uvs.Add(new Vector2(j / (float)radial, t * 2.5f));
+                }
+            }
+
+            int stride = radial + 1;
+            for (int i = 0; i < segs; i++)
+            {
+                int r0 = i * stride;
+                int r1 = (i + 1) * stride;
+                for (int j = 0; j < radial; j++)
+                {
+                    tris.Add(r0 + j); tris.Add(r0 + j + 1); tris.Add(r1 + j + 1);
+                    tris.Add(r0 + j); tris.Add(r1 + j + 1); tris.Add(r1 + j);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateOrganicFiberMesh(float length = 7.5f, float width = 0.24f, float seed = 1f, int segs = 12)
+        {
+            var mesh = new Mesh { name = $"Proc_OrganicFiber_{seed:F1}" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                float z = (t - 0.5f) * length;
+                float x = Mathf.Sin(t * Mathf.PI * 2f + seed) * 0.9f;
+                float w = Mathf.Sin(t * Mathf.PI) * width;
+                verts.Add(new Vector3(x - w, 0f, z));
+                verts.Add(new Vector3(x + w, 0f, z));
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int i0 = i * 2;
+                tris.Add(i0); tris.Add(i0 + 2); tris.Add(i0 + 3);
+                tris.Add(i0); tris.Add(i0 + 3); tris.Add(i0 + 1);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateCystSphereMesh(float radius = 1.4f, int stacks = 16, int slices = 22)
+        {
+            var mesh = new Mesh { name = "Proc_NutrientCyst" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float theta = v * Mathf.PI;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float u = sl / (float)slices;
+                    float phi = u * Mathf.PI * 2f;
+                    float bump = 1f + 0.16f * Mathf.Sin(theta * 5f + phi * 3f) + 0.08f * Mathf.Cos(phi * 6f);
+                    float r = radius * bump;
+                    float x = Mathf.Sin(theta) * Mathf.Cos(phi) * r;
+                    float y = Mathf.Cos(theta) * r * 0.78f;
+                    float z = Mathf.Sin(theta) * Mathf.Sin(phi) * r;
+                    verts.Add(new Vector3(x, y, z));
+                    uvs.Add(new Vector2(u, v));
+                }
+            }
+
+            int stride = slices + 1;
+            for (int st = 0; st < stacks; st++)
+            {
+                int r0 = st * stride;
+                int r1 = (st + 1) * stride;
+                for (int sl = 0; sl < slices; sl++)
+                {
+                    tris.Add(r0 + sl); tris.Add(r0 + sl + 1); tris.Add(r1 + sl + 1);
+                    tris.Add(r0 + sl); tris.Add(r1 + sl + 1); tris.Add(r1 + sl);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
     }
 }

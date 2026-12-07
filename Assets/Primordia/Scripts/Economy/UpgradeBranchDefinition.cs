@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Primordia.Core;
 
 namespace Primordia.Economy
 {
@@ -15,21 +16,50 @@ namespace Primordia.Economy
 
     /// <summary>
     /// Configuracion ScriptableObject para cada una de las 6 ramas de mejora de recoleccion activa.
-    /// Curva exponencial acotada por escala (ritmo objetivo 45-60 min).
+    /// Posee identidad unica (nombre, descripcion y color de acento) para Escala 1 y Escala 2.
     /// </summary>
     [CreateAssetMenu(menuName = "Primordia/Upgrade Branch Definition", fileName = "Upgrade_New")]
     public class UpgradeBranchDefinition : ScriptableObject
     {
         public UpgradeBranchId id;
-        public string displayName;
+
+        [Header("Identidad Escala 1 (Celular)")]
+        public string scale1Name;
         [TextArea(2, 3)]
-        public string description;
+        public string scale1Description;
+        public string scale1AccentHex = "#19F5D8";
+
+        [Header("Identidad Escala 2 (Multicelular / Colonial)")]
+        public string scale2Name;
+        [TextArea(2, 3)]
+        public string scale2Description;
+        public string scale2AccentHex = "#56FF9F";
 
         [Header("Progresion Calibrada")]
         public int maxLevel = 14;
         public double scale1BaseCost = 18.0;
         public double scale2BaseCost = 450.0;
         public double costGrowth = 1.58;
+
+        public string GetDisplayName(int scaleIndex)
+        {
+            if (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Name))
+                return scale2Name;
+            return scale1Name;
+        }
+
+        public string GetDescription(int scaleIndex)
+        {
+            if (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Description))
+                return scale2Description;
+            return scale1Description;
+        }
+
+        public Color GetAccentColor(int scaleIndex)
+        {
+            string hex = (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2AccentHex)) ? scale2AccentHex : scale1AccentHex;
+            return PrimordiaPalette.Hex(hex);
+        }
 
         public double GetCost(int scaleIndex, int currentLevel)
         {

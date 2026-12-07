@@ -13,8 +13,12 @@ MonoBehaviour:
   m_Name: Upgrade_Motility
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 0
-  displayName: "Propulsi\xF3n Flagelar"
-  description: Aumenta la velocidad y agilidad de desplazamiento.
+  scale1Name: "Propulsi\xF3n Flagelar"
+  scale1Description: Aumenta la velocidad y desarrolla nuevos pares de flagelos.
+  scale1AccentHex: '#19F5D8'
+  scale2Name: "Nado Hidrodin\xE1mico"
+  scale2Description: "Despliega aletas coloniales y estela acu\xE1tica m\xE1s veloz."
+  scale2AccentHex: '#19F5D8'
   maxLevel: 14
   scale1BaseCost: 18
   scale2BaseCost: 450

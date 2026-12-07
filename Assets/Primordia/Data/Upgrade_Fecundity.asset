@@ -13,8 +13,12 @@ MonoBehaviour:
   m_Name: Upgrade_Fecundity
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 4
-  displayName: Fecundidad del Ecosistema
-  description: Aumenta densidad, respawn y probabilidad de nodos Tier 2 y 3.
+  scale1Name: Fecundidad del Sustrato
+  scale1Description: "Aumenta la densidad de esporas y l\xEDpidos en el sustrato."
+  scale1AccentHex: '#56FF9F'
+  scale2Name: "Floraci\xF3n Algal"
+  scale2Description: Multiplica la densidad algal y catalizadores en el estanque.
+  scale2AccentHex: '#56FF9F'
   maxLevel: 14
   scale1BaseCost: 60
   scale2BaseCost: 1500

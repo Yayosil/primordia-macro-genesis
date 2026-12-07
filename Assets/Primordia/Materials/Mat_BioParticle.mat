@@ -59,8 +59,8 @@ Material:
     - _Cutoff: 0.5
     - _DstBlend: 10
     - _DstBlendAlpha: 10
-    - _HdrScale: 1.2
-    - _MaxHdr: 1.55
+    - _HdrScale: 1.15
+    - _MaxHdr: 1.5
     - _QueueOffset: 0
     - _SampleGI: 0
     - _Softness: 4.2
@@ -70,7 +70,7 @@ Material:
     - _XRMotionVectorsPass: 1
     - _ZWrite: 0
     m_Colors:
-    - _BaseColor: {r: 0.09803922, g: 0.9607843, b: 0.84705883, a: 0.72}
+    - _BaseColor: {r: 0.09803922, g: 0.9607843, b: 0.84705883, a: 0.7}
     - _Color: {r: 0.2156862, g: 2.1137254, b: 1.8635294, a: 2.2}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

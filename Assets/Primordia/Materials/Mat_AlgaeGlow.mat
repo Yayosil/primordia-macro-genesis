@@ -25,7 +25,7 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _EmissionGain: 0.95
+    - _EmissionGain: 0.9
     - _MitosisPinch: 0
     - _PulseBoost: 0
     - _WobbleAmp: 0.015

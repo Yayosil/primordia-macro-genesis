@@ -4,6 +4,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using Primordia.Audio;
 using Primordia.Economy;
+using Primordia.Gameplay;
 using Primordia.Persistence;
 using Primordia.Scales;
 
@@ -139,6 +140,10 @@ namespace Primordia.Core
                     InspectScale(1);
                 else if (kb.digit2Key.wasPressedThisFrame)
                     InspectScale(2);
+                else if (kb.f7Key.wasPressedThisFrame)
+                    EcosystemEventManager.Instance?.TriggerNutrientCystEvent();
+                else if (kb.f8Key.wasPressedThisFrame)
+                    EcosystemEventManager.Instance?.TriggerSporeCurrentEvent();
                 else if (kb.f9Key.wasPressedThisFrame)
                 {
                     EconomyManager.Instance?.GrantDebugBiomass();

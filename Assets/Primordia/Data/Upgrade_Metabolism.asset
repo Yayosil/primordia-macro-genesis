@@ -13,8 +13,12 @@ MonoBehaviour:
   m_Name: Upgrade_Metabolism
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 2
-  displayName: "Metabolismo Enzim\xE1tico"
-  description: "Multiplica la Biomasa extra\xEDda de cada nodo recolectado."
+  scale1Name: "Metabolismo Enzim\xE1tico"
+  scale1Description: "Desarrolla org\xE1nulos luminosos y multiplica cada nodo."
+  scale1AccentHex: '#4DFF88'
+  scale2Name: "Digesti\xF3n Simbi\xF3tica"
+  scale2Description: "Asimila compuestos complejos aumentando el tama\xF1o nuclear."
+  scale2AccentHex: '#4DFF88'
   maxLevel: 14
   scale1BaseCost: 32
   scale2BaseCost: 800
