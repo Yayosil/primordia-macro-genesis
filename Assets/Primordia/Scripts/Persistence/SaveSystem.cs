@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using Primordia.Audio;
@@ -11,13 +12,14 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 2;
+        public int saveVersion = 4;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
         public float playTimeSeconds;
         public int[] scale1Levels = new int[EconomyManager.TotalBranches];
         public int[] scale2Levels = new int[EconomyManager.TotalBranches];
+        public List<string> discoveredCodexIds = new List<string>();
         public float ambientVolume = 0.58f;
         public float sfxVolume = 0.80f;
         public bool isMuted;
@@ -85,13 +87,14 @@ namespace Primordia.Persistence
             eco.ExportSaveLevels(out int[] s1, out int[] s2);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 3,
+                saveVersion = 4,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
                 playTimeSeconds = eco.TotalPlayTimeSeconds,
                 scale1Levels = s1,
                 scale2Levels = s2,
+                discoveredCodexIds = BiologicalCodex.ExportIds(),
                 ambientVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,
                 sfxVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.SfxVolume : 0.80f,
                 isMuted = PrimordiaAudio.Instance != null && PrimordiaAudio.Instance.IsMuted

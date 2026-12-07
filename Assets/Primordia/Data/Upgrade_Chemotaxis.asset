@@ -14,10 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 1
   scale1Name: "Campo Quimiot\xE1ctico"
-  scale1Description: "Expande tu aura org\xE1nica de absorci\xF3n y filamentos."
+  scale1Description: "Expande el radio de atracci\xF3n hacia ATP y cadenas de ARN."
   scale1AccentHex: '#38BDF8'
   scale2Name: "Red de Absorci\xF3n"
-  scale2Description: "Ampl\xEDa la red quimiot\xE1ctica para atraer algas y esporas."
+  scale2Description: "Ampl\xEDa tu campo para atraer ATP, ARN y pl\xE1smidos."
   scale2AccentHex: '#38BDF8'
   maxLevel: 14
   scale1BaseCost: 24

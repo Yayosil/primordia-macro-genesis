@@ -49,6 +49,7 @@ namespace Primordia.Core
             if (save != null)
             {
                 startScale = Mathf.Clamp(save.activeScaleIndex, 1, 2);
+                BiologicalCodex.LoadIds(save.discoveredCodexIds);
                 EconomyManager.Instance?.ApplyLoadedState(save.biomass, save.totalBiomass, save.playTimeSeconds, save.scale1Levels, save.scale2Levels);
                 if (PrimordiaAudio.Instance != null)
                 {
@@ -98,6 +99,7 @@ namespace Primordia.Core
         public void ResetProgressAndRestart()
         {
             SaveSystem.Instance?.DeleteSaveFile();
+            BiologicalCodex.Reset();
             EconomyManager.Instance?.ResetRun();
             Time.timeScale = 1f;
             Scene active = SceneManager.GetActiveScene();

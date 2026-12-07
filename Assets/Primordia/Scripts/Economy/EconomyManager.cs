@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
+using Primordia.Core;
 
 namespace Primordia.Economy
 {
@@ -32,6 +33,8 @@ namespace Primordia.Economy
 
         private int _scale1HighestMilestone;
         private int _scale2HighestMilestone;
+        private int _scale1HighestTaxon;
+        private int _scale2HighestTaxon;
 
         public double Biomass { get; private set; }
         public double TotalBiomass { get; private set; }
@@ -55,6 +58,7 @@ namespace Primordia.Economy
         public float MetabolicFlowMultiplier => Mathf.Lerp(1.0f, MaxFlowMultiplier, _flowCharge);
         public float FlowWindowNormalized => Mathf.Clamp01(_flowWindowRemaining / FlowWindowSeconds);
         public bool IsHighFlow => MetabolicFlowMultiplier >= 2.0f;
+        public int CollectComboStep { get; private set; }
 
         // Niveles por rama en la escala actual
         public int MotilityLevel => GetLevel(UpgradeBranchId.Motility);
@@ -158,10 +162,43 @@ namespace Primordia.Economy
 
         public bool CanExpandScale => CurrentScaleIndex == 1 && AllBranchesMastered && Biomass >= AscensionBiomassRequired;
 
+        // 4 Formas Taxonomicas por Era (0%, 20%, 45%, 75%)
+        public int CurrentTaxonomicStage => ComputeTaxonStageForRatio(MasteryProgressNormalized);
+
+        public string CurrentSpeciesName => GetSpeciesName(CurrentScaleIndex, CurrentTaxonomicStage);
+
+        public string CurrentSpeciesCodexId => GetSpeciesCodexId(CurrentScaleIndex, CurrentTaxonomicStage);
+
+        public int NextEvolutionLevelsRemaining
+        {
+            get
+            {
+                int stage = CurrentTaxonomicStage;
+                if (stage >= 3) return 0;
+                float[] thresholds = { 0f, 0.20f, 0.45f, 0.75f };
+                int targetLvls = Mathf.CeilToInt(thresholds[stage + 1] * TotalMaxLevelsInScale);
+                return Mathf.Max(0, targetLvls - TotalPurchasedLevelsInScale);
+            }
+        }
+
+        public float NextEvolutionProgressNormalized
+        {
+            get
+            {
+                int stage = CurrentTaxonomicStage;
+                if (stage >= 3) return 1f;
+                float[] thresholds = { 0f, 0.20f, 0.45f, 0.75f };
+                float low = thresholds[stage];
+                float high = thresholds[stage + 1];
+                return Mathf.Clamp01((MasteryProgressNormalized - low) / Mathf.Max(0.01f, high - low));
+            }
+        }
+
         public event Action EconomyUpdated;
         public event Action<UpgradeBranchId, int> UpgradePurchased;
         public event Action<double, Vector3, int, bool> ResourceCollected;
         public event Action<int, string, string> MilestoneUnlocked;
+        public event Action<int, int, string, string> TaxonomicFormUnlocked;
 
         private void Awake()
         {
@@ -192,7 +229,10 @@ namespace Primordia.Economy
             _windowSum = 0.0;
             _flowCharge = 0f;
             _flowWindowRemaining = 0f;
+            CollectComboStep = 0;
+            BiologicalCodex.Discover(GetSpeciesCodexId(CurrentScaleIndex, 0));
             SyncHighestMilestoneSilent(CurrentScaleIndex);
+            SyncHighestTaxonSilent(CurrentScaleIndex);
             EconomyUpdated?.Invoke();
         }
 
@@ -206,9 +246,11 @@ namespace Primordia.Economy
             {
                 _flowWindowRemaining = Mathf.Max(0f, _flowWindowRemaining - dt);
             }
-            else if (_flowCharge > 0f)
+            else
             {
-                _flowCharge = Mathf.Max(0f, _flowCharge - dt * 0.22f);
+                CollectComboStep = 0;
+                if (_flowCharge > 0f)
+                    _flowCharge = Mathf.Max(0f, _flowCharge - dt * 0.22f);
             }
         }
 
@@ -223,9 +265,11 @@ namespace Primordia.Economy
 
             if (collectedByPlayer)
             {
+                bool activeChain = _flowWindowRemaining > 0.05f;
                 _flowWindowRemaining = FlowWindowSeconds;
                 float gainCharge = tier >= 3 ? 0.11f : (tier == 2 ? 0.065f : 0.045f);
                 _flowCharge = Mathf.Clamp01(_flowCharge + gainCharge);
+                CollectComboStep = activeChain ? Mathf.Min(7, CollectComboStep + 1) : 0;
             }
 
             double flowMult = MetabolicFlowMultiplier;
@@ -295,9 +339,106 @@ namespace Primordia.Economy
                 _scale1Levels[idx] = next;
 
             UpgradePurchased?.Invoke(id, next);
+            CheckTaxonomicUnlock();
             CheckMilestoneUnlock();
             EconomyUpdated?.Invoke();
             return true;
+        }
+
+        public static int ComputeTaxonStageForRatio(float p)
+        {
+            if (p >= 0.75f) return 3;
+            if (p >= 0.45f) return 2;
+            if (p >= 0.20f) return 1;
+            return 0;
+        }
+
+        public static string GetSpeciesName(int scaleIndex, int stage)
+        {
+            if (scaleIndex >= 2)
+            {
+                return stage switch
+                {
+                    1 => "Medusa Cnidaria",
+                    2 => "Nudibranquio Abisal",
+                    3 => "Anomalocaris Primordial",
+                    _ => "Colonia Volvox"
+                };
+            }
+            return stage switch
+            {
+                1 => "Arquea Flagelada",
+                2 => "Eucariota Endosimbiótico",
+                3 => "Diatomea Cristalina",
+                _ => "Coacervado"
+            };
+        }
+
+        public static string GetSpeciesCodexId(int scaleIndex, int stage)
+        {
+            if (scaleIndex >= 2)
+            {
+                return stage switch
+                {
+                    1 => "s2_cnidarian",
+                    2 => "s2_nudibranch",
+                    3 => "s2_anomalocaris",
+                    _ => "s2_volvox"
+                };
+            }
+            return stage switch
+            {
+                1 => "s1_archaea",
+                2 => "s1_eukaryote",
+                3 => "s1_diatom",
+                _ => "s1_coacervate"
+            };
+        }
+
+        private float GetRatioForScale(int scaleIdx)
+        {
+            int maxSum = TotalMaxLevelsInScale;
+            int sum = 0;
+            for (int i = 0; i < branches.Count; i++)
+            {
+                if (branches[i] != null)
+                    sum += GetLevelForScale(scaleIdx, branches[i].id);
+            }
+            return Mathf.Clamp01(sum / (float)Mathf.Max(1, maxSum));
+        }
+
+        private void SyncHighestTaxonSilent(int scaleIdx)
+        {
+            int stage = ComputeTaxonStageForRatio(GetRatioForScale(scaleIdx));
+            if (scaleIdx >= 2)
+                _scale2HighestTaxon = Mathf.Max(_scale2HighestTaxon, stage);
+            else
+                _scale1HighestTaxon = Mathf.Max(_scale1HighestTaxon, stage);
+
+            for (int st = 0; st <= stage; st++)
+                BiologicalCodex.Discover(GetSpeciesCodexId(scaleIdx, st));
+        }
+
+        private void CheckTaxonomicUnlock()
+        {
+            int stage = CurrentTaxonomicStage;
+            int prev = CurrentScaleIndex >= 2 ? _scale2HighestTaxon : _scale1HighestTaxon;
+            if (stage <= prev) return;
+
+            if (CurrentScaleIndex >= 2)
+                _scale2HighestTaxon = stage;
+            else
+                _scale1HighestTaxon = stage;
+
+            for (int st = prev + 1; st <= stage; st++)
+            {
+                string codexId = GetSpeciesCodexId(CurrentScaleIndex, st);
+                BiologicalCodex.Discover(codexId);
+                CodexEntry entry = BiologicalCodex.GetEntry(codexId);
+                string speciesName = entry != null ? entry.Title : GetSpeciesName(CurrentScaleIndex, st);
+                string fact = entry != null ? entry.ScientificFact : string.Empty;
+                TaxonomicFormUnlocked?.Invoke(CurrentScaleIndex, st, speciesName, fact);
+            }
         }
 
         private int ComputeMilestoneTier()
@@ -349,8 +490,19 @@ namespace Primordia.Economy
 
             for (int m = prev + 1; m <= tier; m++)
             {
+                string codexId = m switch
+                {
+                    1 => "m_osmosis",
+                    2 => "m_catalysis",
+                    3 => "m_vortex",
+                    4 => "m_resonance",
+                    _ => string.Empty
+                };
+                BiologicalCodex.Discover(codexId);
+                CodexEntry entry = BiologicalCodex.GetEntry(codexId);
                 (string title, string desc) = GetMilestoneInfo(m);
-                MilestoneUnlocked?.Invoke(m, title, desc);
+                string pill = entry != null ? $"{desc} · {entry.ScientificFact}" : desc;
+                MilestoneUnlocked?.Invoke(m, title, pill);
             }
         }
 
@@ -483,6 +635,8 @@ namespace Primordia.Economy
             _windowSum = 0.0;
             _scale1HighestMilestone = ComputeMilestoneTierForScale(1);
             _scale2HighestMilestone = ComputeMilestoneTierForScale(2);
+            SyncHighestTaxonSilent(1);
+            SyncHighestTaxonSilent(2);
             EconomyUpdated?.Invoke();
         }
 
@@ -494,8 +648,11 @@ namespace Primordia.Economy
             CurrentScaleIndex = 1;
             _flowCharge = 0f;
             _flowWindowRemaining = 0f;
+            CollectComboStep = 0;
             _scale1HighestMilestone = 0;
             _scale2HighestMilestone = 0;
+            _scale1HighestTaxon = 0;
+            _scale2HighestTaxon = 0;
             Array.Clear(_scale1Levels, 0, TotalBranches);
             Array.Clear(_scale2Levels, 0, TotalBranches);
             _recentCollections.Clear();

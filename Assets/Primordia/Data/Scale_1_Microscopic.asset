@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: Scale_1_Microscopic
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.ScaleConfig
   scaleIndex: 1
-  shortName: "MICROSC\xD3PICA"
-  subtitle: "Placa de Petri fracturada \xB7 Escala en micras"
+  shortName: "I. ERA PROCARIOTA \xB7 ABIOG\xC9NESIS"
+  subtitle: "Placa de Petri \u2014 Caldo Primordial"
   baseNodeYield: 1
   ascensionBiomassRequired: 250000
   playableRadius: 26

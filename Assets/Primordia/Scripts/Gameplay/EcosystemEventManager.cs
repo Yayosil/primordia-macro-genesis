@@ -46,6 +46,7 @@ namespace Primordia.Gameplay
         private Vector3 _cystPos;
         private float _cystDrainTimer;
         private float _cystRemainingLife;
+        private float _drainAudioTimer;
 
         // Corriente de esporas
         private Vector3 _streamStart;
@@ -280,6 +281,19 @@ namespace Primordia.Gameplay
                 _cystDrainTimer = Mathf.Max(0f, _cystDrainTimer - dt * 0.35f);
 
             float prog = Mathf.Clamp01(_cystDrainTimer / CystDrainDuration);
+            if (draining)
+            {
+                _drainAudioTimer -= dt;
+                if (_drainAudioTimer <= 0f)
+                {
+                    _drainAudioTimer = 0.28f;
+                    PrimordiaAudio.Instance?.PlayCystDrainPulse(prog);
+                }
+            }
+            else
+            {
+                _drainAudioTimer = 0f;
+            }
             float pulseSpeed = Mathf.Lerp(2.4f, 11.0f, prog);
             float scalePulse = 1f + Mathf.Sin(Time.time * pulseSpeed) * (0.06f + prog * 0.12f);
             ScaleConfig cfg = ScaleSpaceManager.Instance?.ActiveRig?.Config;

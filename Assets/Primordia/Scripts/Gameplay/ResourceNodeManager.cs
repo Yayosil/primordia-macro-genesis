@@ -10,8 +10,9 @@ using Primordia.Visuals;
 namespace Primordia.Gameplay
 {
     /// <summary>
-    /// Gestiona mediante Object Pooling los nodos recolectables (Tier 1/2/3 en 3 zonas),
-    /// siluetas diferenciadas, estelas en recolectores simbioticos y rafagas de micro-eventos.
+    /// Gestiona mediante Object Pooling los nodos recolectables (Joyas Biologicas Tier 1 ATP / Tier 2 ARN / Tier 3 Plasmidos),
+    /// aliados simbioticos evolutivos (Tardigrados en Era I, Micro-Medusas y Mantarrayas Abisales en Era II),
+    /// filamentos luminosos de succion y rafagas de micro-eventos.
     /// </summary>
     public class ResourceNodeManager : MonoBehaviour
     {
@@ -22,7 +23,9 @@ namespace Primordia.Gameplay
             public GameObject go;
             public MeshFilter mf;
             public MeshRenderer mr;
-            public GameObject haloGo;
+            public GameObject haloInnerGo;
+            public GameObject haloOuterGo;
+            public Transform orbitRig;
             public MaterialPropertyBlock mpb;
             public bool active;
             public int tier;
@@ -37,7 +40,6 @@ namespace Primordia.Gameplay
             public bool pulledByPlayer;
             public float pullSpeed;
 
-            // Nodos especiales de Corriente de Esporas o Burst
             public bool isStreaming;
             public Vector3 streamVelocity;
             public float streamLifeRemaining;
@@ -48,11 +50,15 @@ namespace Primordia.Gameplay
         private class SymbioticAlly
         {
             public GameObject go;
+            public MeshFilter mf;
+            public MeshRenderer mr;
             public Transform flagellumPivot;
             public TrailRenderer trail;
+            public MaterialPropertyBlock mpb;
             public Vector3 wanderDir;
             public int targetNodeIndex = -1;
             public float phase;
+            public int appliedVisualTier = -1;
         }
 
         private const int PoolSize = 220;
@@ -65,8 +71,12 @@ namespace Primordia.Gameplay
 
         private Mesh _sporeMesh;
         private Mesh _lipidMesh;
+        private Mesh _rnaHelixMesh;
         private Mesh _crystalMesh;
         private Mesh _flagellumMesh;
+        private Mesh _tardigradeMesh;
+        private Mesh _jellyBellMesh;
+        private Mesh _mantaMesh;
         private Material _nodeMaterial;
         private Material _haloSoftMaterial;
         private Material _trailMaterial;
@@ -90,12 +100,25 @@ namespace Primordia.Gameplay
                 Instance = null;
         }
 
-        public void InitializeAssets(Mesh sporeMesh, Mesh lipidMesh, Mesh crystalMesh, Mesh flagellumMesh, Material nodeMat)
+        public void InitializeAssets(
+            Mesh sporeMesh,
+            Mesh lipidMesh,
+            Mesh rnaHelixMesh,
+            Mesh crystalMesh,
+            Mesh flagellumMesh,
+            Mesh tardigradeMesh,
+            Mesh jellyBellMesh,
+            Mesh mantaMesh,
+            Material nodeMat)
         {
             _sporeMesh = sporeMesh;
             _lipidMesh = lipidMesh;
+            _rnaHelixMesh = rnaHelixMesh;
             _crystalMesh = crystalMesh;
             _flagellumMesh = flagellumMesh;
+            _tardigradeMesh = tardigradeMesh;
+            _jellyBellMesh = jellyBellMesh;
+            _mantaMesh = mantaMesh;
             _nodeMaterial = nodeMat;
             EnsureSupportMaterials();
             BuildPools();
@@ -110,9 +133,9 @@ namespace Primordia.Gameplay
                 {
                     _haloSoftMaterial = new Material(sp);
                     _haloSoftMaterial.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
-                    _haloSoftMaterial.SetColor("_BaseColor", new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.35f));
+                    _haloSoftMaterial.SetColor("_BaseColor", new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.36f));
                     _haloSoftMaterial.SetFloat("_HdrScale", 1.1f);
-                    _haloSoftMaterial.SetFloat("_MaxHdr", 1.35f);
+                    _haloSoftMaterial.SetFloat("_MaxHdr", 1.38f);
                     _haloSoftMaterial.SetFloat("_Softness", 3.6f);
                 }
             }
@@ -166,17 +189,25 @@ namespace Primordia.Gameplay
                     mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     mr.receiveShadows = false;
 
-                    // Halo circular suave para silueta de esporas Tier 1
-                    var haloGo = new GameObject("Halo");
-                    haloGo.transform.SetParent(go.transform, false);
-                    haloGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                    haloGo.transform.localScale = Vector3.one * 2.2f;
-                    haloGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
-                    var hmr = haloGo.AddComponent<MeshRenderer>();
-                    hmr.sharedMaterial = _haloSoftMaterial;
-                    hmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    hmr.receiveShadows = false;
-                    haloGo.SetActive(false);
+                    // Doble halo concentrico suave para ATP Tier 1
+                    var haloIn = CreateQuadChild("HaloInner", go.transform, quadMesh, _haloSoftMaterial, 2.2f);
+                    var haloOut = CreateQuadChild("HaloOuter", go.transform, quadMesh, _haloSoftMaterial, 3.4f);
+
+                    // 2 motas luminosas en orbita para Plasmidos Tier 3
+                    var orbitRig = new GameObject("PlasmidOrbitRig");
+                    orbitRig.transform.SetParent(go.transform, false);
+                    for (int m = 0; m < 2; m++)
+                    {
+                        var mote = new GameObject($"OrbitMote_{m}");
+                        mote.transform.SetParent(orbitRig.transform, false);
+                        mote.transform.localPosition = new Vector3(m == 0 ? 0.65f : -0.65f, m == 0 ? 0.14f : -0.14f, 0f);
+                        mote.transform.localScale = Vector3.one * 0.20f;
+                        mote.AddComponent<MeshFilter>().sharedMesh = _sporeMesh;
+                        var mmr = mote.AddComponent<MeshRenderer>();
+                        mmr.sharedMaterial = _nodeMaterial;
+                        mmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    }
+                    orbitRig.SetActive(false);
 
                     go.SetActive(false);
                     _nodes.Add(new PooledNode
@@ -184,7 +215,9 @@ namespace Primordia.Gameplay
                         go = go,
                         mf = mf,
                         mr = mr,
-                        haloGo = haloGo,
+                        haloInnerGo = haloIn,
+                        haloOuterGo = haloOut,
+                        orbitRig = orbitRig.transform,
                         mpb = new MaterialPropertyBlock()
                     });
                 }
@@ -196,14 +229,15 @@ namespace Primordia.Gameplay
                 {
                     var go = new GameObject($"SymbioticAlly_{i}");
                     go.transform.SetParent(_alliesRoot, false);
-                    go.AddComponent<MeshFilter>().sharedMesh = _lipidMesh;
+                    var mf = go.AddComponent<MeshFilter>();
+                    mf.sharedMesh = _lipidMesh;
                     var mr = go.AddComponent<MeshRenderer>();
                     mr.sharedMaterial = _nodeMaterial;
                     mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
                     var mpb = new MaterialPropertyBlock();
                     mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioCyan);
-                    mpb.SetFloat("_InstanceBoost", 0.35f);
+                    mpb.SetFloat("_InstanceBoost", 0.42f);
                     mr.SetPropertyBlock(mpb);
 
                     var tailGo = new GameObject("AllyFlagellum");
@@ -216,11 +250,11 @@ namespace Primordia.Gameplay
                     fmr.SetPropertyBlock(mpb);
 
                     var trail = go.AddComponent<TrailRenderer>();
-                    trail.time = 0.55f;
-                    trail.startWidth = 0.22f;
+                    trail.time = 0.58f;
+                    trail.startWidth = 0.24f;
                     trail.endWidth = 0.02f;
                     trail.sharedMaterial = _trailMaterial;
-                    trail.startColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.30f);
+                    trail.startColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.34f);
                     trail.endColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0f);
                     trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
@@ -228,8 +262,11 @@ namespace Primordia.Gameplay
                     _allies.Add(new SymbioticAlly
                     {
                         go = go,
+                        mf = mf,
+                        mr = mr,
                         flagellumPivot = tailGo.transform,
                         trail = trail,
+                        mpb = mpb,
                         wanderDir = UnityEngine.Random.onUnitSphere,
                         phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f)
                     });
@@ -256,6 +293,21 @@ namespace Primordia.Gameplay
             }
         }
 
+        private static GameObject CreateQuadChild(string name, Transform parent, Mesh quadMesh, Material mat, float scale)
+        {
+            var hGo = new GameObject(name);
+            hGo.transform.SetParent(parent, false);
+            hGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            hGo.transform.localScale = Vector3.one * scale;
+            hGo.AddComponent<MeshFilter>().sharedMesh = quadMesh;
+            var hmr = hGo.AddComponent<MeshRenderer>();
+            hmr.sharedMaterial = mat;
+            hmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            hmr.receiveShadows = false;
+            hGo.SetActive(false);
+            return hGo;
+        }
+
         public void ConfigureForScale(int scaleIndex, ScaleConfig cfg)
         {
             _scaleIndex = Mathf.Clamp(scaleIndex, 1, 2);
@@ -269,6 +321,9 @@ namespace Primordia.Gameplay
                 _nodes[i].isStreaming = false;
                 _nodes[i].go.SetActive(false);
             }
+
+            for (int i = 0; i < _allies.Count; i++)
+                _allies[i].appliedVisualTier = -1;
 
             int desired = EconomyManager.Instance != null ? EconomyManager.Instance.MaxActiveNodes : 64;
             desired = Mathf.Clamp(desired, 30, PoolSize);
@@ -288,15 +343,33 @@ namespace Primordia.Gameplay
             }
             if (_lipidMesh == null)
                 _lipidMesh = ProceduralMeshFactory.CreateBacillusBodyMesh(0.20f, 0.34f, 12, 14);
+            if (_rnaHelixMesh == null)
+                _rnaHelixMesh = ProceduralMeshFactory.CreateRnaHelixRibbonMesh(0.66f, 0.18f);
             if (_crystalMesh == null)
                 _crystalMesh = ProceduralMeshFactory.CreateResourceCrystalMesh();
             if (_flagellumMesh == null)
                 _flagellumMesh = ProceduralMeshFactory.CreateTaperedFlagellumMesh(0.52f, 0.045f, 8, 6);
+            if (_tardigradeMesh == null)
+                _tardigradeMesh = ProceduralMeshFactory.CreateTardigradeAllyMesh();
+            if (_jellyBellMesh == null)
+                _jellyBellMesh = ProceduralMeshFactory.CreateJellyfishBellMesh(0.45f, 0.40f);
+            if (_mantaMesh == null)
+                _mantaMesh = ProceduralMeshFactory.CreateMantaRayAllyMesh();
             if (_nodeMaterial == null)
                 _nodeMaterial = new Material(Shader.Find("Primordia/MicrobeOrganism"));
 
             EnsureSupportMaterials();
             BuildPools();
+        }
+
+        public void GetActiveAllyPositions(List<Vector3> buffer)
+        {
+            buffer.Clear();
+            for (int i = 0; i < _allies.Count; i++)
+            {
+                if (_allies[i].go != null && _allies[i].go.activeSelf)
+                    buffer.Add(_allies[i].go.transform.position);
+            }
         }
 
         public void TriggerAbsorptionPulse(Vector3 center, float pulseRadius)
@@ -321,9 +394,6 @@ namespace Primordia.Gameplay
             }
         }
 
-        /// <summary>
-        /// Libera una lluvia de nodos Tier 2/3 alrededor del Quiste Nutritivo o Nodulo Algal al estallar.
-        /// </summary>
         public void SpawnBurstNodesAround(Vector3 center, int count, int minTier, int maxTier, float spreadRadius)
         {
             if (_cfg == null) return;
@@ -353,9 +423,6 @@ namespace Primordia.Gameplay
             }
         }
 
-        /// <summary>
-        /// Instancia una espora brillante perteneciente a la Corriente de Esporas.
-        /// </summary>
         public void SpawnCurrentSpore(Vector3 startPos, Vector3 velocity, float maxLifetime, int tier)
         {
             if (_cfg == null) return;
@@ -450,7 +517,6 @@ namespace Primordia.Gameplay
                         float bob = Mathf.Sin(Time.time * 2.2f + n.driftPhase) * 0.08f;
                         if (n.tier == 2)
                         {
-                            // Lípidos/algas Tier 2 con oscilacion organica y nado lento
                             Vector3 next = tf.position + n.driftDir * (dt * 0.85f);
                             float r = new Vector2(next.x, next.z).magnitude;
                             if (r < _cfg.zone1Radius * 0.85f || r > _cfg.zone2Radius * 1.05f)
@@ -459,7 +525,7 @@ namespace Primordia.Gameplay
                                 tf.position = new Vector3(next.x, _cfg.playPlaneHeight + bob, next.z);
 
                             if (n.driftDir.sqrMagnitude > 0.01f)
-                                tf.rotation = Quaternion.Slerp(tf.rotation, Quaternion.LookRotation(n.driftDir, Vector3.up), dt * 4f);
+                                tf.Rotate(new Vector3(18f, 48f, 12f) * dt, Space.Self);
                         }
                         else
                         {
@@ -467,17 +533,28 @@ namespace Primordia.Gameplay
                         }
                     }
 
+                    // Animacion de Joyas Biologicas
                     if (n.tier == 3)
-                        tf.Rotate(Vector3.up, dt * 56f, Space.World);
+                    {
+                        tf.Rotate(Vector3.up, dt * 62f, Space.World);
+                        if (n.orbitRig != null)
+                            n.orbitRig.Rotate(new Vector3(18f, 130f, 12f) * dt, Space.Self);
+                    }
                     else if (n.tier == 1)
+                    {
                         tf.Rotate(Vector3.up, dt * 24f, Space.World);
+                        if (n.haloOuterGo != null)
+                        {
+                            float breath = 3.2f + 0.45f * Mathf.Sin(Time.time * 2.6f + n.driftPhase);
+                            n.haloOuterGo.transform.localScale = Vector3.one * breath;
+                        }
+                    }
 
                     if (playerTf != null)
                     {
                         float d = Vector2.Distance(new Vector2(tf.position.x, tf.position.z), new Vector2(playerPos.x, playerPos.z));
                         if (d <= absRadius)
                         {
-                            // Esporas de corriente o Tier 1/2 se despegan al instante
                             if (n.tier == 3 && !n.isStreaming && n.burstSlideTimer <= 0f && tier3Delay > 0.05f)
                             {
                                 n.channelTimer += dt;
@@ -523,7 +600,6 @@ namespace Primordia.Gameplay
                     }
                 }
 
-                // Renderizar filamento/zarcillo luminoso hacia nodos en succion o canalizacion Tier 3
                 bool showTendril = n.active && playerTf != null &&
                     ((n.pulled && n.pulledByPlayer) || (n.tier == 3 && n.channelTimer > 0.02f));
                 if (showTendril && usedFilaments < _suctionFilaments.Count)
@@ -554,10 +630,8 @@ namespace Primordia.Gameplay
                 lr.SetPosition(p, pos);
             }
 
-            Color cStart = new Color(nodeColor.r, nodeColor.g, nodeColor.b, 0.72f);
-            Color cEnd = new Color(nodeColor.r, nodeColor.g, nodeColor.b, 0.22f);
-            lr.startColor = cStart;
-            lr.endColor = cEnd;
+            lr.startColor = new Color(nodeColor.r, nodeColor.g, nodeColor.b, 0.72f);
+            lr.endColor = new Color(nodeColor.r, nodeColor.g, nodeColor.b, 0.22f);
         }
 
         private void DetachNode(PooledNode n, Transform target, bool byPlayer, float speed)
@@ -577,15 +651,14 @@ namespace Primordia.Gameplay
             n.channelTimer = 0f;
             n.go.SetActive(false);
 
-            double gained = EconomyManager.Instance != null
-                ? EconomyManager.Instance.CollectResource(n.tier, collectWorldPos, n.pulledByPlayer)
+            EconomyManager eco = EconomyManager.Instance;
+            double gained = eco != null
+                ? eco.CollectResource(n.tier, collectWorldPos, n.pulledByPlayer)
                 : 1.0;
 
             if (n.pulledByPlayer)
                 PlayerOrganismController.Instance?.NotifyNodeAbsorbed(n.tier);
 
-            // Hito 50% - Catalisis en Cadena: al absorber un Catalizador Tier 3, atrae nodos cercanos extra
-            EconomyManager eco = EconomyManager.Instance;
             if (n.tier >= 3 && n.pulledByPlayer && eco != null && eco.HasMilestoneChainCatalysis && PlayerOrganismController.Instance != null)
             {
                 float chainRadius = eco.AbsorptionRadius * 1.65f;
@@ -603,8 +676,9 @@ namespace Primordia.Gameplay
             }
 
             ShockwavePulseEffect.Instance?.SpawnCollectPop(collectWorldPos, n.baseColor);
-            bool highFlow = EconomyManager.Instance != null && EconomyManager.Instance.IsHighFlow;
-            PrimordiaAudio.Instance?.PlayCollectPop(n.tier, highFlow);
+            bool highFlow = eco != null && eco.IsHighFlow;
+            int comboStep = eco != null ? eco.CollectComboStep : 0;
+            PrimordiaAudio.Instance?.PlayCollectPop(n.tier, highFlow, comboStep);
 
             if (n.pulledByPlayer || n.tier >= 2)
                 ResourcePopupRequested?.Invoke(gained, collectWorldPos, n.tier);
@@ -613,32 +687,96 @@ namespace Primordia.Gameplay
         private void SyncSymbioticAllies()
         {
             int count = EconomyManager.Instance != null ? Mathf.Clamp(EconomyManager.Instance.SymbioticAllyCount, 0, MaxAllies) : 0;
-            float allyScale = _scaleIndex >= 2 ? 0.95f : 0.72f;
+            int visualTier = count >= 10 ? 2 : (count >= 5 ? 1 : 0);
+            int key = _scaleIndex * 10 + visualTier;
+            float allyScale = _scaleIndex >= 2 ? (visualTier == 2 ? 1.15f : 0.95f) : (visualTier == 2 ? 0.88f : 0.72f);
 
             for (int i = 0; i < MaxAllies; i++)
             {
+                SymbioticAlly ally = _allies[i];
                 bool shouldBeActive = i < count;
-                if (_allies[i].go.activeSelf != shouldBeActive)
+                if (ally.go.activeSelf != shouldBeActive)
                 {
-                    _allies[i].go.SetActive(shouldBeActive);
+                    ally.go.SetActive(shouldBeActive);
                     if (shouldBeActive && _cfg != null)
                     {
                         float ang = (i / (float)Mathf.Max(1, count)) * Mathf.PI * 2f;
                         float r = 2.8f;
-                        _allies[i].go.transform.position = new Vector3(Mathf.Cos(ang) * r, _cfg.playPlaneHeight, Mathf.Sin(ang) * r);
-                        _allies[i].targetNodeIndex = -1;
-                        if (_allies[i].trail != null) _allies[i].trail.Clear();
+                        ally.go.transform.position = new Vector3(Mathf.Cos(ang) * r, _cfg.playPlaneHeight, Mathf.Sin(ang) * r);
+                        ally.targetNodeIndex = -1;
+                        if (ally.trail != null) ally.trail.Clear();
                     }
                 }
                 if (shouldBeActive)
-                    _allies[i].go.transform.localScale = Vector3.one * allyScale;
+                {
+                    if (ally.appliedVisualTier != key)
+                    {
+                        ally.appliedVisualTier = key;
+                        ApplyAllyEvolutionAppearance(ally, visualTier);
+                    }
+                    ally.go.transform.localScale = Vector3.one * allyScale;
+                }
             }
+        }
+
+        private void ApplyAllyEvolutionAppearance(SymbioticAlly ally, int visualTier)
+        {
+            if (_scaleIndex == 1)
+            {
+                if (visualTier == 0)
+                {
+                    ally.mf.sharedMesh = _sporeMesh;
+                    if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioCyan);
+                }
+                else if (visualTier == 1)
+                {
+                    ally.mf.sharedMesh = _lipidMesh;
+                    if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(true);
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioEmerald);
+                }
+                else
+                {
+                    // Tardigrado bioluminiscente
+                    ally.mf.sharedMesh = _tardigradeMesh;
+                    if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#38BDF8"));
+                }
+            }
+            else
+            {
+                if (visualTier == 0)
+                {
+                    ally.mf.sharedMesh = _lipidMesh;
+                    if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(true);
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S2AlgaeBio);
+                }
+                else if (visualTier == 1)
+                {
+                    // Micro-Medusa
+                    ally.mf.sharedMesh = _jellyBellMesh;
+                    if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioCyan);
+                }
+                else
+                {
+                    // Mantarraya Abisal
+                    ally.mf.sharedMesh = _mantaMesh;
+                    if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#A855F7"));
+                }
+            }
+            ally.mpb.SetFloat("_InstanceBoost", 0.45f + visualTier * 0.22f);
+            ally.mr.SetPropertyBlock(ally.mpb);
         }
 
         private void UpdateAllies(float dt, EconomyManager eco)
         {
+            int count = eco != null ? eco.SymbioticAllyCount : 0;
+            bool isManta = _scaleIndex >= 2 && count >= 10;
             float resonanceSpeedMult = eco != null && eco.HasMilestonePrimordialResonance ? 1.25f : 1.0f;
-            float allySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f * resonanceSpeedMult;
+            float mantaMult = isManta ? 1.15f : 1.0f;
+            float allySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f * resonanceSpeedMult * mantaMult;
             float allyAbsorbR = Mathf.Max(1.65f, (eco != null ? eco.AbsorptionRadius : 2.4f) * 0.48f);
             float resist = eco != null ? eco.ResistanceFactor : 0f;
             float pullSpeed = (eco != null ? eco.MagnetPullSpeed : 8.5f) * 0.9f;
@@ -671,7 +809,7 @@ namespace Primordia.Gameplay
                 }
                 else
                 {
-                    ally.wanderDir = (ally.wanderDir + UnityEngine.Random.insideUnitSphere * (dt * 1.4f));
+                    ally.wanderDir = ally.wanderDir + UnityEngine.Random.insideUnitSphere * (dt * 1.4f);
                     ally.wanderDir.y = 0f;
                     if (new Vector2(atf.position.x, atf.position.z).magnitude > _cfg.zone2Radius)
                         ally.wanderDir = new Vector3(-atf.position.x, 0f, -atf.position.z);
@@ -683,9 +821,14 @@ namespace Primordia.Gameplay
                 atf.position = nextPos;
 
                 if (moveDir.sqrMagnitude > 0.01f)
-                    atf.rotation = Quaternion.Slerp(atf.rotation, Quaternion.LookRotation(moveDir, Vector3.up), dt * 7f);
+                {
+                    Quaternion look = Quaternion.LookRotation(moveDir, Vector3.up);
+                    if (isManta)
+                        look *= Quaternion.Euler(0f, 0f, Mathf.Sin(Time.time * 6f + ally.phase) * 14f);
+                    atf.rotation = Quaternion.Slerp(atf.rotation, look, dt * 7f);
+                }
 
-                if (ally.flagellumPivot != null)
+                if (ally.flagellumPivot != null && ally.flagellumPivot.gameObject.activeSelf)
                 {
                     float swing = Mathf.Sin(Time.time * 11f + ally.phase) * 26f;
                     ally.flagellumPivot.localRotation = Quaternion.Euler(0f, swing, 0f);
@@ -780,29 +923,35 @@ namespace Primordia.Gameplay
             if (tier == 3)
             {
                 free.mf.sharedMesh = _crystalMesh;
-                free.baseScale = 0.85f * scaleUnit;
+                free.baseScale = 0.88f * scaleUnit;
                 free.baseColor = (UnityEngine.Random.value > 0.45f)
-                    ? PrimordiaPalette.Hex("#F59E0B")
+                    ? PrimordiaPalette.Hex("#FFD166")
                     : PrimordiaPalette.Hex("#A855F7");
-                if (free.haloGo != null) free.haloGo.SetActive(false);
+                if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(true);
             }
             else if (tier == 2)
             {
-                free.mf.sharedMesh = _lipidMesh;
-                free.baseScale = 0.88f * scaleUnit;
+                free.mf.sharedMesh = _rnaHelixMesh != null ? _rnaHelixMesh : _lipidMesh;
+                free.baseScale = 0.92f * scaleUnit;
                 free.baseColor = PrimordiaPalette.S1BioEmerald;
-                if (free.haloGo != null) free.haloGo.SetActive(false);
+                if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
             }
             else
             {
                 free.mf.sharedMesh = _sporeMesh;
-                free.baseScale = 0.42f * scaleUnit;
+                free.baseScale = 0.40f * scaleUnit;
                 free.baseColor = PrimordiaPalette.S1BioCyan;
-                if (free.haloGo != null) free.haloGo.SetActive(true);
+                if (free.haloInnerGo != null) free.haloInnerGo.SetActive(true);
+                if (free.haloOuterGo != null) free.haloOuterGo.SetActive(true);
+                if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
             }
 
             free.mpb.SetColor("_InstanceTint", free.baseColor);
-            free.mpb.SetFloat("_InstanceBoost", tier == 3 ? 0.55f : 0.30f);
+            free.mpb.SetFloat("_InstanceBoost", tier == 3 ? 0.58f : (tier == 2 ? 0.42f : 0.30f));
             free.mr.SetPropertyBlock(free.mpb);
 
             free.go.transform.position = pos;

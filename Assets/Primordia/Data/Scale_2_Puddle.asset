@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: Scale_2_Puddle
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.ScaleConfig
   scaleIndex: 2
-  shortName: CHARCO / ESTANQUE
-  subtitle: "Laboratorio en ruinas \xB7 Escala en cent\xEDmetros"
+  shortName: "II. ERA METAZOA \xB7 SIMBIOG\xC9NESIS"
+  subtitle: "Charco de Laboratorio \u2014 Ecosistema Colonial"
   baseNodeYield: 3.5
   ascensionBiomassRequired: 1200000
   playableRadius: 32.5

@@ -863,5 +863,483 @@ namespace Primordia.Visuals
             mesh.RecalculateBounds();
             return mesh;
         }
+
+        // === FORMAS TAXONOMICAS ERA I & ERA II + JOYAS BIOLOGICAS + FLORA BENTONICA ===
+
+        public static Mesh CreateDiatomStarFrustuleMesh(float radius = 1.05f, float thickness = 0.28f)
+        {
+            var mesh = new Mesh { name = "Proc_DiatomFrustule" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int points = 16; // 8 puntas largas + 8 valles
+            float hh = thickness * 0.5f;
+
+            verts.Add(new Vector3(0f, hh * 1.45f, 0f)); uvs.Add(new Vector2(0.5f, 0.5f)); // 0 top apex
+            verts.Add(new Vector3(0f, -hh * 1.45f, 0f)); uvs.Add(new Vector2(0.5f, 0.5f)); // 1 bot apex
+
+            for (int i = 0; i <= points; i++)
+            {
+                float ang = (i / (float)points) * Mathf.PI * 2f;
+                bool isTip = (i % 2) == 0;
+                float r = isTip ? radius : radius * 0.52f;
+                float yRim = isTip ? 0.04f : hh * 0.55f;
+                verts.Add(new Vector3(Mathf.Cos(ang) * r, yRim, Mathf.Sin(ang) * r));
+                uvs.Add(new Vector2(0.5f + Mathf.Cos(ang) * 0.5f, 0.5f + Mathf.Sin(ang) * 0.5f));
+                verts.Add(new Vector3(Mathf.Cos(ang) * r, -yRim, Mathf.Sin(ang) * r));
+                uvs.Add(new Vector2(0.5f + Mathf.Cos(ang) * 0.5f, 0.5f + Mathf.Sin(ang) * 0.5f));
+            }
+
+            for (int i = 0; i < points; i++)
+            {
+                int aTop = 2 + i * 2;
+                int aBot = aTop + 1;
+                int bTop = aTop + 2;
+                int bBot = aTop + 3;
+
+                // Faceta superior
+                tris.Add(0); tris.Add(bTop); tris.Add(aTop);
+                // Faceta inferior
+                tris.Add(1); tris.Add(aBot); tris.Add(bBot);
+                // Borde biselado
+                tris.Add(aTop); tris.Add(bTop); tris.Add(bBot);
+                tris.Add(aTop); tris.Add(bBot); tris.Add(aBot);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateJellyfishBellMesh(float radius = 0.92f, float height = 0.78f)
+        {
+            var mesh = new Mesh { name = "Proc_JellyfishBell" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int rings = 12;
+            const int segs = 32;
+            verts.Add(new Vector3(0f, height, 0f));
+            uvs.Add(new Vector2(0.5f, 1f));
+
+            for (int r = 1; r <= rings; r++)
+            {
+                float t = r / (float)rings;
+                float theta = t * (Mathf.PI * 0.54f);
+                float ringR = Mathf.Sin(theta) * radius;
+                float yBase = Mathf.Cos(theta) * height;
+                for (int s = 0; s <= segs; s++)
+                {
+                    float phi = (s / (float)segs) * Mathf.PI * 2f;
+                    float lobe = 1f + 0.09f * Mathf.Sin(phi * 8f) * t;
+                    float yWave = Mathf.Cos(phi * 8f) * 0.06f * (t * t);
+                    verts.Add(new Vector3(Mathf.Cos(phi) * ringR * lobe, yBase - yWave, Mathf.Sin(phi) * ringR * lobe));
+                    uvs.Add(new Vector2(s / (float)segs, 1f - t));
+                }
+            }
+
+            int stride = segs + 1;
+            for (int s = 0; s < segs; s++)
+            {
+                tris.Add(0); tris.Add(1 + s + 1); tris.Add(1 + s);
+                tris.Add(0); tris.Add(1 + s); tris.Add(1 + s + 1);
+            }
+            for (int r = 1; r < rings; r++)
+            {
+                int rowA = 1 + (r - 1) * stride;
+                int rowB = 1 + r * stride;
+                for (int s = 0; s < segs; s++)
+                {
+                    int a0 = rowA + s; int a1 = a0 + 1;
+                    int b0 = rowB + s; int b1 = b0 + 1;
+                    tris.Add(a0); tris.Add(a1); tris.Add(b1);
+                    tris.Add(a0); tris.Add(b1); tris.Add(b0);
+                    tris.Add(a0); tris.Add(b1); tris.Add(a1);
+                    tris.Add(a0); tris.Add(b0); tris.Add(b1);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateNudibranchBodyMesh(float length = 1.65f, float width = 0.58f)
+        {
+            var mesh = new Mesh { name = "Proc_NudibranchBody" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int stacks = 18;
+            const int slices = 16;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float u = v * 2f - 1f;
+                float envelope = Mathf.Pow(Mathf.Max(0.05f, Mathf.Cos(u * Mathf.PI * 0.48f)), 0.72f);
+                float rx = width * 0.5f * envelope;
+                float ry = width * 0.30f * envelope;
+                float z = u * (length * 0.5f);
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * rx, Mathf.Sin(phi) * ry, z));
+                    uvs.Add(new Vector2(sl / (float)slices, v));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateNudibranchCerataMesh(float length = 0.62f, float radius = 0.085f)
+        {
+            var mesh = new Mesh { name = "Proc_NudibranchCerata" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int segs = 10;
+            const int rad = 8;
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                float r = Mathf.Lerp(radius * 0.55f, 0.008f, Mathf.Pow(t, 1.3f)) + Mathf.Sin(t * Mathf.PI) * radius * 0.65f;
+                float y = t * length;
+                float xSweep = Mathf.Sin(t * Mathf.PI * 0.85f) * 0.14f;
+                for (int j = 0; j <= rad; j++)
+                {
+                    float phi = (j / (float)rad) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(xSweep + Mathf.Cos(phi) * r, y, Mathf.Sin(phi) * r));
+                    uvs.Add(new Vector2(j / (float)rad, t));
+                }
+            }
+            AddLatheTriangles(tris, segs, rad);
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateAnomalocarisBodyMesh(float length = 1.95f, float width = 0.54f)
+        {
+            var mesh = new Mesh { name = "Proc_AnomalocarisBody" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int stacks = 22;
+            const int slices = 16;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float u = v * 2f - 1f;
+                // Cabeza ancha hacia +Z, segmentos ritmicos y abanico caudal en -Z
+                float segmentRidge = 1f + 0.09f * Mathf.Sin(v * Mathf.PI * 12f);
+                float profile = Mathf.Clamp01(1f - u * u * 0.85f) * segmentRidge;
+                if (u > 0.35f) profile *= 1.15f; // Cabeza depredadora ancha
+                float rx = width * 0.5f * Mathf.Max(0.12f, profile);
+                float ry = width * 0.24f * Mathf.Max(0.10f, profile);
+                float z = u * (length * 0.5f);
+
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * rx, Mathf.Sin(phi) * ry, z));
+                    uvs.Add(new Vector2(sl / (float)slices, v));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateAnomalocarisFinMesh(float span = 0.62f, float chord = 0.30f)
+        {
+            var mesh = new Mesh { name = "Proc_AnomalocarisFin" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            const int segs = 6;
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                float x = t * span;
+                float w = Mathf.Sin(Mathf.Clamp01(t * 0.85f + 0.15f) * Mathf.PI) * chord * 0.55f;
+                float arch = Mathf.Sin(t * Mathf.PI) * 0.04f;
+                verts.Add(new Vector3(x, arch, -w));
+                verts.Add(new Vector3(x, arch, w));
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int a = i * 2;
+                tris.Add(a); tris.Add(a + 2); tris.Add(a + 3);
+                tris.Add(a); tris.Add(a + 3); tris.Add(a + 1);
+                tris.Add(a); tris.Add(a + 3); tris.Add(a + 2);
+                tris.Add(a); tris.Add(a + 1); tris.Add(a + 3);
+            }
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateAnomalocarisAppendageMesh(float length = 0.72f, float radius = 0.065f)
+        {
+            var mesh = new Mesh { name = "Proc_AnomalocarisAppendage" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int segs = 12;
+            const int rad = 7;
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                float r = Mathf.Lerp(radius, 0.012f, t);
+                float angle = t * 1.15f;
+                float z = Mathf.Sin(angle) * length * 0.78f;
+                float x = -t * t * length * 0.34f;
+                float y = -t * 0.12f;
+                for (int j = 0; j <= rad; j++)
+                {
+                    float phi = (j / (float)rad) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(x + Mathf.Cos(phi) * r, y + Mathf.Sin(phi) * r, z));
+                    uvs.Add(new Vector2(j / (float)rad, t));
+                }
+            }
+            AddLatheTriangles(tris, segs, rad);
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateTardigradeAllyMesh(float length = 0.68f, float radius = 0.24f)
+        {
+            var mesh = new Mesh { name = "Proc_TardigradeAlly" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int stacks = 16;
+            const int slices = 14;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float u = v * 2f - 1f;
+                float seg = 1f + 0.14f * Mathf.Cos(v * Mathf.PI * 8f);
+                float rx = radius * Mathf.Sqrt(Mathf.Max(0.05f, 1f - u * u)) * seg;
+                float z = u * (length * 0.5f);
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * rx, Mathf.Sin(phi) * rx * 0.85f, z));
+                    uvs.Add(new Vector2(sl / (float)slices, v));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateMantaRayAllyMesh(float span = 1.05f, float length = 0.85f)
+        {
+            var mesh = new Mesh { name = "Proc_MantaRayAlly" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            Vector3 nose = new Vector3(0f, 0.05f, length * 0.55f);
+            Vector3 tail = new Vector3(0f, -0.02f, -length * 0.72f);
+            Vector3 centerTop = new Vector3(0f, 0.13f, 0.04f);
+            Vector3 centerBot = new Vector3(0f, -0.09f, 0.04f);
+            Vector3 wingL = new Vector3(-span * 0.55f, 0.04f, -0.05f);
+            Vector3 wingR = new Vector3(span * 0.55f, 0.04f, -0.05f);
+
+            verts.Add(nose);      // 0
+            verts.Add(tail);      // 1
+            verts.Add(centerTop); // 2
+            verts.Add(centerBot); // 3
+            verts.Add(wingL);     // 4
+            verts.Add(wingR);     // 5
+
+            tris.Add(0); tris.Add(5); tris.Add(2);
+            tris.Add(2); tris.Add(5); tris.Add(1);
+            tris.Add(0); tris.Add(2); tris.Add(4);
+            tris.Add(2); tris.Add(1); tris.Add(4);
+
+            tris.Add(0); tris.Add(3); tris.Add(5);
+            tris.Add(3); tris.Add(1); tris.Add(5);
+            tris.Add(0); tris.Add(4); tris.Add(3);
+            tris.Add(3); tris.Add(4); tris.Add(1);
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateRnaHelixRibbonMesh(float height = 0.66f, float radius = 0.18f)
+        {
+            var mesh = new Mesh { name = "Proc_RnaHelix" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            const int segs = 16;
+            const float hw = 0.055f;
+            for (int s = 0; s < 2; s++)
+            {
+                float phase = s * Mathf.PI;
+                int baseIdx = verts.Count;
+                for (int i = 0; i <= segs; i++)
+                {
+                    float t = i / (float)segs;
+                    float y = (t - 0.5f) * height;
+                    float ang = t * Mathf.PI * 3.0f + phase;
+                    float r = radius * Mathf.Sin(Mathf.Clamp01(t * 0.85f + 0.15f) * Mathf.PI);
+                    Vector3 p = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+                    Vector3 perp = new Vector3(-Mathf.Sin(ang), 0f, Mathf.Cos(ang)) * hw;
+                    verts.Add(p - perp);
+                    verts.Add(p + perp);
+                }
+                for (int i = 0; i < segs; i++)
+                {
+                    int a = baseIdx + i * 2;
+                    tris.Add(a); tris.Add(a + 2); tris.Add(a + 3);
+                    tris.Add(a); tris.Add(a + 3); tris.Add(a + 1);
+                    tris.Add(a); tris.Add(a + 3); tris.Add(a + 2);
+                    tris.Add(a); tris.Add(a + 1); tris.Add(a + 3);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateBenthicFilamentMesh(float height = 1.15f, float width = 0.14f, float seed = 1f)
+        {
+            var mesh = new Mesh { name = "Proc_BenthicFilament" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            const int strands = 3;
+            const int segs = 6;
+            for (int s = 0; s < strands; s++)
+            {
+                float ang = (s / (float)strands) * Mathf.PI * 2f + seed;
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
+                float hScale = height * (0.75f + 0.25f * (s % 2));
+                int baseIdx = verts.Count;
+                for (int i = 0; i <= segs; i++)
+                {
+                    float t = i / (float)segs;
+                    float w = width * (1f - t * 0.78f);
+                    Vector3 center = dir * (t * 0.34f) + Vector3.up * (t * hScale);
+                    verts.Add(center - perp * w);
+                    verts.Add(center + perp * w);
+                }
+                for (int i = 0; i < segs; i++)
+                {
+                    int a = baseIdx + i * 2;
+                    tris.Add(a); tris.Add(a + 2); tris.Add(a + 3);
+                    tris.Add(a); tris.Add(a + 3); tris.Add(a + 1);
+                    tris.Add(a); tris.Add(a + 3); tris.Add(a + 2);
+                    tris.Add(a); tris.Add(a + 1); tris.Add(a + 3);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateSeaAnemoneMesh(float radius = 0.45f, float height = 0.68f)
+        {
+            var mesh = new Mesh { name = "Proc_SeaAnemone" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            const int arms = 7;
+            const int segs = 5;
+            for (int aIdx = 0; aIdx < arms; aIdx++)
+            {
+                float ang = (aIdx / (float)arms) * Mathf.PI * 2f;
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
+                int baseIdx = verts.Count;
+                for (int i = 0; i <= segs; i++)
+                {
+                    float t = i / (float)segs;
+                    float rOut = Mathf.Pow(t, 1.15f) * radius;
+                    float y = Mathf.Sin(t * Mathf.PI * 0.65f) * height;
+                    float w = (1f - t * 0.72f) * 0.085f;
+                    Vector3 c = dir * rOut + Vector3.up * y;
+                    verts.Add(c - perp * w);
+                    verts.Add(c + perp * w);
+                }
+                for (int i = 0; i < segs; i++)
+                {
+                    int k = baseIdx + i * 2;
+                    tris.Add(k); tris.Add(k + 2); tris.Add(k + 3);
+                    tris.Add(k); tris.Add(k + 3); tris.Add(k + 1);
+                    tris.Add(k); tris.Add(k + 3); tris.Add(k + 2);
+                    tris.Add(k); tris.Add(k + 1); tris.Add(k + 3);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddLatheTriangles(List<int> tris, int stacks, int slices)
+        {
+            int stride = slices + 1;
+            for (int st = 0; st < stacks; st++)
+            {
+                int r0 = st * stride;
+                int r1 = (st + 1) * stride;
+                for (int sl = 0; sl < slices; sl++)
+                {
+                    tris.Add(r0 + sl); tris.Add(r0 + sl + 1); tris.Add(r1 + sl + 1);
+                    tris.Add(r0 + sl); tris.Add(r1 + sl + 1); tris.Add(r1 + sl);
+                }
+            }
+        }
     }
 }

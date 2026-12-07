@@ -3,8 +3,11 @@ using UnityEngine;
 namespace Primordia.Audio
 {
     /// <summary>
-    /// Sintesis procedural atmosferica de ciencia ficcion biologica:
-    /// dron subacuatico grave, pulso liquido organico al hacer clic y acordes armonicos al mutar o expandir escala.
+    /// Sintesis procedural musical de dopamina para PRIMORDIA:
+    /// - Escala pentatonica ascendente en 8 pasos segun racha de Flujo y timbre por Tier (ATP / ARN / Plasmidos)
+    /// - Golpe sub-grave + chispa armonica al comprar mejoras
+    /// - Pulsos ritmicos ascendentes al drenar Quiste / Nodulo y estallido liquido + lluvia de tintineos
+    /// - Fanfarria eterea de Metamorfosis al desbloquear una nueva Forma Taxonomica
     /// </summary>
     public class PrimordiaAudio : MonoBehaviour
     {
@@ -13,17 +16,33 @@ namespace Primordia.Audio
         [Range(0f, 1f)] [SerializeField] private float ambientVolume = 0.58f;
         [Range(0f, 1f)] [SerializeField] private float sfxVolume = 0.80f;
 
+        private static readonly float[] PentatonicHz =
+        {
+            523.25f, // C5
+            587.33f, // D5
+            659.25f, // E5
+            783.99f, // G5
+            880.00f, // A5
+            1046.50f, // C6
+            1174.66f, // D6
+            1318.51f  // E6
+        };
+
         private AudioSource _ambientSource;
         private AudioSource _sfxSource;
         private bool _muted;
 
         private AudioClip _ambientDroneClip;
         private AudioClip _liquidPulseClip;
-        private AudioClip _collectPopClip;
+        private readonly AudioClip[] _atpNotes = new AudioClip[8];
+        private readonly AudioClip[] _arnNotes = new AudioClip[8];
+        private readonly AudioClip[] _plasmidNotes = new AudioClip[8];
         private AudioClip _flowHarmonicClip;
         private AudioClip _eventAlertClip;
+        private AudioClip _drainPulseClip;
         private AudioClip _cystBurstClip;
         private AudioClip _mutationChordClip;
+        private AudioClip _metamorphosisClip;
         private AudioClip _scaleExpandClip;
         private AudioClip _uiSubtleClip;
         private AudioClip _dashWhooshClip;
@@ -101,18 +120,21 @@ namespace Primordia.Audio
             PlayLiquidPulse();
         }
 
-        public void PlayCollectPop(int tier, bool highFlow = false)
+        public void PlayCollectPop(int tier, bool highFlow = false, int comboStep = 0)
         {
-            if (_muted || _sfxSource == null || _collectPopClip == null) return;
-            if (Time.unscaledTime - _lastPopTime < 0.065f) return;
+            if (_muted || _sfxSource == null) return;
+            if (Time.unscaledTime - _lastPopTime < 0.075f) return;
             _lastPopTime = Time.unscaledTime;
-            float basePitch = tier >= 3 ? 1.28f : (tier == 2 ? 1.10f : 0.94f);
-            _sfxSource.pitch = basePitch + Random.Range(-0.04f, 0.04f);
-            _sfxSource.PlayOneShot(_collectPopClip, (tier >= 3 ? 0.55f : 0.36f) * sfxVolume);
+
+            int noteIdx = Mathf.Clamp(comboStep, 0, PentatonicHz.Length - 1);
+            AudioClip clip = tier >= 3 ? _plasmidNotes[noteIdx] : (tier == 2 ? _arnNotes[noteIdx] : _atpNotes[noteIdx]);
+            if (clip == null) return;
+
+            _sfxSource.pitch = 1.0f + Random.Range(-0.012f, 0.012f);
+            float gain = tier >= 3 ? 0.44f : (tier == 2 ? 0.36f : 0.30f);
+            _sfxSource.PlayOneShot(clip, gain * sfxVolume);
             if (highFlow && _flowHarmonicClip != null)
-            {
-                _sfxSource.PlayOneShot(_flowHarmonicClip, 0.22f * sfxVolume);
-            }
+                _sfxSource.PlayOneShot(_flowHarmonicClip, 0.16f * sfxVolume);
         }
 
         public void PlayEventAlert()
@@ -122,25 +144,39 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_eventAlertClip, 0.70f * sfxVolume);
         }
 
+        public void PlayCystDrainPulse(float progress01)
+        {
+            if (_muted || _sfxSource == null || _drainPulseClip == null) return;
+            _sfxSource.pitch = Mathf.Lerp(0.85f, 1.65f, Mathf.Clamp01(progress01));
+            _sfxSource.PlayOneShot(_drainPulseClip, 0.40f * sfxVolume);
+        }
+
         public void PlayCystBurst()
         {
             if (_muted || _sfxSource == null || _cystBurstClip == null) return;
             _sfxSource.pitch = 1.0f;
-            _sfxSource.PlayOneShot(_cystBurstClip, 0.82f * sfxVolume);
+            _sfxSource.PlayOneShot(_cystBurstClip, 0.85f * sfxVolume);
         }
 
         public void PlayLiquidPulse()
         {
             if (_muted || _sfxSource == null || _liquidPulseClip == null) return;
-            _sfxSource.pitch = Random.Range(0.92f, 1.08f);
-            _sfxSource.PlayOneShot(_liquidPulseClip, 0.72f * sfxVolume);
+            _sfxSource.pitch = Random.Range(0.94f, 1.06f);
+            _sfxSource.PlayOneShot(_liquidPulseClip, 0.68f * sfxVolume);
         }
 
         public void PlayMutationChord()
         {
             if (_muted || _sfxSource == null || _mutationChordClip == null) return;
-            _sfxSource.pitch = Random.Range(0.98f, 1.03f);
-            _sfxSource.PlayOneShot(_mutationChordClip, 0.80f * sfxVolume);
+            _sfxSource.pitch = Random.Range(0.99f, 1.02f);
+            _sfxSource.PlayOneShot(_mutationChordClip, 0.82f * sfxVolume);
+        }
+
+        public void PlayMetamorphosisFanfare()
+        {
+            if (_muted || _sfxSource == null || _metamorphosisClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_metamorphosisClip, 0.90f * sfxVolume);
         }
 
         public void PlayScaleExpansion()
@@ -176,32 +212,149 @@ namespace Primordia.Audio
             const int sr = 44100;
             _ambientDroneClip = CreateSubAquaticDrone("Primordia_AmbientDrone", sr, 8.0f);
             _liquidPulseClip = CreateLiquidPulse("Primordia_LiquidPulse", sr, 0.24f);
-            _collectPopClip = CreateLiquidPulse("Primordia_CollectPop", sr, 0.09f, 440f, 760f, 0.36f);
-            _flowHarmonicClip = CreateHarmonicPad("Primordia_FlowHarmonic", sr, new[] { 587.33f, 880f }, 0.14f);
-            _eventAlertClip = CreateHarmonicPad("Primordia_EventAlert", sr, new[] { 392f, 523.25f }, 0.45f);
-            _cystBurstClip = CreateHarmonicPad("Primordia_CystBurst", sr, new[] { 261.63f, 329.63f, 392f, 523.25f, 659.25f }, 0.65f);
-            _mutationChordClip = CreateHarmonicPad("Primordia_MutationChord", sr, new[] { 220f, 277.18f, 329.63f, 440f }, 0.72f);
+
+            for (int i = 0; i < PentatonicHz.Length; i++)
+            {
+                float f = PentatonicHz[i];
+                _atpNotes[i] = CreatePentatonicDroplet($"Primordia_ATP_{i}", sr, f * 0.5f, 0.13f, warm: true);
+                _arnNotes[i] = CreatePentatonicDroplet($"Primordia_ARN_{i}", sr, f, 0.18f, warm: false);
+                _plasmidNotes[i] = CreatePentatonicPlasmid($"Primordia_Plasmid_{i}", sr, f, 0.26f);
+            }
+
+            _flowHarmonicClip = CreateHarmonicPad("Primordia_FlowHarmonic", sr, new[] { 783.99f, 1046.50f }, 0.14f);
+            _eventAlertClip = CreateHarmonicPad("Primordia_EventAlert", sr, new[] { 392f, 523.25f, 659.25f }, 0.48f);
+            _drainPulseClip = CreateLiquidPulse("Primordia_CystDrainPulse", sr, 0.12f, 220f, 340f, 0.34f);
+            _cystBurstClip = CreateCystBurstShower("Primordia_CystBurst", sr, 0.85f);
+            _mutationChordClip = CreateUpgradeImpactChord("Primordia_MutationChord", sr, 0.56f);
+            _metamorphosisClip = CreateMetamorphosisChord("Primordia_Metamorphosis", sr, 1.45f);
             _scaleExpandClip = CreateScaleExpansionSweep("Primordia_ScaleExpand", sr, 2.2f);
             _uiSubtleClip = CreateLiquidPulse("Primordia_UiClick", sr, 0.055f, 520f, 290f, 0.22f);
             _dashWhooshClip = CreateDashSurgeClip("Primordia_DashWhoosh", sr, 0.26f);
             _milestoneFanfareClip = CreateHarmonicPad("Primordia_MilestoneFanfare", sr, new[] { 261.63f, 329.63f, 392f, 523.25f, 783.99f }, 0.85f);
         }
 
-        private static AudioClip CreateDashSurgeClip(string name, int sr, float dur)
+        private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
         {
             int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
             float[] data = new float[n];
-            double phase = 0.0;
             for (int i = 0; i < n; i++)
             {
+                float t = (float)i / sr;
                 float u = (float)i / n;
-                float f = u < 0.35f
-                    ? Mathf.Lerp(190f, 420f, u / 0.35f)
-                    : Mathf.Lerp(420f, 160f, (u - 0.35f) / 0.65f);
-                phase += (2.0 * System.Math.PI * f) / sr;
-                float env = Mathf.Sin(Mathf.Min(1f, u * 7f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 3.8f);
-                float wave = Mathf.Sin((float)phase) * 0.68f + Mathf.Sin((float)phase * 2.02f) * 0.22f;
-                data[i] = Mathf.Clamp(wave * env * 0.52f, -0.95f, 0.95f);
+                float attack = Mathf.Clamp01(u / 0.06f);
+                float env = attack * Mathf.Pow(1f - u, warm ? 2.4f : 2.8f);
+                float fundamental = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.72f;
+                float overtone = Mathf.Sin(2f * Mathf.PI * freq * (warm ? 1.5f : 2.0f) * t) * (warm ? 0.14f : 0.24f);
+                data[i] = Mathf.Clamp((fundamental + overtone) * env * 0.75f, -0.9f, 0.9f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreatePentatonicPlasmid(string name, int sr, float freq, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                float env = Mathf.Clamp01(u / 0.04f) * Mathf.Pow(1f - u, 2.2f);
+                float v1 = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.50f;
+                float v2 = Mathf.Sin(2f * Mathf.PI * (freq * 1.498f) * t) * 0.30f;
+                float v3 = Mathf.Sin(2f * Mathf.PI * (freq * 2.0f) * t) * 0.20f;
+                data[i] = Mathf.Clamp((v1 + v2 + v3) * env * 0.80f, -0.9f, 0.9f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateUpgradeImpactChord(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double subPhase = 0.0;
+            float[] sparkFreqs = { 523.25f, 783.99f, 1046.50f };
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+
+                // Sub-grave organico limpio (72Hz -> 40Hz)
+                float fSub = Mathf.Lerp(72f, 40f, Mathf.Sqrt(u));
+                subPhase += (2.0 * System.Math.PI * fSub) / sr;
+                float subEnv = Mathf.Clamp01(u / 0.03f) * Mathf.Exp(-u * 6.5f);
+                float sub = Mathf.Sin((float)subPhase) * subEnv * 0.65f;
+
+                // Chispa armonica ascendente
+                float spark = 0f;
+                for (int k = 0; k < sparkFreqs.Length; k++)
+                {
+                    float dly = 0.02f + k * 0.055f;
+                    if (t >= dly)
+                    {
+                        float lt = t - dly;
+                        float sEnv = Mathf.Exp(-lt * 8.5f);
+                        spark += Mathf.Sin(2f * Mathf.PI * sparkFreqs[k] * lt) * sEnv * 0.24f;
+                    }
+                }
+                data[i] = Mathf.Clamp(sub + spark, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateCystBurstShower(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double boomPhase = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                float fBoom = Mathf.Lerp(110f, 38f, Mathf.Sqrt(u));
+                boomPhase += (2.0 * System.Math.PI * fBoom) / sr;
+                float boom = Mathf.Sin((float)boomPhase) * Mathf.Exp(-u * 5.2f) * 0.65f;
+
+                float chimes = 0f;
+                for (int k = 0; k < 6; k++)
+                {
+                    float dly = 0.05f + k * 0.065f;
+                    if (t >= dly)
+                    {
+                        float lt = t - dly;
+                        chimes += Mathf.Sin(2f * Mathf.PI * PentatonicHz[k + 1] * lt) * Mathf.Exp(-lt * 7.0f) * 0.20f;
+                    }
+                }
+                data[i] = Mathf.Clamp(boom + chimes, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateMetamorphosisChord(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            float[] freqs = { 196.00f, 293.66f, 392.00f, 493.88f, 659.25f, 880.00f };
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                float env = Mathf.Sin(Mathf.Min(1f, u * 5f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - u, 1.4f);
+                float mix = 0f;
+                for (int k = 0; k < freqs.Length; k++)
+                {
+                    float delay = k * 0.06f;
+                    if (t >= delay)
+                        mix += Mathf.Sin(2f * Mathf.PI * freqs[k] * (t - delay)) * (0.24f / (1f + k * 0.16f));
+                }
+                data[i] = Mathf.Clamp(mix * env * 0.90f, -0.95f, 0.95f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);
@@ -212,8 +365,7 @@ namespace Primordia.Audio
         {
             int n = Mathf.RoundToInt(sr * dur);
             float[] data = new float[n];
-            // Armonicos perfectamente periodicos sobre la ventana de 8s para bucle sin costuras
-            float baseFreq = 55f; // La1 profundo
+            float baseFreq = 55f;
             for (int i = 0; i < n; i++)
             {
                 float t = (float)i / sr;
@@ -240,7 +392,6 @@ namespace Primordia.Audio
             for (int i = 0; i < n; i++)
             {
                 float u = (float)i / n;
-                // Barrido liquido resonante (gota + sub-presion)
                 float f = Mathf.Lerp(fStart, fEnd, Mathf.Sqrt(u));
                 phase += (2.0 * System.Math.PI * f) / sr;
                 subPhase += (2.0 * System.Math.PI * (f * 0.5f)) / sr;
@@ -300,6 +451,27 @@ namespace Primordia.Audio
                 float env = Mathf.Sin(u * Mathf.PI) * 0.65f;
                 float s = (Mathf.Sin((float)p1) * 0.65f + Mathf.Sin((float)p2) * 0.35f) * env;
                 data[i] = Mathf.Clamp(s, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateDashSurgeClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double phase = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = u < 0.35f
+                    ? Mathf.Lerp(190f, 420f, u / 0.35f)
+                    : Mathf.Lerp(420f, 160f, (u - 0.35f) / 0.65f);
+                phase += (2.0 * System.Math.PI * f) / sr;
+                float env = Mathf.Sin(Mathf.Min(1f, u * 7f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 3.8f);
+                float wave = Mathf.Sin((float)phase) * 0.68f + Mathf.Sin((float)phase * 2.02f) * 0.22f;
+                data[i] = Mathf.Clamp(wave * env * 0.52f, -0.95f, 0.95f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

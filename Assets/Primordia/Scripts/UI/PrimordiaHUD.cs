@@ -16,12 +16,12 @@ using Primordia.Scales;
 namespace Primordia.UI
 {
     /// <summary>
-    /// Interfaz 100% PC (16:9) de ciencia ficcion para PRIMORDIA: Macro-Genesis:
-    /// - Panel superior izquierdo con Biomasa, Tasa (5s), Flujo Metabolico (x1.0-x2.5), Maestria, 4 Hitos Evolutivos y Ascension
-    /// - Panel derecho con 6 ramas dinamicas (identidad y colores unicos por escala)
-    /// - Brujula direccional de Micro-Eventos imposible de perder + pulso de borde HUD
-    /// - Barra inferior doble: Impulso Hidrodinamico [Shift] y Pulso de Absorcion [Espacio]
-    /// - Popups de biomasa de alto contraste por Tier (cian / esmeralda / dorado-violeta + icono Flujo x2.0+)
+    /// Interfaz 100% PC (16:9) de PRIMORDIA: Macro-Genesis:
+    /// - Nombres biologicos reales (I. Era Procariota / II. Era Metazoa)
+    /// - Indicador de especie actual + barra de intriga ("PROXIMA EVOLUCION: ???")
+    /// - Brujula direccional de eventos con margen derecho seguro respecto al panel de mejoras
+    /// - Popups biologicos por Tier (ATP / ARN / PLASMIDO) con contorno oscuro legible
+    /// - Toast no bloqueante de pildora cientifica + Codice Biologico navegable en Pausa [ESC]
     /// </summary>
     public class PrimordiaHUD : MonoBehaviour
     {
@@ -55,6 +55,14 @@ namespace Primordia.UI
             public TextMeshProUGUI labelText;
         }
 
+        private class CodexRowUI
+        {
+            public CodexEntry entry;
+            public Image borderImage;
+            public TextMeshProUGUI headerText;
+            public TextMeshProUGUI bodyText;
+        }
+
         private Sprite _solidSprite;
         private Sprite _borderSprite;
         private Sprite _arrowSprite;
@@ -68,6 +76,7 @@ namespace Primordia.UI
         private GameObject _pauseScreen;
         private GameObject _pauseNormalGroup;
         private GameObject _pauseConfirmGroup;
+        private GameObject _pauseCodexGroup;
 
         // Titulo
         private TextMeshProUGUI _startBtnText;
@@ -79,6 +88,9 @@ namespace Primordia.UI
         private TextMeshProUGUI _rateValueText;
         private TextMeshProUGUI _flowText;
         private Image _flowBarFill;
+        private TextMeshProUGUI _speciesNameText;
+        private TextMeshProUGUI _nextEvolutionText;
+        private Image _nextEvolutionBarFill;
         private TextMeshProUGUI _masteryText;
         private readonly List<MilestoneBadgeUI> _milestoneBadges = new List<MilestoneBadgeUI>();
         private TextMeshProUGUI _ascensionLabelText;
@@ -100,7 +112,7 @@ namespace Primordia.UI
         private float _edgePulseTimer;
         private Color _edgePulseColor;
 
-        // Toast celebratorio de Hitos Evolutivos
+        // Toast celebratorio (Especies e Hitos + Pildora Cientifica)
         private GameObject _milestoneToastObj;
         private CanvasGroup _milestoneToastGroup;
         private Image _milestoneToastBorder;
@@ -128,9 +140,12 @@ namespace Primordia.UI
         private readonly List<FloatingPopup> _popups = new List<FloatingPopup>();
         private Transform _popupLayer;
 
-        // Pausa
+        // Pausa y Codice
         private Slider _ambientSlider;
         private Slider _sfxSlider;
+        private TextMeshProUGUI _codexBtnLabel;
+        private TextMeshProUGUI _codexHeaderText;
+        private readonly List<CodexRowUI> _codexRows = new List<CodexRowUI>();
 
         private float _displayedFill;
 
@@ -177,6 +192,8 @@ namespace Primordia.UI
                 EconomyManager.Instance.UpgradePurchased += OnUpgradePurchased;
                 EconomyManager.Instance.MilestoneUnlocked -= OnMilestoneUnlocked;
                 EconomyManager.Instance.MilestoneUnlocked += OnMilestoneUnlocked;
+                EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
+                EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlocked;
             }
             if (ScaleSpaceManager.Instance != null)
             {
@@ -195,6 +212,8 @@ namespace Primordia.UI
                 EcosystemEventManager.Instance.EventStarted -= OnEcosystemEventStarted;
                 EcosystemEventManager.Instance.EventStarted += OnEcosystemEventStarted;
             }
+            BiologicalCodex.CodexUpdated -= RefreshCodexUI;
+            BiologicalCodex.CodexUpdated += RefreshCodexUI;
         }
 
         private void Unsubscribe()
@@ -206,6 +225,7 @@ namespace Primordia.UI
                 EconomyManager.Instance.EconomyUpdated -= RefreshAllData;
                 EconomyManager.Instance.UpgradePurchased -= OnUpgradePurchased;
                 EconomyManager.Instance.MilestoneUnlocked -= OnMilestoneUnlocked;
+                EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
             }
             if (ScaleSpaceManager.Instance != null)
             {
@@ -216,6 +236,18 @@ namespace Primordia.UI
                 ResourceNodeManager.Instance.ResourcePopupRequested -= SpawnFloatingPopup;
             if (EcosystemEventManager.Instance != null)
                 EcosystemEventManager.Instance.EventStarted -= OnEcosystemEventStarted;
+            BiologicalCodex.CodexUpdated -= RefreshCodexUI;
+        }
+
+        public void OpenCodexFromScript()
+        {
+            if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing)
+                PrimordiaGameController.Instance.TogglePause();
+
+            if (_pauseNormalGroup != null) _pauseNormalGroup.SetActive(false);
+            if (_pauseConfirmGroup != null) _pauseConfirmGroup.SetActive(false);
+            if (_pauseCodexGroup != null) _pauseCodexGroup.SetActive(true);
+            RefreshCodexUI();
         }
 
         private void Update()
@@ -362,9 +394,11 @@ namespace Primordia.UI
                     sp.y = Screen.height - sp.y;
                 }
 
-                // Zona visible despejada sin paneles HUD (evitar panel derecho de mejoras 436/1920 ~= 23%)
+                // Margen derecho seguro restando ancho del panel derecho de mejoras (436 + 28) + holgura brujula
+                float uiScale = _canvas != null && _canvas.scaleFactor > 0.01f ? _canvas.scaleFactor : (Screen.width / 1920f);
+                float rightReservePx = (436f + 28f + 148f) * uiScale;
                 float minX = Screen.width * 0.08f;
-                float maxX = Screen.width * 0.72f;
+                float maxX = Mathf.Max(Screen.width * 0.50f, Mathf.Min(Screen.width * 0.67f, Screen.width - rightReservePx));
                 float minY = Screen.height * 0.21f;
                 float maxY = Screen.height * 0.84f;
 
@@ -383,7 +417,6 @@ namespace Primordia.UI
                     else
                         dir.Normalize();
 
-                    // Interseccion exacta rayo-caja contra la zona HUD segura
                     float tx = dir.x > 0.0001f
                         ? (maxX - center.x) / dir.x
                         : (dir.x < -0.0001f ? (minX - center.x) / dir.x : float.MaxValue);
@@ -392,10 +425,12 @@ namespace Primordia.UI
                         : (dir.y < -0.0001f ? (minY - center.y) / dir.y : float.MaxValue);
                     float tHit = Mathf.Min(tx, ty);
                     Vector2 edgePos = center + dir * tHit;
+                    edgePos.x = Mathf.Clamp(edgePos.x, minX, maxX);
+                    edgePos.y = Mathf.Clamp(edgePos.y, minY, maxY);
 
                     var indRt = _offscreenIndicatorObj.GetComponent<RectTransform>();
                     indRt.position = new Vector3(edgePos.x, edgePos.y, 0f);
-                    float pulseScale = 1.0f + 0.09f * Mathf.Sin(Time.unscaledTime * 6.5f);
+                    float pulseScale = 1.0f + 0.08f * Mathf.Sin(Time.unscaledTime * 6.5f);
                     indRt.localScale = Vector3.one * pulseScale;
 
                     bool isCyst = evt.ActiveEventType == EcosystemEventType.NutrientCyst;
@@ -420,8 +455,7 @@ namespace Primordia.UI
                     if (_offscreenDistText != null && PlayerOrganismController.Instance != null)
                     {
                         float dist = Vector3.Distance(PlayerOrganismController.Instance.transform.position, worldPos);
-                        string shortLbl = evt.ActiveEventShortCompassLabel;
-                        _offscreenDistText.text = $"{shortLbl} · {dist:0}m";
+                        _offscreenDistText.text = $"{evt.ActiveEventShortCompassLabel} · {dist:0}m";
                         _offscreenDistText.color = Color.white;
                     }
                 }
@@ -465,20 +499,38 @@ namespace Primordia.UI
             }
         }
 
-        private void OnMilestoneUnlocked(int milestoneIdx, string title, string desc)
+        private void OnTaxonomicFormUnlocked(int scaleIndex, int stageIndex, string speciesName, string scientificFact)
+        {
+            ShowCelebrationToast(
+                $"¡NUEVA ESPECIE EVOLUCIONADA: {speciesName.ToUpperInvariant()}!",
+                scientificFact,
+                stageIndex >= 3 ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentCyan);
+        }
+
+        private void OnMilestoneUnlocked(int milestoneIdx, string title, string pillDesc)
         {
             PrimordiaAudio.Instance?.PlayMilestoneFanfare();
-            if (_milestoneToastObj == null) return;
+            ShowCelebrationToast(
+                $"HITO EVOLUTIVO ({milestoneIdx * 25}%) · {title}",
+                pillDesc,
+                milestoneIdx >= 4 ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentEmerald);
+        }
 
-            _milestoneToastTimer = 4.2f;
+        private void ShowCelebrationToast(string title, string desc, Color borderCol)
+        {
+            if (_milestoneToastObj == null) return;
+            _milestoneToastTimer = 5.0f;
             _milestoneToastObj.SetActive(true);
             if (_milestoneToastGroup != null) _milestoneToastGroup.alpha = 1f;
             if (_milestoneToastTitle != null)
-                _milestoneToastTitle.text = $"HITO EVOLUTIVO DESBLOQUEADO ({milestoneIdx * 25}%) · {title}";
+            {
+                _milestoneToastTitle.text = title;
+                _milestoneToastTitle.color = borderCol;
+            }
             if (_milestoneToastDesc != null)
                 _milestoneToastDesc.text = desc;
             if (_milestoneToastBorder != null)
-                _milestoneToastBorder.color = milestoneIdx >= 4 ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentEmerald;
+                _milestoneToastBorder.color = borderCol;
         }
 
         private void UpdateMilestoneToast()
@@ -492,7 +544,7 @@ namespace Primordia.UI
             }
             if (_milestoneToastGroup != null)
             {
-                float fadeOut = Mathf.Clamp01(_milestoneToastTimer / 0.8f);
+                float fadeOut = Mathf.Clamp01(_milestoneToastTimer / 0.9f);
                 _milestoneToastGroup.alpha = fadeOut;
             }
         }
@@ -542,13 +594,19 @@ namespace Primordia.UI
             if (highFlow)
                 c = Color.Lerp(c, Color.white, 0.22f);
 
+            string bioTag = tier switch
+            {
+                3 => "PLÁSMIDO",
+                2 => "ARN",
+                _ => "ATP"
+            };
             p.baseColor = c;
-            string prefix = "+" + NumberFormatter.Format(amount);
-            p.text.text = highFlow ? $"{prefix}!" : prefix;
-            float baseFont = tier >= 3 ? 27f : (tier == 2 ? 22f : 18f);
-            p.text.fontSize = highFlow ? baseFont + 4f : baseFont;
+            string num = "+" + NumberFormatter.Format(amount) + " " + bioTag;
+            p.text.text = highFlow ? $"{num}!" : num;
+            float baseFont = tier >= 3 ? 23f : (tier == 2 ? 19f : 16f);
+            p.text.fontSize = highFlow ? baseFont + 3f : baseFont;
             p.text.color = p.baseColor;
-            p.text.rectTransform.localScale = Vector3.one * 1.32f;
+            p.text.rectTransform.localScale = Vector3.one * 1.30f;
             p.text.gameObject.SetActive(true);
         }
 
@@ -579,7 +637,7 @@ namespace Primordia.UI
                 }
 
                 float punch = Mathf.Clamp01(p.age / 0.14f);
-                float scale = Mathf.Lerp(1.32f, 1.0f, punch);
+                float scale = Mathf.Lerp(1.30f, 1.0f, punch);
                 p.text.rectTransform.position = new Vector3(screen.x, screen.y + u * 50f, 0f);
                 p.text.rectTransform.localScale = Vector3.one * scale;
                 Color c = p.baseColor;
@@ -612,24 +670,21 @@ namespace Primordia.UI
             texBorder.Apply();
             _borderSprite = Sprite.Create(texBorder, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(2, 2, 2, 2));
 
-            // Flecha direccional nitida (48x48) apuntando hacia +Y
             const int aw = 48;
             var texArrow = new Texture2D(aw, aw, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
             var aCols = new Color[aw * aw];
             for (int y = 0; y < aw; y++)
             {
-                float ny = y / (float)(aw - 1); // 0 abajo, 1 punta arriba
+                float ny = y / (float)(aw - 1);
                 for (int x = 0; x < aw; x++)
                 {
-                    float nx = (x / (float)(aw - 1)) * 2f - 1f; // -1..1
+                    float nx = (x / (float)(aw - 1)) * 2f - 1f;
                     float halfW = (1f - ny) * 0.85f;
                     float absX = Mathf.Abs(nx);
-                    // Forma chevron: base recortada ligeramente en V en el centro inferior
                     float bottomCut = 0.22f * (1f - absX * 1.15f);
                     float topEdge = Mathf.Clamp01((halfW - absX) * 26f);
                     float bottomEdge = Mathf.Clamp01((ny - Mathf.Max(0.06f, bottomCut)) * 22f);
-                    float alpha = topEdge * bottomEdge;
-                    aCols[y * aw + x] = new Color(1f, 1f, 1f, alpha);
+                    aCols[y * aw + x] = new Color(1f, 1f, 1f, topEdge * bottomEdge);
                 }
             }
             texArrow.SetPixels(aCols);
@@ -673,7 +728,7 @@ namespace Primordia.UI
             for (int i = 0; i < 24; i++)
             {
                 var txt = CreateText($"Popup_{i}", _popupLayer, string.Empty, 18f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                    Vector2.zero, new Vector2(180f, 38f), TextAlignmentOptions.Center,
+                    Vector2.zero, new Vector2(220f, 38f), TextAlignmentOptions.Center,
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
                 if (_popupFontMat == null && txt.fontSharedMaterial != null)
                 {
@@ -698,11 +753,11 @@ namespace Primordia.UI
             _titleScreen = CreateFullscreenLayer("TitleScreen", parent);
 
             var headerPanel = CreateSciFiPanel("TitleHeader", _titleScreen.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -48f), new Vector2(650f, 184f), out _);
-            CreateText("Tag", headerPanel.transform, "INCREMENTAL DE RECOLECCIÓN ACTIVA 3D · PC URP", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+            CreateText("Tag", headerPanel.transform, "SIMULACIÓN EVOLUTIVA DE RECOLECCIÓN ACTIVA 3D · PC URP", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(24f, -20f), new Vector2(600f, 24f), TextAlignmentOptions.Left);
             CreateText("MainTitle", headerPanel.transform, "PRIMORDIA", 48f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 new Vector2(24f, -48f), new Vector2(600f, 58f), TextAlignmentOptions.Left);
-            CreateText("SubTitle", headerPanel.transform, "MACRO-GENESIS  ·  ESCALA CONTINUA", 20f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+            CreateText("SubTitle", headerPanel.transform, "MACRO-GENESIS  ·  ERAS PROCARIOTA Y METAZOA", 20f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(26f, -114f), new Vector2(600f, 30f), TextAlignmentOptions.Left);
 
             string startLabel = SaveSystem.HasSaveFile() ? "CONTINUAR GÉNESIS" : "INICIAR GÉNESIS";
@@ -728,7 +783,6 @@ namespace Primordia.UI
         {
             _hudScreen = CreateFullscreenLayer("HudScreen", parent);
 
-            // 4 tiras sutiles en bordes de pantalla para pulso de alerta al nacer un Micro-Evento
             _edgePulseStrips.Clear();
             _edgePulseStrips.Add(CreateRectImage("EdgeTop", _hudScreen.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear, _solidSprite));
             SetEdgeOffsets(_edgePulseStrips[0].rectTransform, 0f, -6f, 0f, 0f);
@@ -741,26 +795,27 @@ namespace Primordia.UI
             for (int i = 0; i < _edgePulseStrips.Count; i++)
                 _edgePulseStrips[i].gameObject.SetActive(false);
 
-            // 1. Panel Superior Izquierdo: Escala, Biomasa, Tasa, Flujo, Maestria, 4 Insignias Hito y Ascension
+            // 1. Panel Superior Izquierdo: Era, Biomasa, Flujo, Especie + Intriga (???), Hitos y Ascension
             var bioPanel = CreateSciFiPanel("BiomassPanel", _hudScreen.transform,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -24f), new Vector2(440f, 330f), out _);
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -24f), new Vector2(448f, 392f), out _);
 
-            _scaleHeaderText = CreateText("ScaleHeader", bioPanel.transform, "ESCALA 1/5 · MICROSCÓPICA", 17f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(20f, -14f), new Vector2(400f, 24f), TextAlignmentOptions.Left);
+            _scaleHeaderText = CreateText("ScaleHeader", bioPanel.transform, "I. ERA PROCARIOTA · ABIOGÉNESIS", 16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(20f, -14f), new Vector2(410f, 22f), TextAlignmentOptions.Left);
+            _scaleHeaderText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            _scaleSubtitleText = CreateText("ScaleSub", bioPanel.transform, "Placa de Petri fracturada · Escala en micras", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(20f, -38f), new Vector2(400f, 20f), TextAlignmentOptions.Left);
+            _scaleSubtitleText = CreateText("ScaleSub", bioPanel.transform, "Placa de Petri — Caldo Primordial", 13f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                new Vector2(20f, -38f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
 
             _biomassValueText = CreateText("BiomassValue", bioPanel.transform, "0 BIOMASA", 34f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(20f, -64f), new Vector2(400f, 42f), TextAlignmentOptions.Left);
+                new Vector2(20f, -62f), new Vector2(410f, 42f), TextAlignmentOptions.Left);
 
-            _rateValueText = CreateText("RateValue", bioPanel.transform, "+0.0 / seg  (media 5s)", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                new Vector2(20f, -108f), new Vector2(400f, 22f), TextAlignmentOptions.Left);
+            _rateValueText = CreateText("RateValue", bioPanel.transform, "+0.0 / seg  (media 5s)", 14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                new Vector2(20f, -104f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
 
             _flowText = CreateText("FlowText", bioPanel.transform, "FLUJO METABÓLICO · x1.0", 14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(20f, -138f), new Vector2(400f, 20f), TextAlignmentOptions.Left);
+                new Vector2(20f, -130f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
             var flowBg = CreateRectImage("FlowBg", bioPanel.transform,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -162f), new Vector2(400f, 7f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -152f), new Vector2(408f, 7f),
                 new Color(0.05f, 0.11f, 0.15f, 0.95f), _solidSprite);
             _flowBarFill = CreateRectImage("FlowFill", flowBg.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -769,17 +824,36 @@ namespace Primordia.UI
             _flowBarFill.fillMethod = Image.FillMethod.Horizontal;
             _flowBarFill.fillAmount = 0f;
 
-            _masteryText = CreateText("MasteryText", bioPanel.transform, "MAESTRÍA: 0 / 6 RAMAS COMPLETAS", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(20f, -182f), new Vector2(400f, 22f), TextAlignmentOptions.Left);
+            // Especie actual e indicador de curiosidad "PROXIMA EVOLUCION: ???"
+            _speciesNameText = CreateText("SpeciesName", bioPanel.transform, "ESPECIE: COACERVADO", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                new Vector2(20f, -172f), new Vector2(410f, 22f), TextAlignmentOptions.Left);
+            _speciesNameText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            // 4 Insignias compactas de Hitos Evolutivos (25% OSM / 50% CAT / 75% VOR / 100% RES)
+            _nextEvolutionText = CreateText("NextEvoText", bioPanel.transform, "PRÓXIMA EVOLUCIÓN: ??? · Faltan 17 mejoras", 13f, FontStyles.Bold, PrimordiaPalette.Hex("#C084FC"),
+                new Vector2(20f, -196f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
+            _nextEvolutionText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var nextEvoBg = CreateRectImage("NextEvoBg", bioPanel.transform,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -218f), new Vector2(408f, 7f),
+                new Color(0.05f, 0.11f, 0.15f, 0.95f), _solidSprite);
+            _nextEvolutionBarFill = CreateRectImage("NextEvoFill", nextEvoBg.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                PrimordiaPalette.Hex("#A855F7"), _solidSprite);
+            _nextEvolutionBarFill.type = Image.Type.Filled;
+            _nextEvolutionBarFill.fillMethod = Image.FillMethod.Horizontal;
+            _nextEvolutionBarFill.fillAmount = 0f;
+
+            _masteryText = CreateText("MasteryText", bioPanel.transform, "MAESTRÍA: 0 / 6 RAMAS (0%)", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(20f, -240f), new Vector2(410f, 22f), TextAlignmentOptions.Left);
+
+            // 4 Insignias compactas de Hitos Evolutivos
             _milestoneBadges.Clear();
             string[] mLabels = { "25% ÓSM", "50% CAT", "75% VÓR", "100% RES" };
             for (int m = 0; m < mLabels.Length; m++)
             {
                 var pill = CreateSciFiPanel($"MilestonePill_{m}", bioPanel.transform,
                     new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(20f + m * 102f, -212f), new Vector2(94f, 28f), out Image pBorder);
+                    new Vector2(20f + m * 104f, -268f), new Vector2(96f, 28f), out Image pBorder);
                 var pBg = pill.GetComponent<Image>();
                 pBg.color = new Color(0.04f, 0.09f, 0.12f, 0.90f);
                 pBorder.color = new Color(0.18f, 0.28f, 0.34f, 0.65f);
@@ -794,10 +868,10 @@ namespace Primordia.UI
             }
 
             _ascensionLabelText = CreateText("AscensionLabel", bioPanel.transform, "ASCENSIÓN: 0 / 250 K", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(20f, -254f), new Vector2(400f, 20f), TextAlignmentOptions.Left);
+                new Vector2(20f, -310f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
 
             var barBg = CreateRectImage("AscensionBg", bioPanel.transform,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -282f), new Vector2(400f, 10f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -338f), new Vector2(408f, 10f),
                 new Color(0.05f, 0.11f, 0.15f, 0.95f), _solidSprite);
             _ascensionBarFill = CreateRectImage("AscensionFill", barBg.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -808,7 +882,7 @@ namespace Primordia.UI
 
             _toxicWarningText = CreateText("ToxicWarning", _hudScreen.transform, "ZONA TÓXICA ÁMBAR · VELOCIDAD 38%",
                 15f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
-                new Vector2(28f, -364f), new Vector2(420f, 26f), TextAlignmentOptions.Left);
+                new Vector2(28f, -424f), new Vector2(420f, 26f), TextAlignmentOptions.Left);
             _toxicWarningText.gameObject.SetActive(false);
 
             // Banner Superior Central de Micro-Eventos
@@ -830,22 +904,22 @@ namespace Primordia.UI
             _eventProgressFill.fillMethod = Image.FillMethod.Horizontal;
             _eventBannerObj.SetActive(false);
 
-            // Toast Celebratorio de Hitos Evolutivos
+            // Toast Celebratorio (Especies, Hitos y Pildoras Cientificas)
             _milestoneToastObj = CreateSciFiPanel("MilestoneUnlockToast", _hudScreen.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(540f, 64f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(640f, 74f),
                 out _milestoneToastBorder, pivot: new Vector2(0.5f, 1f));
             _milestoneToastObj.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             _milestoneToastGroup = _milestoneToastObj.AddComponent<CanvasGroup>();
-            _milestoneToastTitle = CreateText("ToastTitle", _milestoneToastObj.transform, "HITO EVOLUTIVO DESBLOQUEADO",
+            _milestoneToastTitle = CreateText("ToastTitle", _milestoneToastObj.transform, "¡NUEVA ESPECIE EVOLUCIONADA!",
                 14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                new Vector2(14f, -8f), new Vector2(512f, 22f), TextAlignmentOptions.Center);
+                new Vector2(16f, -8f), new Vector2(608f, 22f), TextAlignmentOptions.Center);
             _milestoneToastTitle.textWrappingMode = TextWrappingModes.NoWrap;
             _milestoneToastDesc = CreateText("ToastDesc", _milestoneToastObj.transform, "",
                 13f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -33f), new Vector2(512f, 22f), TextAlignmentOptions.Center);
+                new Vector2(16f, -32f), new Vector2(608f, 36f), TextAlignmentOptions.Center);
             _milestoneToastObj.SetActive(false);
 
-            // Brujula Direccional Fuera de Camara para Micro-Eventos (imposible de perder)
+            // Brujula Direccional Fuera de Camara
             _offscreenIndicatorObj = CreateSciFiPanel("OffscreenEventIndicator", _hudScreen.transform,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(156f, 50f),
                 out _offscreenBorder, pivot: new Vector2(0.5f, 0.5f));
@@ -890,8 +964,8 @@ namespace Primordia.UI
             utilRt.anchoredPosition = new Vector2(28f, 24f);
             utilRt.sizeDelta = new Vector2(640f, 46f);
 
-            var b1 = CreateSciFiButton("InspectScale1Btn", utilRow.transform, "[1] ESCALA 1", 14f,
-                Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(138f, 42f),
+            var b1 = CreateSciFiButton("InspectScale1Btn", utilRow.transform, "[1] ERA I", 14f,
+                Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(124f, 42f),
                 out _, out _inspect1Text);
             b1.onClick.AddListener(() =>
             {
@@ -899,8 +973,8 @@ namespace Primordia.UI
                 PrimordiaGameController.Instance?.InspectScale(1);
             });
 
-            var b2 = CreateSciFiButton("InspectScale2Btn", utilRow.transform, "[2] ESCALA 2", 14f,
-                Vector2.zero, Vector2.zero, new Vector2(146f, 0f), new Vector2(138f, 42f),
+            var b2 = CreateSciFiButton("InspectScale2Btn", utilRow.transform, "[2] ERA II", 14f,
+                Vector2.zero, Vector2.zero, new Vector2(132f, 0f), new Vector2(124f, 42f),
                 out _, out _inspect2Text);
             b2.onClick.AddListener(() =>
             {
@@ -909,7 +983,7 @@ namespace Primordia.UI
             });
 
             _muteButton = CreateSciFiButton("MuteBtn", utilRow.transform, "AUDIO: ACTIVO", 14f,
-                Vector2.zero, Vector2.zero, new Vector2(292f, 0f), new Vector2(156f, 42f),
+                Vector2.zero, Vector2.zero, new Vector2(264f, 0f), new Vector2(156f, 42f),
                 out _, out _muteLabelText);
             _muteButton.onClick.AddListener(() =>
             {
@@ -919,7 +993,7 @@ namespace Primordia.UI
             });
 
             var pauseBtn = CreateSciFiButton("PauseBtn", utilRow.transform, "PAUSA [ESC]", 14f,
-                Vector2.zero, Vector2.zero, new Vector2(456f, 0f), new Vector2(138f, 42f),
+                Vector2.zero, Vector2.zero, new Vector2(428f, 0f), new Vector2(138f, 42f),
                 out _, out _);
             pauseBtn.onClick.AddListener(() =>
             {
@@ -927,9 +1001,9 @@ namespace Primordia.UI
                 PrimordiaGameController.Instance?.TogglePause();
             });
 
-            // 4. Inferior Centro: Boton EXPANDIR ESCALA + Fila doble Impulso [Shift] / Pulso [Espacio] + Leyenda PC
+            // 4. Inferior Centro: Boton EXPANDIR ERA + Fila doble Impulso [Shift] / Pulso [Espacio] + Leyenda PC
             _expandScaleButton = CreateSciFiButton("ExpandScaleButton", _hudScreen.transform,
-                "EXPANDIR ESCALA  →  ACTO 2: CHARCO", 17f,
+                "EXPANDIR ERA  →  II. ERA METAZOA", 17f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 128f), new Vector2(450f, 54f),
                 out _expandBorderImage, out _);
             _expandScaleButton.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
@@ -969,9 +1043,9 @@ namespace Primordia.UI
                 new Vector2(0f, 26f), new Vector2(880f, 24f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
 
-            _transitionBannerText = CreateText("TransitionBanner", _hudScreen.transform, "CALIBRANDO ESCALA ESPACIAL...",
+            _transitionBannerText = CreateText("TransitionBanner", _hudScreen.transform, "TRANSICIÓN EVOLUTIVA · SIMBIOGÉNESIS...",
                 18f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(0f, -92f), new Vector2(520f, 34f), TextAlignmentOptions.Center,
+                new Vector2(0f, -92f), new Vector2(540f, 34f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             _transitionBannerText.gameObject.SetActive(false);
         }
@@ -1035,10 +1109,10 @@ namespace Primordia.UI
             _pauseScreen = CreateFullscreenLayer("PauseScreen", parent);
             var scrim = _pauseScreen.AddComponent<Image>();
             scrim.sprite = _solidSprite;
-            scrim.color = new Color(0.02f, 0.04f, 0.06f, 0.76f);
+            scrim.color = new Color(0.02f, 0.04f, 0.06f, 0.80f);
 
             var modal = CreateSciFiPanel("PauseModal", _pauseScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 380f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 438f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modalBorder.color = PrimordiaPalette.UiAccentCyan;
 
@@ -1051,19 +1125,31 @@ namespace Primordia.UI
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
 
             CreateText("AmbientLabel", _pauseNormalGroup.transform, "AMBIENTE SUBACUÁTICO", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(36f, -84f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
-            _ambientSlider = CreateSciFiSlider("AmbientSlider", _pauseNormalGroup.transform, new Vector2(36f, -112f), new Vector2(388f, 24f),
+                new Vector2(36f, -80f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
+            _ambientSlider = CreateSciFiSlider("AmbientSlider", _pauseNormalGroup.transform, new Vector2(36f, -106f), new Vector2(388f, 24f),
                 PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,
                 v => PrimordiaAudio.Instance?.SetAmbientVolume(v));
 
-            CreateText("SfxLabel", _pauseNormalGroup.transform, "PULSOS Y RECOLECCIÓN", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(36f, -156f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
-            _sfxSlider = CreateSciFiSlider("SfxSlider", _pauseNormalGroup.transform, new Vector2(36f, -184f), new Vector2(388f, 24f),
+            CreateText("SfxLabel", _pauseNormalGroup.transform, "MÚSICA PENTATÓNICA Y EFECTOS", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                new Vector2(36f, -148f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
+            _sfxSlider = CreateSciFiSlider("SfxSlider", _pauseNormalGroup.transform, new Vector2(36f, -174f), new Vector2(388f, 24f),
                 PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.SfxVolume : 0.80f,
                 v => PrimordiaAudio.Instance?.SetSfxVolume(v));
 
+            var codexBtn = CreateSciFiButton("CodexBtn", _pauseNormalGroup.transform, "CÓDICE BIOLÓGICO (1/12)", 15f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(310f, 46f),
+                out Image codexBorder, out _codexBtnLabel);
+            codexBorder.color = PrimordiaPalette.UiAccentEmerald;
+            codexBtn.onClick.AddListener(() =>
+            {
+                PrimordiaAudio.Instance?.PlayUiClick();
+                _pauseNormalGroup.SetActive(false);
+                _pauseCodexGroup.SetActive(true);
+                RefreshCodexUI();
+            });
+
             var resumeBtn = CreateSciFiButton("ResumeBtn", _pauseNormalGroup.transform, "REANUDAR", 15f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(300f, 46f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(310f, 46f),
                 out Image resBorder, out _);
             resBorder.color = PrimordiaPalette.UiAccentCyan;
             resumeBtn.onClick.AddListener(() =>
@@ -1073,7 +1159,7 @@ namespace Primordia.UI
             });
 
             var resetPromptBtn = CreateSciFiButton("ResetPromptBtn", _pauseNormalGroup.transform, "REINICIAR PARTIDA", 15f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 32f), new Vector2(300f, 44f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(310f, 44f),
                 out Image rstBorder, out _);
             rstBorder.color = PrimordiaPalette.UiAccentAmber;
             resetPromptBtn.onClick.AddListener(() =>
@@ -1087,7 +1173,7 @@ namespace Primordia.UI
                 new Vector2(0f, -64f), new Vector2(400f, 32f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             CreateText("ConfirmBody", _pauseConfirmGroup.transform,
-                "Se eliminará el autoguardado local actual y volverás al inicio de la Escala 1.",
+                "Se eliminará el autoguardado local actual y volverás al inicio de la Era I.",
                 15f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(0f, -124f), new Vector2(380f, 64f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
@@ -1111,6 +1197,132 @@ namespace Primordia.UI
                 _pauseConfirmGroup.SetActive(false);
                 _pauseNormalGroup.SetActive(true);
             });
+
+            BuildPauseCodexPanel(_pauseScreen.transform);
+        }
+
+        private void BuildPauseCodexPanel(Transform pauseParent)
+        {
+            _pauseCodexGroup = CreateSciFiPanel("PauseCodexPanel", pauseParent,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860f, 620f),
+                out Image codexBorder, pivot: new Vector2(0.5f, 0.5f));
+            _pauseCodexGroup.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
+            codexBorder.color = PrimordiaPalette.UiAccentEmerald;
+
+            _codexHeaderText = CreateText("CodexHeader", _pauseCodexGroup.transform, "CÓDICE BIOLÓGICO · 1 / 12 DESCUBIERTOS",
+                21f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                new Vector2(0f, -20f), new Vector2(780f, 32f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+
+            // Area de scroll
+            var scrollGo = new GameObject("CodexScroll");
+            scrollGo.transform.SetParent(_pauseCodexGroup.transform, false);
+            var sRt = scrollGo.AddComponent<RectTransform>();
+            sRt.anchorMin = new Vector2(0f, 0f);
+            sRt.anchorMax = new Vector2(1f, 1f);
+            sRt.offsetMin = new Vector2(26f, 78f);
+            sRt.offsetMax = new Vector2(-26f, -64f);
+            var sr = scrollGo.AddComponent<ScrollRect>();
+            sr.horizontal = false;
+            sr.scrollSensitivity = 28f;
+
+            var viewport = new GameObject("Viewport");
+            viewport.transform.SetParent(scrollGo.transform, false);
+            var vpRt = viewport.AddComponent<RectTransform>();
+            vpRt.anchorMin = Vector2.zero;
+            vpRt.anchorMax = Vector2.one;
+            vpRt.offsetMin = Vector2.zero;
+            vpRt.offsetMax = Vector2.zero;
+            var vpImg = viewport.AddComponent<Image>();
+            vpImg.sprite = _solidSprite;
+            vpImg.color = new Color(0.03f, 0.06f, 0.08f, 0.65f);
+            viewport.AddComponent<Mask>().showMaskGraphic = true;
+            sr.viewport = vpRt;
+
+            var content = new GameObject("Content");
+            content.transform.SetParent(viewport.transform, false);
+            var cRt = content.AddComponent<RectTransform>();
+            cRt.anchorMin = new Vector2(0f, 1f);
+            cRt.anchorMax = new Vector2(1f, 1f);
+            cRt.pivot = new Vector2(0.5f, 1f);
+            cRt.anchoredPosition = Vector2.zero;
+            cRt.sizeDelta = new Vector2(0f, 0f);
+            var vlg = content.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 8f;
+            vlg.padding = new RectOffset(10, 10, 10, 10);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            var csf = content.AddComponent<ContentSizeFitter>();
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            sr.content = cRt;
+
+            _codexRows.Clear();
+            IReadOnlyList<CodexEntry> entries = BiologicalCodex.Entries;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                CodexEntry entry = entries[i];
+                var rowGo = CreateSciFiPanel($"CodexRow_{entry.Id}", content.transform,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), Vector2.zero, new Vector2(760f, 68f),
+                    out Image rBorder);
+                rowGo.AddComponent<LayoutElement>().preferredHeight = 68f;
+
+                var hTxt = CreateText("Header", rowGo.transform, entry.Title, 15f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                    new Vector2(14f, -8f), new Vector2(730f, 22f), TextAlignmentOptions.Left);
+                var bTxt = CreateText("Body", rowGo.transform, entry.ScientificFact, 13f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(14f, -31f), new Vector2(730f, 32f), TextAlignmentOptions.Left);
+
+                _codexRows.Add(new CodexRowUI
+                {
+                    entry = entry,
+                    borderImage = rBorder,
+                    headerText = hTxt,
+                    bodyText = bTxt
+                });
+            }
+
+            var backBtn = CreateSciFiButton("CodexBackBtn", _pauseCodexGroup.transform, "VOLVER A PAUSA", 15f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 20f), new Vector2(280f, 44f),
+                out Image backBorder, out _);
+            backBorder.color = PrimordiaPalette.UiAccentCyan;
+            backBtn.onClick.AddListener(() =>
+            {
+                PrimordiaAudio.Instance?.PlayUiClick();
+                _pauseCodexGroup.SetActive(false);
+                _pauseNormalGroup.SetActive(true);
+            });
+
+            _pauseCodexGroup.SetActive(false);
+        }
+
+        private void RefreshCodexUI()
+        {
+            if (_codexBtnLabel != null)
+                _codexBtnLabel.text = $"CÓDICE BIOLÓGICO ({BiologicalCodex.DiscoveredCount}/{BiologicalCodex.TotalCount})";
+            if (_codexHeaderText != null)
+                _codexHeaderText.text = $"CÓDICE BIOLÓGICO · {BiologicalCodex.DiscoveredCount} / {BiologicalCodex.TotalCount} DESCUBIERTOS";
+
+            for (int i = 0; i < _codexRows.Count; i++)
+            {
+                CodexRowUI row = _codexRows[i];
+                bool unlocked = BiologicalCodex.IsDiscovered(row.entry.Id);
+                if (unlocked)
+                {
+                    row.borderImage.color = row.entry.EraTag == "ERA II" ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiAccentCyan;
+                    row.headerText.text = $"[{row.entry.EraTag} · {row.entry.Category}]  {row.entry.Title.ToUpperInvariant()}";
+                    row.headerText.color = row.borderImage.color;
+                    row.bodyText.text = row.entry.ScientificFact;
+                    row.bodyText.color = PrimordiaPalette.UiTextPrimary;
+                }
+                else
+                {
+                    row.borderImage.color = new Color(0.20f, 0.28f, 0.34f, 0.55f);
+                    row.headerText.text = $"[{row.entry.EraTag} · {row.entry.Category}]  {row.entry.LockedPlaceholder}";
+                    row.headerText.color = PrimordiaPalette.UiTextSecondary;
+                    row.bodyText.text = "Continúa recolectando biomasa y comprando mejoras para revelar este registro.";
+                    row.bodyText.color = new Color(0.50f, 0.62f, 0.68f, 0.75f);
+                }
+            }
         }
 
         private void RefreshMode(PrimordiaMode mode)
@@ -1120,10 +1332,12 @@ namespace Primordia.UI
             if (_pauseScreen != null)
             {
                 _pauseScreen.SetActive(mode == PrimordiaMode.Paused);
-                if (mode == PrimordiaMode.Paused && _pauseNormalGroup != null && _pauseConfirmGroup != null)
+                if (mode == PrimordiaMode.Paused && _pauseNormalGroup != null && _pauseConfirmGroup != null && _pauseCodexGroup != null)
                 {
                     _pauseNormalGroup.SetActive(true);
                     _pauseConfirmGroup.SetActive(false);
+                    _pauseCodexGroup.SetActive(false);
+                    RefreshCodexUI();
                 }
             }
             if (_startBtnText != null && mode == PrimordiaMode.Title)
@@ -1140,14 +1354,43 @@ namespace Primordia.UI
 
             if (_scaleHeaderText != null)
             {
-                string scaleName = activeRig != null && activeRig.Config != null ? activeRig.Config.shortName : (activeScale == 1 ? "MICROSCÓPICA" : "CHARCO / ESTANQUE");
-                _scaleHeaderText.text = $"ESCALA {activeScale}/5 · {scaleName}";
+                string eraTitle = activeRig != null && activeRig.Config != null
+                    ? activeRig.Config.shortName
+                    : (activeScale >= 2 ? "II. ERA METAZOA · SIMBIOGÉNESIS" : "I. ERA PROCARIOTA · ABIOGÉNESIS");
+                _scaleHeaderText.text = eraTitle;
             }
             if (_scaleSubtitleText != null && activeRig != null && activeRig.Config != null)
                 _scaleSubtitleText.text = activeRig.Config.subtitle;
 
             if (_biomassValueText != null)
                 _biomassValueText.text = $"{NumberFormatter.Format(eco.Biomass)} BIOMASA";
+
+            if (_speciesNameText != null)
+            {
+                _speciesNameText.text = $"ESPECIE: {eco.CurrentSpeciesName.ToUpperInvariant()}";
+                _speciesNameText.color = eco.CurrentTaxonomicStage >= 3
+                    ? PrimordiaPalette.Hex("#FFD166")
+                    : PrimordiaPalette.UiAccentEmerald;
+            }
+
+            if (_nextEvolutionText != null && _nextEvolutionBarFill != null)
+            {
+                int rem = eco.NextEvolutionLevelsRemaining;
+                if (rem <= 0)
+                {
+                    _nextEvolutionText.text = "FORMA ÁPICE DE LA ERA ALCANZADA";
+                    _nextEvolutionText.color = PrimordiaPalette.Hex("#FFD166");
+                    _nextEvolutionBarFill.fillAmount = 1f;
+                    _nextEvolutionBarFill.color = PrimordiaPalette.Hex("#FFD166");
+                }
+                else
+                {
+                    _nextEvolutionText.text = $"PRÓXIMA EVOLUCIÓN: ??? · Faltan {rem} mejoras";
+                    _nextEvolutionText.color = PrimordiaPalette.Hex("#C084FC");
+                    _nextEvolutionBarFill.fillAmount = eco.NextEvolutionProgressNormalized;
+                    _nextEvolutionBarFill.color = PrimordiaPalette.Hex("#A855F7");
+                }
+            }
 
             if (_masteryText != null)
             {
@@ -1179,12 +1422,12 @@ namespace Primordia.UI
                 if (activeScale == 1)
                 {
                     _ascensionLabelText.text = eco.CanExpandScale
-                        ? "ASCENSIÓN LISTA · EXPANDE A ESCALA 2"
+                        ? "ASCENSIÓN LISTA · EXPANDE A II. ERA METAZOA"
                         : $"ASCENSIÓN: {NumberFormatter.Format(eco.Biomass)} / {NumberFormatter.Format(eco.AscensionBiomassRequired)} BIOMASA";
                 }
                 else
                 {
-                    _ascensionLabelText.text = "ACTO 2 ACTIVO · ACTOS 3–5 EN HOJA DE RUTA";
+                    _ascensionLabelText.text = "ERA II ACTIVA · ERA III EN HOJA DE RUTA";
                 }
             }
 
@@ -1222,6 +1465,7 @@ namespace Primordia.UI
 
             RefreshInspectorButtons(activeScale);
             RefreshMuteLabel();
+            RefreshCodexUI();
         }
 
         private void RefreshInspectorButtons(int activeScale)

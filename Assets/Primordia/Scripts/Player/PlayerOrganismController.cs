@@ -11,26 +11,35 @@ using Primordia.Visuals;
 namespace Primordia.Player
 {
     /// <summary>
-    /// Controlador de organismo jugador 100% PC con evolucion morfologica impactante:
-    /// - Movimiento con WASD/Flechas y mantener Clic Izquierdo
-    /// - Impulso Hidrodinamico / Dash ([Shift]) para cruzar zonas toxicas y alcanzar micro-eventos
-    /// - Pulso de Absorcion ([Espacio] / clic derecho breve), afectado por Hito 25% Osmosis Acelerada
-    /// - Evolucion clara en camara: 6 organulos orbitales luminosos, 4 pares de flagelos largos o 8 aletas,
-    ///   cuticula Fresnel rica y sobrealimentacion visual al superar Flujo Metabolico x2.0
+    /// Controlador de organismo jugador 100% PC con 8 Formas Taxonomicas Radicales (4 por Era):
+    /// - Era I (Procariota): Coacervado (0%) -> Arquea Flagelada (20%) -> Eucariota Endosimbiotico (45%) -> Diatomea Cristalina (75%)
+    /// - Era II (Metazoa): Colonia Volvox (0%) -> Medusa Cnidaria (20%) -> Nudibranquio Abisal (45%) -> Anomalocaris Primordial (75%)
+    /// - Impulso Hidrodinamico [Shift], Pulso de Absorcion [Espacio] y sobrealimentacion visual al superar Flujo x2.0
     /// </summary>
     public class PlayerOrganismController : MonoBehaviour
     {
         public static PlayerOrganismController Instance { get; private set; }
 
-        [Header("Avatares y Evolucion Fisica")]
+        [Header("8 Formas Taxonomicas (4 por Era)")]
         [SerializeField] private Transform visualRoot;
-        [SerializeField] private Transform scale1AvatarRoot;
-        [SerializeField] private Transform[] scale1Flagella = new Transform[8]; // 4 pares
-        [SerializeField] private Transform scale2AvatarRoot;
-        [SerializeField] private Transform[] scale2Satellites = new Transform[8];
-        [SerializeField] private Transform[] organelleNodes = new Transform[6];
+        [SerializeField] private Transform[] era1Forms = new Transform[4]; // 0=Coacervado, 1=Arquea, 2=Eucariota, 3=Diatomea
+        [SerializeField] private Transform[] era2Forms = new Transform[4]; // 0=Volvox, 1=Medusa, 2=Nudibranquio, 3=Anomalocaris
+
+        [Header("Sub-partes Animadas por Especie")]
+        [SerializeField] private Transform coacervateCore;
+        [SerializeField] private Transform[] archaeaFlagella = new Transform[6];
+        [SerializeField] private Transform eukaryoteNucleus;
+        [SerializeField] private Transform[] eukaryoteMitochondria = new Transform[5];
+        [SerializeField] private Transform diatomCrystalMesh;
+        [SerializeField] private Transform[] volvoxSubSpheres = new Transform[8];
+        [SerializeField] private Transform medusaBell;
+        [SerializeField] private Transform[] medusaTentacles = new Transform[8];
+        [SerializeField] private Transform[] nudibranchCerata = new Transform[10];
+        [SerializeField] private Transform[] anomalocarisFins = new Transform[10];
+        [SerializeField] private Transform[] anomalocarisAppendages = new Transform[2];
+
+        [Header("Capas Reactivas y Estelas")]
         [SerializeField] private MeshRenderer cuticleShellRenderer;
-        [SerializeField] private MeshRenderer bodyPrimaryRenderer;
         [SerializeField] private TrailRenderer liquidTrail;
         [SerializeField] private ParticleSystem flowOverchargeParticles;
         [SerializeField] private ParticleSystem dashBurstParticles;
@@ -49,6 +58,7 @@ namespace Primordia.Player
         private Camera _cam;
         private ScaleConfig _activeConfig;
         private int _activeScale = 1;
+        private int _lastActiveStage = -1;
         private readonly List<Vector3> _obstacles = new List<Vector3>();
 
         private Vector3 _velocity;
@@ -59,18 +69,15 @@ namespace Primordia.Player
         private float _dashActiveTimer;
         private float _squashTimer;
         private float _absorbFlashTimer;
+        private float _metamorphosisTimer;
 
         private MaterialPropertyBlock _auraMpb;
-        private MaterialPropertyBlock _bodyMpb;
         private MaterialPropertyBlock _cuticleMpb;
-        private MaterialPropertyBlock _organelleMpb;
+        private MaterialPropertyBlock _accentMpb;
 
-        // Clic derecho breve vs arrastre orbital
         private float _rightPressStartTime;
         private Vector2 _rightPressStartPos;
         private bool _rightPressPending;
-
-        // Soporte opcional de prueba automatizada
         private Vector3? _debugMoveTarget;
 
         public bool IsInToxicZone { get; private set; }
@@ -91,9 +98,23 @@ namespace Primordia.Player
             Instance = this;
             _cam = Camera.main;
             _auraMpb = new MaterialPropertyBlock();
-            _bodyMpb = new MaterialPropertyBlock();
             _cuticleMpb = new MaterialPropertyBlock();
-            _organelleMpb = new MaterialPropertyBlock();
+            _accentMpb = new MaterialPropertyBlock();
+        }
+
+        private void OnEnable()
+        {
+            if (EconomyManager.Instance != null)
+            {
+                EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
+                EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlocked;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (EconomyManager.Instance != null)
+                EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
         }
 
         private void OnDestroy()
@@ -102,30 +123,44 @@ namespace Primordia.Player
                 Instance = null;
         }
 
-        public void BindAvatarReferences(
+        public void BindTaxonomicForms(
             Transform vRoot,
-            Transform s1Root,
-            Transform[] s1Flagella,
-            Transform s2Root,
-            Transform[] s2Sats,
-            Transform[] organelles,
+            Transform[] e1Forms,
+            Transform[] e2Forms,
+            Transform coacCore,
+            Transform[] archFlagella,
+            Transform eukNucleus,
+            Transform[] eukMito,
+            Transform diatomMesh,
+            Transform[] volvoxSubs,
+            Transform jellyBell,
+            Transform[] jellyTentacles,
+            Transform[] nudiCerata,
+            Transform[] anomFins,
+            Transform[] anomApps,
             MeshRenderer cuticleMr,
-            MeshRenderer bodyMr,
             TrailRenderer trail,
             Transform auraTf,
             MeshRenderer auraMr,
             Transform[] sensorMotes,
-            ParticleSystem overchargePs = null,
-            ParticleSystem dashPs = null)
+            ParticleSystem overchargePs,
+            ParticleSystem dashPs)
         {
             visualRoot = vRoot;
-            scale1AvatarRoot = s1Root;
-            scale1Flagella = s1Flagella;
-            scale2AvatarRoot = s2Root;
-            scale2Satellites = s2Sats;
-            organelleNodes = organelles;
+            era1Forms = e1Forms;
+            era2Forms = e2Forms;
+            coacervateCore = coacCore;
+            archaeaFlagella = archFlagella;
+            eukaryoteNucleus = eukNucleus;
+            eukaryoteMitochondria = eukMito;
+            diatomCrystalMesh = diatomMesh;
+            volvoxSubSpheres = volvoxSubs;
+            medusaBell = jellyBell;
+            medusaTentacles = jellyTentacles;
+            nudibranchCerata = nudiCerata;
+            anomalocarisFins = anomFins;
+            anomalocarisAppendages = anomApps;
             cuticleShellRenderer = cuticleMr;
-            bodyPrimaryRenderer = bodyMr;
             liquidTrail = trail;
             absorptionAuraTransform = auraTf;
             absorptionAuraRenderer = auraMr;
@@ -138,6 +173,7 @@ namespace Primordia.Player
         {
             _activeScale = Mathf.Clamp(scaleIndex, 1, 2);
             _activeConfig = cfg;
+            _lastActiveStage = -1;
             _obstacles.Clear();
             if (obstacles != null)
                 _obstacles.AddRange(obstacles);
@@ -151,10 +187,23 @@ namespace Primordia.Player
             if (liquidTrail != null)
                 liquidTrail.Clear();
 
-            if (scale1AvatarRoot != null) scale1AvatarRoot.gameObject.SetActive(_activeScale == 1);
-            if (scale2AvatarRoot != null) scale2AvatarRoot.gameObject.SetActive(_activeScale >= 2);
+            if (EconomyManager.Instance != null)
+            {
+                EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
+                EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlocked;
+            }
+
             ApplyProgressiveMorphology();
             UpdateAbsorptionAuraVisual();
+        }
+
+        private void OnTaxonomicFormUnlocked(int scaleIndex, int stageIndex, string speciesName, string fact)
+        {
+            _metamorphosisTimer = 0.65f;
+            Color flashTint = scaleIndex >= 2 ? PrimordiaPalette.S2AlgaeBio : PrimordiaPalette.S1BioCyan;
+            if (stageIndex >= 3) flashTint = PrimordiaPalette.Hex("#FFD166");
+            ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(transform.position, flashTint);
+            PrimordiaAudio.Instance?.PlayMetamorphosisFanfare();
         }
 
         public void SetDebugMoveTarget(Vector3? target) => _debugMoveTarget = target;
@@ -162,7 +211,7 @@ namespace Primordia.Player
         public void NotifyNodeAbsorbed(int tier)
         {
             _squashTimer = 0.24f;
-            _absorbFlashTimer = tier >= 3 ? 0.42f : 0.24f;
+            _absorbFlashTimer = tier >= 3 ? 0.44f : 0.24f;
         }
 
         private void Update()
@@ -171,7 +220,8 @@ namespace Primordia.Player
 
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode != PrimordiaMode.Playing)
             {
-                AnimateActiveAvatar(Time.unscaledDeltaTime);
+                ApplyProgressiveMorphology();
+                AnimateActiveSpecies(Time.unscaledDeltaTime);
                 UpdateAbsorptionAuraVisual();
                 return;
             }
@@ -189,12 +239,14 @@ namespace Primordia.Player
                 _squashTimer = Mathf.Max(0f, _squashTimer - dt);
             if (_absorbFlashTimer > 0f)
                 _absorbFlashTimer = Mathf.Max(0f, _absorbFlashTimer - dt);
+            if (_metamorphosisTimer > 0f)
+                _metamorphosisTimer = Mathf.Max(0f, _metamorphosisTimer - dt);
 
             UpdateMovement(dt);
             HandleDashInput();
             HandleAbsorptionPulseInput();
             ApplyProgressiveMorphology();
-            AnimateActiveAvatar(dt);
+            AnimateActiveSpecies(dt);
             UpdateAbsorptionAuraVisual();
         }
 
@@ -255,7 +307,6 @@ namespace Primordia.Player
 
             if (desiredDir.sqrMagnitude > 1f)
                 desiredDir.Normalize();
-
             if (desiredDir.sqrMagnitude > 0.01f)
                 _lastDesiredDir = desiredDir.normalized;
 
@@ -275,7 +326,6 @@ namespace Primordia.Player
 
             if (_dashActiveTimer > 0f)
             {
-                // El Impulso Hidrodinamico atraviesa zona toxica sin penalizacion
                 _velocity = _dashDirection * (baseSpeed * dashSpeedMultiplier);
                 CurrentSpeed = _velocity.magnitude;
             }
@@ -329,9 +379,7 @@ namespace Primordia.Player
         {
             Keyboard kb = Keyboard.current;
             if (kb != null && (kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame))
-            {
                 TriggerDash();
-            }
         }
 
         public bool TriggerDash()
@@ -343,10 +391,8 @@ namespace Primordia.Player
             _dashActiveTimer = dashDurationSeconds;
 
             Vector3 dir = SampleDesiredDirection();
-            if (dir.sqrMagnitude < 0.01f)
-                dir = new Vector3(transform.forward.x, 0f, transform.forward.z);
-            if (dir.sqrMagnitude < 0.01f)
-                dir = _lastDesiredDir;
+            if (dir.sqrMagnitude < 0.01f) dir = new Vector3(transform.forward.x, 0f, transform.forward.z);
+            if (dir.sqrMagnitude < 0.01f) dir = _lastDesiredDir;
             _dashDirection = dir.normalized;
 
             if (dashBurstParticles != null)
@@ -385,9 +431,7 @@ namespace Primordia.Player
                 float held = Time.unscaledTime - _rightPressStartTime;
                 float moved = Vector2.Distance(mouse.position.ReadValue(), _rightPressStartPos);
                 if (!overUi && held <= 0.24f && moved <= 10f)
-                {
                     TriggerAbsorptionPulse();
-                }
             }
         }
 
@@ -413,9 +457,33 @@ namespace Primordia.Player
             int metabolism = eco != null ? eco.MetabolismLevel : 0;
             int resistance = eco != null ? eco.ResistanceLevel : 0;
             bool highFlow = eco != null && eco.IsHighFlow;
+            int stage = eco != null ? eco.CurrentTaxonomicStage : 0;
 
-            // 1. Metabolismo: crecimiento visible notorio del cuerpo (1.0 -> 1.58x) + squash & stretch
-            float bodyScale = 1.0f + (metabolism / 14f) * 0.58f;
+            // Activar exclusivamente la forma taxonomica de la Era y etapa actual
+            if (_lastActiveStage != stage)
+            {
+                _lastActiveStage = stage;
+                if (era1Forms != null)
+                {
+                    for (int i = 0; i < era1Forms.Length; i++)
+                        if (era1Forms[i] != null) era1Forms[i].gameObject.SetActive(_activeScale == 1 && i == stage);
+                }
+                if (era2Forms != null)
+                {
+                    for (int i = 0; i < era2Forms.Length; i++)
+                        if (era2Forms[i] != null) era2Forms[i].gameObject.SetActive(_activeScale >= 2 && i == stage);
+                }
+            }
+
+            // Escala global con Metabolismo + rebote de Metamorfosis / Dash / Squash
+            float eraScale = _activeScale >= 2 ? 1.18f : 1.0f;
+            float bodyScale = eraScale * (1.0f + (metabolism / 14f) * 0.42f);
+            if (_metamorphosisTimer > 0f)
+            {
+                float mWave = Mathf.Sin((_metamorphosisTimer / 0.65f) * Mathf.PI);
+                bodyScale *= 1.0f + mWave * 0.36f;
+            }
+
             float squashZ = 1f;
             float squashXY = 1f;
             if (_dashActiveTimer > 0f)
@@ -427,107 +495,46 @@ namespace Primordia.Player
             {
                 float u = _squashTimer / 0.24f;
                 float wave = Mathf.Sin(u * Mathf.PI);
-                squashZ = 1f + wave * 0.24f;
-                squashXY = 1f - wave * 0.11f;
+                squashZ = 1f + wave * 0.22f;
+                squashXY = 1f - wave * 0.10f;
             }
             if (visualRoot != null)
-            {
                 visualRoot.localScale = new Vector3(bodyScale * squashXY, bodyScale * squashXY, bodyScale * squashZ);
-            }
 
-            // 6 organulos orbitales internos luminosos (Nvl 1, 3, 6, 9, 12, 14)
-            if (organelleNodes != null)
-            {
-                int[] thresholds = { 1, 3, 6, 9, 12, 14 };
-                if (_organelleMpb != null)
-                {
-                    Color orgCol = highFlow ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.S1BioEmerald;
-                    _organelleMpb.SetColor("_InstanceTint", orgCol);
-                    _organelleMpb.SetFloat("_InstanceBoost", highFlow ? 0.95f : 0.72f);
-                }
-                for (int i = 0; i < organelleNodes.Length && i < thresholds.Length; i++)
-                {
-                    Transform org = organelleNodes[i];
-                    if (org == null) continue;
-                    bool on = metabolism >= thresholds[i];
-                    if (org.gameObject.activeSelf != on)
-                        org.gameObject.SetActive(on);
-                    if (on && _organelleMpb != null && org.TryGetComponent<MeshRenderer>(out var omr))
-                        omr.SetPropertyBlock(_organelleMpb);
-                }
-            }
-
-            // 2. Resistencia: cuticula externa protectora Fresnel rica (Nvl 1+)
+            // Cuticula Fresnel externa (Resistencia Nvl 1+)
             if (cuticleShellRenderer != null)
             {
                 bool hasCuticle = resistance >= 1;
                 if (cuticleShellRenderer.gameObject.activeSelf != hasCuticle)
                     cuticleShellRenderer.gameObject.SetActive(hasCuticle);
 
-                if (hasCuticle)
+                if (hasCuticle && _cuticleMpb != null)
                 {
                     float rRatio = resistance / 14f;
-                    cuticleShellRenderer.transform.localScale = Vector3.one * Mathf.Lerp(1.72f, 1.98f, rRatio);
-                    if (_cuticleMpb != null)
-                    {
-                        Color tint = Color.Lerp(PrimordiaPalette.S1BioCyan, PrimordiaPalette.Hex("#7DD3FC"), rRatio);
-                        if (highFlow) tint = Color.Lerp(tint, PrimordiaPalette.Hex("#FFD166"), 0.35f);
-                        _cuticleMpb.SetColor("_InstanceTint", tint);
-                        _cuticleMpb.SetFloat("_InstanceBoost", 0.40f + rRatio * 0.70f);
-                        cuticleShellRenderer.SetPropertyBlock(_cuticleMpb);
-                    }
+                    Color tint = Color.Lerp(PrimordiaPalette.S1BioCyan, PrimordiaPalette.Hex("#7DD3FC"), rRatio);
+                    if (highFlow) tint = Color.Lerp(tint, PrimordiaPalette.Hex("#FFD166"), 0.35f);
+                    _cuticleMpb.SetColor("_InstanceTint", tint);
+                    _cuticleMpb.SetFloat("_InstanceBoost", 0.35f + rRatio * 0.65f);
+                    cuticleShellRenderer.SetPropertyBlock(_cuticleMpb);
                 }
             }
 
-            // Destello y sobrealimentacion visual en Flujo Metabolico x2.0+
-            if (bodyPrimaryRenderer != null && _bodyMpb != null)
-            {
-                float flowGain = highFlow ? 0.55f : 0f;
-                float flashGain = (_absorbFlashTimer / 0.42f) * 0.60f;
-                Color bodyTint = highFlow ? PrimordiaPalette.S1BioEmerald : PrimordiaPalette.S1BioCyan;
-                _bodyMpb.SetColor("_InstanceTint", bodyTint);
-                _bodyMpb.SetFloat("_InstanceBoost", flowGain + flashGain);
-                bodyPrimaryRenderer.SetPropertyBlock(_bodyMpb);
-            }
-
-            // 3. Motilidad: 4 pares de flagelos mas largos y gruesos o 8 aletas coloniales
-            if (_activeScale == 1 && scale1Flagella != null)
-            {
-                int unlockedPairs = 1 + (motility >= 1 ? 1 : 0) + (motility >= 4 ? 1 : 0) + (motility >= 8 ? 1 : 0);
-                float lenMult = Mathf.Lerp(1.0f, 1.48f, motility / 14f);
-                float widMult = Mathf.Lerp(1.0f, 1.32f, motility / 14f);
-                for (int i = 0; i < scale1Flagella.Length; i++)
-                {
-                    if (scale1Flagella[i] == null) continue;
-                    int pairIdx = i / 2;
-                    bool active = pairIdx < unlockedPairs;
-                    if (scale1Flagella[i].gameObject.activeSelf != active)
-                        scale1Flagella[i].gameObject.SetActive(active);
-                    scale1Flagella[i].localScale = new Vector3(widMult, widMult, lenMult);
-                }
-            }
-            else if (_activeScale >= 2 && scale2Satellites != null)
-            {
-                int activeFins = Mathf.Clamp(2 + motility / 2, 2, scale2Satellites.Length);
-                for (int i = 0; i < scale2Satellites.Length; i++)
-                {
-                    if (scale2Satellites[i] != null)
-                        scale2Satellites[i].gameObject.SetActive(i < activeFins);
-                }
-            }
-
-            // 4. Estela liquida y particulas de sobrealimentacion en Flujo x2.0+ / Dash
+            // Estela liquida reactiva + efecto prismatico en Diatomea / Sobrealimentacion
             if (liquidTrail != null)
             {
                 float mRatio = motility / 14f;
-                float widthBonus = IsDashing ? 2.1f : (highFlow ? 1.55f : 1.0f);
-                liquidTrail.time = Mathf.Lerp(0.50f, 1.35f, mRatio) * (highFlow ? 1.25f : 1f);
-                liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.62f : 0.45f) * widthBonus;
-                Color trailStart = IsDashing
-                    ? new Color(PrimordiaPalette.Hex("#FFD166").r, PrimordiaPalette.Hex("#FFD166").g, PrimordiaPalette.Hex("#FFD166").b, 0.72f)
-                    : (highFlow
-                        ? new Color(PrimordiaPalette.S1BioEmerald.r, PrimordiaPalette.S1BioEmerald.g, PrimordiaPalette.S1BioEmerald.b, 0.68f)
-                        : new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.38f));
+                float widthBonus = IsDashing ? 2.15f : (highFlow ? 1.55f : 1.0f);
+                liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (highFlow ? 1.25f : 1f);
+                liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.64f : 0.48f) * widthBonus;
+
+                bool isDiatomDash = _activeScale == 1 && stage == 3 && IsDashing;
+                Color trailStart = isDiatomDash
+                    ? new Color(0.82f, 0.58f, 1.0f, 0.78f)
+                    : (IsDashing
+                        ? new Color(PrimordiaPalette.Hex("#FFD166").r, PrimordiaPalette.Hex("#FFD166").g, PrimordiaPalette.Hex("#FFD166").b, 0.74f)
+                        : (highFlow
+                            ? new Color(PrimordiaPalette.S1BioEmerald.r, PrimordiaPalette.S1BioEmerald.g, PrimordiaPalette.S1BioEmerald.b, 0.68f)
+                            : new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.42f)));
                 liquidTrail.startColor = trailStart;
             }
 
@@ -538,68 +545,148 @@ namespace Primordia.Player
             }
         }
 
-        private void AnimateActiveAvatar(float dt)
+        private void AnimateActiveSpecies(float dt)
         {
+            EconomyManager eco = EconomyManager.Instance;
+            int stage = eco != null ? eco.CurrentTaxonomicStage : 0;
+            bool highFlow = eco != null && eco.IsHighFlow;
             float speedFactor = Mathf.Clamp01(CurrentSpeed / 10.0f);
-            float rate = Mathf.Lerp(6.0f, 18.0f, speedFactor);
-            float amp = Mathf.Lerp(12f, 36f, speedFactor);
+            float t = Time.time;
 
-            // Organulos orbitales luminosos dentro/alrededor del nucleo
-            if (organelleNodes != null)
+            if (_activeScale == 1)
             {
-                int activeOrgs = 0;
-                for (int i = 0; i < organelleNodes.Length; i++)
-                    if (organelleNodes[i] != null && organelleNodes[i].gameObject.activeSelf) activeOrgs++;
-
-                if (activeOrgs > 0)
+                switch (stage)
                 {
-                    int idx = 0;
-                    for (int i = 0; i < organelleNodes.Length; i++)
-                    {
-                        Transform org = organelleNodes[i];
-                        if (org == null || !org.gameObject.activeSelf) continue;
-                        float ang = Time.time * (1.8f + i * 0.2f) + (idx / (float)activeOrgs) * Mathf.PI * 2f;
-                        float r = 0.24f + (idx % 2) * 0.14f;
-                        float y = 0.14f + 0.08f * Mathf.Sin(Time.time * 3.1f + idx);
-                        org.localPosition = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
-                        idx++;
-                    }
+                    case 0: // Coacervado: pulso respiratorio del nucleo
+                        if (coacervateCore != null)
+                        {
+                            float s = 1.0f + Mathf.Sin(t * 3.4f) * 0.12f;
+                            coacervateCore.localScale = Vector3.one * (0.48f * s);
+                        }
+                        break;
+
+                    case 1: // Arquea Flagelada: 6 flagelos largos tipo latigo ondulante
+                        if (archaeaFlagella != null)
+                        {
+                            float rate = Mathf.Lerp(7.5f, 20f, speedFactor);
+                            float amp = Mathf.Lerp(14f, 38f, speedFactor);
+                            for (int i = 0; i < archaeaFlagella.Length; i++)
+                            {
+                                Transform f = archaeaFlagella[i];
+                                if (f == null) continue;
+                                float side = (i % 2 == 0) ? -1f : 1f;
+                                float spread = side * (6f + (i / 2) * 10f);
+                                float yaw = spread + Mathf.Sin(t * rate + i * 0.9f) * amp;
+                                f.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                            }
+                        }
+                        break;
+
+                    case 2: // Eucariota Endosimbiotico: nucleo rotando + 5 mitocondrias orbitales
+                        if (eukaryoteNucleus != null)
+                            eukaryoteNucleus.Rotate(new Vector3(14f, 38f, 10f) * dt, Space.Self);
+                        if (eukaryoteMitochondria != null)
+                        {
+                            for (int i = 0; i < eukaryoteMitochondria.Length; i++)
+                            {
+                                Transform m = eukaryoteMitochondria[i];
+                                if (m == null) continue;
+                                float ang = t * (2.2f + i * 0.18f) + (i / 5f) * Mathf.PI * 2f;
+                                float r = 0.56f + (i % 2) * 0.14f;
+                                float y = Mathf.Sin(ang * 2f + i) * 0.18f;
+                                m.localPosition = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+                                m.LookAt(m.position + new Vector3(-Mathf.Sin(ang), 0f, Mathf.Cos(ang)));
+                            }
+                        }
+                        break;
+
+                    case 3: // Diatomea Cristalina: coraza estrellada girando majestuosamente
+                        if (diatomCrystalMesh != null)
+                            diatomCrystalMesh.Rotate(Vector3.up, dt * (highFlow ? 58f : 28f), Space.Self);
+                        break;
                 }
             }
-
-            if (_activeScale == 1 && scale1Flagella != null)
+            else
             {
-                for (int i = 0; i < scale1Flagella.Length; i++)
+                switch (stage)
                 {
-                    if (scale1Flagella[i] == null || !scale1Flagella[i].gameObject.activeSelf) continue;
-                    int pair = i / 2;
-                    float side = (i % 2 == 0) ? -1f : 1f;
-                    float baseSpread = side * (8f + pair * 9f);
-                    float phase = (i % 2 == 0 ? 0f : 1.4f) + pair * 0.65f;
-                    float yaw = baseSpread + Mathf.Sin(Time.time * rate + phase) * amp;
-                    scale1Flagella[i].localRotation = Quaternion.Euler(0f, yaw, 0f);
-                }
-            }
-            else if (_activeScale >= 2 && scale2Satellites != null)
-            {
-                EconomyManager eco = EconomyManager.Instance;
-                float mRatio = eco != null ? eco.MotilityLevel / 14f : 0f;
+                    case 0: // Colonia Volvox: micro-esferas hijas rotando dentro de la esfera colonial
+                        if (volvoxSubSpheres != null)
+                        {
+                            for (int i = 0; i < volvoxSubSpheres.Length; i++)
+                            {
+                                Transform s = volvoxSubSpheres[i];
+                                if (s == null) continue;
+                                float ang = t * 1.4f + (i / 8f) * Mathf.PI * 2f;
+                                float phi = (i % 3 - 1) * 0.55f + Mathf.Sin(t * 1.1f + i) * 0.25f;
+                                float r = 0.46f * Mathf.Cos(phi);
+                                s.localPosition = new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(phi) * 0.36f, Mathf.Sin(ang) * r);
+                            }
+                        }
+                        break;
 
-                int activeCount = 0;
-                for (int i = 0; i < scale2Satellites.Length; i++)
-                    if (scale2Satellites[i] != null && scale2Satellites[i].gameObject.activeSelf) activeCount++;
-                activeCount = Mathf.Max(1, activeCount);
+                    case 1: // Medusa Cnidaria: contraccion ritmica de campana + 8 tentaculos sinuosos
+                        float contract = Mathf.Sin(t * (3.8f + speedFactor * 2.5f));
+                        if (medusaBell != null)
+                        {
+                            float bellXZ = 1f + contract * 0.14f;
+                            float bellY = 1f - contract * 0.16f;
+                            medusaBell.localScale = new Vector3(bellXZ, bellY, bellXZ);
+                        }
+                        if (medusaTentacles != null)
+                        {
+                            for (int i = 0; i < medusaTentacles.Length; i++)
+                            {
+                                Transform tent = medusaTentacles[i];
+                                if (tent == null) continue;
+                                float swayYaw = Mathf.Sin(t * 5.2f + i * 0.8f) * (16f + speedFactor * 16f);
+                                float swayPitch = Mathf.Cos(t * 4.1f + i * 0.6f) * 10f - 10f;
+                                tent.localRotation = Quaternion.Euler(swayPitch, swayYaw, 0f);
+                            }
+                        }
+                        break;
 
-                int idx = 0;
-                for (int i = 0; i < scale2Satellites.Length; i++)
-                {
-                    Transform s = scale2Satellites[i];
-                    if (s == null || !s.gameObject.activeSelf) continue;
-                    float ang = Time.time * (1.5f + speedFactor * 1.6f) + (idx / (float)activeCount) * Mathf.PI * 2f;
-                    float r = Mathf.Lerp(1.05f, 1.55f, mRatio) + 0.14f * Mathf.Sin(Time.time * 2.5f + idx);
-                    s.localPosition = new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(Time.time * 3f + idx) * 0.16f, Mathf.Sin(ang) * r);
-                    s.LookAt(s.position + new Vector3(-Mathf.Sin(ang), 0f, Mathf.Cos(ang)));
-                    idx++;
+                    case 2: // Nudibranquio Abisal: 10 cerata laterales bioluminiscentes ondeando
+                        if (nudibranchCerata != null)
+                        {
+                            for (int i = 0; i < nudibranchCerata.Length; i++)
+                            {
+                                Transform c = nudibranchCerata[i];
+                                if (c == null) continue;
+                                float side = (i % 2 == 0) ? 1f : -1f;
+                                int pair = i / 2;
+                                float flap = Mathf.Sin(t * (5.5f + speedFactor * 4f) - pair * 0.7f) * 18f;
+                                c.localRotation = Quaternion.Euler(14f, side * (32f + flap), side * (-28f + flap * 0.6f));
+                            }
+                        }
+                        break;
+
+                    case 3: // Anomalocaris Primordial: onda viajera por 5 pares de aletas + apendices frontales
+                        if (anomalocarisFins != null)
+                        {
+                            for (int i = 0; i < anomalocarisFins.Length; i++)
+                            {
+                                Transform fin = anomalocarisFins[i];
+                                if (fin == null) continue;
+                                float side = (i % 2 == 0) ? -1f : 1f;
+                                int pair = i / 2;
+                                float flapZ = Mathf.Sin(t * (7.5f + speedFactor * 5.5f) - pair * 0.85f) * 24f;
+                                fin.localRotation = Quaternion.Euler(0f, side * 8f, side * flapZ);
+                            }
+                        }
+                        if (anomalocarisAppendages != null)
+                        {
+                            float snapMult = _absorbFlashTimer > 0f ? 2.4f : 1.0f;
+                            for (int i = 0; i < anomalocarisAppendages.Length; i++)
+                            {
+                                Transform arm = anomalocarisAppendages[i];
+                                if (arm == null) continue;
+                                float side = i == 0 ? -1f : 1f;
+                                float osc = Mathf.Sin(t * 8f * snapMult + i) * 14f * snapMult;
+                                arm.localRotation = Quaternion.Euler(0f, side * (16f + osc), 0f);
+                            }
+                        }
+                        break;
                 }
             }
         }
@@ -612,7 +699,6 @@ namespace Primordia.Player
             float radius = eco != null ? eco.AbsorptionRadius : 2.4f;
             float auraY = _activeScale >= 2 ? 0.24f : 0.12f;
 
-            // El disco procedural tiene radio 1.0 (diametro 2.0), asi que localScale = radius
             absorptionAuraTransform.localScale = new Vector3(radius * 1.06f, 1f, radius * 1.06f);
             absorptionAuraTransform.position = new Vector3(transform.position.x, auraY, transform.position.z);
 

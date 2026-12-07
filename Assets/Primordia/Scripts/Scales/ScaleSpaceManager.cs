@@ -89,6 +89,7 @@ namespace Primordia.Scales
                 EconomyManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
                 PlayerOrganismController.Instance?.ConfigureForScale(_activeScaleIndex, active.Config, active.Obstacles);
                 ResourceNodeManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
+                AmbientEcosystemController.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
                 OrbitalCameraRig.Instance?.ConfigureForScale(active.Config, snapImmediately: true);
                 VolumeAtmosphereController.Instance?.SetScaleImmediate(active.Config);
                 EcosystemEventManager.Instance?.ResetForScale();
@@ -134,6 +135,7 @@ namespace Primordia.Scales
                 PlayerOrganismController.Instance?.ConfigureForScale(toIdx, toCfg, toRig != null ? toRig.Obstacles : null);
                 EconomyManager.Instance?.ConfigureForScale(toIdx, toCfg);
                 ResourceNodeManager.Instance?.ConfigureForScale(toIdx, toCfg);
+                AmbientEcosystemController.Instance?.ConfigureForScale(toIdx, toCfg);
                 EcosystemEventManager.Instance?.ResetForScale();
             }
 

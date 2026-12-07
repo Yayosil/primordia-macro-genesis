@@ -42,8 +42,8 @@ namespace Primordia.Editor
 
             // 1. ScriptableObjects con identidades unicas por escala
             List<UpgradeBranchDefinition> branches = CreateUpgradeBranchAssets();
-            ScaleConfig scale1Cfg = CreateScaleConfigAsset("Scale_1_Microscopic", 1, "MICROSCÓPICA",
-                "Placa de Petri fracturada · Escala en micras",
+            ScaleConfig scale1Cfg = CreateScaleConfigAsset("Scale_1_Microscopic", 1, "I. ERA PROCARIOTA · ABIOGÉNESIS",
+                "Placa de Petri — Caldo Primordial",
                 baseYield: 1.0, ascensionReq: 250000.0,
                 playableR: 26.0f, z1R: 10.5f, z2R: 18.5f, planeY: 0.35f,
                 bg: PrimordiaPalette.S1BgAbyssal,
@@ -52,8 +52,8 @@ namespace Primordia.Editor
                 bloom: 0.42f, macroDof: true, aperture: 5.4f, focalLen: 52f,
                 defDist: 20.0f, minDist: 12.0f, maxDist: 32.0f, fov: 44f);
 
-            ScaleConfig scale2Cfg = CreateScaleConfigAsset("Scale_2_Puddle", 2, "CHARCO / ESTANQUE",
-                "Laboratorio en ruinas · Escala en centímetros",
+            ScaleConfig scale2Cfg = CreateScaleConfigAsset("Scale_2_Puddle", 2, "II. ERA METAZOA · SIMBIOGÉNESIS",
+                "Charco de Laboratorio — Ecosistema Colonial",
                 baseYield: 3.5, ascensionReq: 1200000.0,
                 playableR: 32.5f, z1R: 12.5f, z2R: 23.0f, planeY: 0.55f,
                 bg: new Color(0.025f, 0.044f, 0.056f, 1f),
@@ -90,6 +90,20 @@ namespace Primordia.Editor
             Mesh algaeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAlgaeClusterMesh(5), "Mesh_AlgaeCluster");
             Mesh centerPetriBaseMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(4.35f, 48), "Mesh_CenterPetriBase");
             Mesh miniDropletMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(0.75f, 0.45f, 16, 24), "Mesh_MiniDroplet");
+
+            // Nuevas mallas taxonomicas (8 especies), aliados evolucionados, joyas ARN y flora bentonica
+            Mesh diatomMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiatomStarFrustuleMesh(1.05f, 0.30f), "Mesh_DiatomFrustule");
+            Mesh jellyBellMesh = SaveMeshAsset(ProceduralMeshFactory.CreateJellyfishBellMesh(0.88f, 0.74f), "Mesh_JellyfishBell");
+            Mesh nudiBodyMesh = SaveMeshAsset(ProceduralMeshFactory.CreateNudibranchBodyMesh(1.65f, 0.58f), "Mesh_NudibranchBody");
+            Mesh nudiCerataMesh = SaveMeshAsset(ProceduralMeshFactory.CreateNudibranchCerataMesh(0.62f, 0.085f), "Mesh_NudibranchCerata");
+            Mesh anomBodyMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAnomalocarisBodyMesh(1.95f, 0.54f), "Mesh_AnomalocarisBody");
+            Mesh anomFinMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAnomalocarisFinMesh(0.62f, 0.30f), "Mesh_AnomalocarisFin");
+            Mesh anomAppMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAnomalocarisAppendageMesh(0.72f, 0.065f), "Mesh_AnomalocarisAppendage");
+            Mesh tardigradeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateTardigradeAllyMesh(0.68f, 0.24f), "Mesh_TardigradeAlly");
+            Mesh mantaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateMantaRayAllyMesh(1.05f, 0.85f), "Mesh_MantaRayAlly");
+            Mesh rnaHelixMesh = SaveMeshAsset(ProceduralMeshFactory.CreateRnaHelixRibbonMesh(0.66f, 0.18f), "Mesh_RnaHelix");
+            Mesh benthicFilamentMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBenthicFilamentMesh(1.15f, 0.14f, 1.3f), "Mesh_BenthicFilament");
+            Mesh seaAnemoneMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSeaAnemoneMesh(0.45f, 0.68f), "Mesh_SeaAnemone");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Mesh sphereMesh = tmpSphere.GetComponent<MeshFilter>().sharedMesh;
@@ -286,6 +300,27 @@ namespace Primordia.Editor
                 m.SetFloat("_Softness", 4.2f);
             });
 
+            Material matDiatomCrystal = CreateOrUpdateMaterial("Mat_DiatomCrystal", Shader.Find("Primordia/DiatomCrystal"), m =>
+            {
+                m.SetColor("_BaseCrystal", new Color(0.08f, 0.24f, 0.30f, 0.78f));
+                m.SetColor("_RimCyan", PrimordiaPalette.S1BioCyan);
+                m.SetColor("_IridescenceTint", new Color(0.72f, 0.48f, 0.98f, 1f));
+                m.SetFloat("_MaxHdr", 1.65f);
+            });
+
+            Material matBenthicFlora = CreateOrUpdateMaterial("Mat_BenthicFlora", urpUnlit, m =>
+            {
+                m.enableInstancing = true;
+                m.SetColor("_BaseColor", new Color(0.12f, 0.60f, 0.50f, 0.62f));
+                m.SetFloat("_Surface", 1f);
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                m.SetInt("_ZWrite", 0);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.renderQueue = 2990;
+            });
+
             // 4. Escena limpia
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -341,8 +376,10 @@ namespace Primordia.Editor
                 centerPetriBaseMesh, miniDropletMesh, matConcrete, matWetConcreteShore, matDampMoss, matRustPipe, matAbyssalBed,
                 matParallaxSilhouette, matPuddleWater, matAlgaeGlow, matPetriBase, matPetriGlassLandmark, matDroplet, matBioParticle);
 
-            // Jugador evolutivo
-            BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, auraDiscMesh, matOrganism, matCuticle, matOrganicAura, matTrail, matBioParticle);
+            // Jugador evolutivo (8 Formas Taxonomicas en Eras I y II)
+            BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, crystalMesh, auraDiscMesh,
+                diatomMesh, jellyBellMesh, nudiBodyMesh, nudiCerataMesh, anomBodyMesh, anomFinMesh, anomAppMesh,
+                matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle);
 
             // Managers
             var managersGo = new GameObject("PrimordiaManagers");
@@ -351,10 +388,14 @@ namespace Primordia.Editor
             ecoMgr.SetDefinitions(branches);
 
             var nodeMgr = managersGo.AddComponent<ResourceNodeManager>();
-            nodeMgr.InitializeAssets(sphereMesh, bacillusMesh, crystalMesh, flagellumMesh, matOrganism);
+            nodeMgr.InitializeAssets(sphereMesh, bacillusMesh, rnaHelixMesh, crystalMesh, flagellumMesh,
+                tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism);
 
             var evtMgr = managersGo.AddComponent<EcosystemEventManager>();
             evtMgr.InitializeAssets(cystMesh, auraDiscMesh, matOrganism, matOrganicAura);
+
+            var ambEco = managersGo.AddComponent<AmbientEcosystemController>();
+            ambEco.InitializeAssets(benthicFilamentMesh, algaeMesh, seaAnemoneMesh, bacillusMesh, matBenthicFlora, matOrganism);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2);
@@ -382,9 +423,18 @@ namespace Primordia.Editor
             Mesh bacillusMesh,
             Mesh flagellumMesh,
             Mesh sphereMesh,
+            Mesh crystalMesh,
             Mesh auraDiscMesh,
+            Mesh diatomMesh,
+            Mesh jellyBellMesh,
+            Mesh nudiBodyMesh,
+            Mesh nudiCerataMesh,
+            Mesh anomBodyMesh,
+            Mesh anomFinMesh,
+            Mesh anomAppMesh,
             Material matOrganism,
             Material matCuticle,
+            Material matDiatomCrystal,
             Material matOrganicAura,
             Material matTrail,
             Material matBioParticle)
@@ -393,98 +443,178 @@ namespace Primordia.Editor
             playerGo.transform.position = new Vector3(0f, 0.35f, 0f);
             var ctrl = playerGo.AddComponent<PlayerOrganismController>();
 
-            // Estela liquida fluida
             var trail = playerGo.AddComponent<TrailRenderer>();
             trail.time = 0.55f;
-            trail.startWidth = 0.45f;
+            trail.startWidth = 0.48f;
             trail.endWidth = 0.04f;
             trail.minVertexDistance = 0.12f;
             trail.sharedMaterial = matTrail;
-            trail.startColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.38f);
+            trail.startColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.42f);
             trail.endColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0f);
             trail.shadowCastingMode = ShadowCastingMode.Off;
 
             var visualRoot = new GameObject("VisualRoot");
             visualRoot.transform.SetParent(playerGo.transform, false);
 
-            // Avatar Escala 1: Bacilo + 4 pares de flagelos (8)
-            var s1Root = new GameObject("Scale1Avatar");
-            s1Root.transform.SetParent(visualRoot.transform, false);
-            s1Root.transform.localScale = Vector3.one * 1.45f;
-            s1Root.AddComponent<MeshFilter>().sharedMesh = bacillusMesh;
-            var s1Mr = s1Root.AddComponent<MeshRenderer>();
-            s1Mr.sharedMaterial = matOrganism;
-            s1Mr.shadowCastingMode = ShadowCastingMode.Off;
-
-            // Cuticula protectora Fresnel rica (Resistencia Nvl 1+)
+            // Cuticula protectora Fresnel externa (Resistencia Nvl 1+)
             var cuticleGo = new GameObject("ProtectiveCuticle");
             cuticleGo.transform.SetParent(visualRoot.transform, false);
-            cuticleGo.transform.localScale = Vector3.one * 1.82f;
-            cuticleGo.AddComponent<MeshFilter>().sharedMesh = bacillusMesh;
+            cuticleGo.transform.localScale = Vector3.one * 1.55f;
+            cuticleGo.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
             var cuticleMr = cuticleGo.AddComponent<MeshRenderer>();
             cuticleMr.sharedMaterial = matCuticle;
             cuticleMr.shadowCastingMode = ShadowCastingMode.Off;
             cuticleGo.SetActive(false);
 
-            // 6 organulos luminosos orbitales (Metabolismo Nvl 1, 3, 6, 9, 12, 14)
-            var organelles = new Transform[6];
+            // ================= ERA I (4 FORMAS TAXONOMICAS) =================
+            var era1Forms = new Transform[4];
+
+            // 1.0 Coacervado (0%)
+            var fCoac = new GameObject("Era1_0_Coacervate");
+            fCoac.transform.SetParent(visualRoot.transform, false);
+            era1Forms[0] = fCoac.transform;
+            var coacMem = CreateBioChild("OuterDroplet", fCoac.transform, sphereMesh, matCuticle, 1.28f);
+            var coacCore = CreateBioChild("PulsingCore", fCoac.transform, sphereMesh, matOrganism, 0.48f,
+                PrimordiaPalette.S1BioEmerald, 0.78f).transform;
+
+            // 1.1 Arquea Flagelada (20%)
+            var fArch = new GameObject("Era1_1_Archaea");
+            fArch.transform.SetParent(visualRoot.transform, false);
+            era1Forms[1] = fArch.transform;
+            CreateBioChild("ArchaeaBody", fArch.transform, bacillusMesh, matOrganism, 1.48f, PrimordiaPalette.S1BioCyan, 0.50f);
+            var archFlagella = new Transform[6];
+            Vector3[] archPos =
+            {
+                new Vector3(-0.09f, 0f, -0.48f), new Vector3(0.09f, 0f, -0.48f),
+                new Vector3(-0.22f, 0.04f, -0.34f), new Vector3(0.22f, 0.04f, -0.34f),
+                new Vector3(-0.28f, -0.02f, -0.16f), new Vector3(0.28f, -0.02f, -0.16f)
+            };
             for (int i = 0; i < 6; i++)
             {
-                var og = new GameObject($"Organelle_{i}");
-                og.transform.SetParent(visualRoot.transform, false);
-                og.transform.localScale = Vector3.one * 0.26f;
-                og.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
-                var omr = og.AddComponent<MeshRenderer>();
-                omr.sharedMaterial = matOrganism;
-                omr.shadowCastingMode = ShadowCastingMode.Off;
-                og.SetActive(false);
-                organelles[i] = og.transform;
+                var fg = CreateBioChild($"WhipFlagellum_{i}", fArch.transform, flagellumMesh, matOrganism, 1.25f,
+                    PrimordiaPalette.S1BioEmerald, 0.65f);
+                fg.transform.localPosition = archPos[i];
+                archFlagella[i] = fg.transform;
             }
+            fArch.SetActive(false);
 
-            // 4 pares de flagelos/cilios progresivos mas visibles
-            var flagella = new Transform[8];
-            Vector3[] fPos =
+            // 1.2 Eucariota Endosimbiotico (45%)
+            var fEuk = new GameObject("Era1_2_Eukaryote");
+            fEuk.transform.SetParent(visualRoot.transform, false);
+            era1Forms[2] = fEuk.transform;
+            CreateBioChild("EukMembrane", fEuk.transform, sphereMesh, matCuticle, 1.52f);
+            var eukNucleus = CreateBioChild("FacetedNucleus", fEuk.transform, crystalMesh, matOrganism, 0.74f,
+                PrimordiaPalette.S1BioCyan, 0.90f).transform;
+            var eukMito = new Transform[5];
+            for (int i = 0; i < 5; i++)
             {
-                new Vector3(-0.07f, 0f, -0.38f), new Vector3(0.07f, 0f, -0.38f),
-                new Vector3(-0.16f, 0.03f, -0.28f), new Vector3(0.16f, 0.03f, -0.28f),
-                new Vector3(-0.22f, -0.02f, -0.12f), new Vector3(0.22f, -0.02f, -0.12f),
-                new Vector3(-0.24f, 0.04f, 0.04f), new Vector3(0.24f, 0.04f, 0.04f)
+                Color mCol = (i % 2 == 0) ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.S1BioEmerald;
+                eukMito[i] = CreateBioChild($"Mitochondrion_{i}", fEuk.transform, bacillusMesh, matOrganism, 0.44f,
+                    mCol, 0.85f).transform;
+            }
+            fEuk.SetActive(false);
+
+            // 1.3 Diatomea Cristalina (75%)
+            var fDiatom = new GameObject("Era1_3_Diatom");
+            fDiatom.transform.SetParent(visualRoot.transform, false);
+            era1Forms[3] = fDiatom.transform;
+            var diatomStar = CreateBioChild("SilicaFrustule", fDiatom.transform, diatomMesh, matDiatomCrystal, 1.24f).transform;
+            CreateBioChild("SilicaInnerHub", fDiatom.transform, sphereMesh, matOrganism, 0.46f, PrimordiaPalette.S1BioCyan, 0.85f);
+            fDiatom.SetActive(false);
+
+            // ================= ERA II (4 FORMAS TAXONOMICAS) =================
+            var era2Forms = new Transform[4];
+
+            // 2.0 Colonia Volvox (0%)
+            var fVolvox = new GameObject("Era2_0_Volvox");
+            fVolvox.transform.SetParent(visualRoot.transform, false);
+            era2Forms[0] = fVolvox.transform;
+            CreateBioChild("VolvoxOuterSphere", fVolvox.transform, sphereMesh, matCuticle, 1.56f);
+            var volvoxSubs = new Transform[8];
+            for (int i = 0; i < 8; i++)
+            {
+                volvoxSubs[i] = CreateBioChild($"DaughterColony_{i}", fVolvox.transform, sphereMesh, matOrganism, 0.26f,
+                    PrimordiaPalette.S2AlgaeBio, 0.72f).transform;
+            }
+            fVolvox.SetActive(false);
+
+            // 2.1 Medusa Cnidaria (20%)
+            var fMedusa = new GameObject("Era2_1_Medusa");
+            fMedusa.transform.SetParent(visualRoot.transform, false);
+            era2Forms[1] = fMedusa.transform;
+            var jBell = CreateBioChild("CnidarianBell", fMedusa.transform, jellyBellMesh, matOrganism, 1.05f,
+                PrimordiaPalette.S1BioCyan, 0.65f).transform;
+            jBell.localPosition = new Vector3(0f, 0.14f, 0.12f);
+            jBell.localRotation = Quaternion.Euler(28f, 0f, 0f);
+            var jTents = new Transform[8];
+            for (int i = 0; i < 8; i++)
+            {
+                float ang = (i / 8f) * Mathf.PI * 2f;
+                var tg = CreateBioChild($"Tentacle_{i}", fMedusa.transform, flagellumMesh, matOrganism, 1.25f,
+                    PrimordiaPalette.S2AlgaeBio, 0.68f);
+                tg.transform.localPosition = new Vector3(Mathf.Cos(ang) * 0.42f, -0.02f, Mathf.Sin(ang) * 0.42f - 0.10f);
+                jTents[i] = tg.transform;
+            }
+            fMedusa.SetActive(false);
+
+            // 2.2 Nudibranquio Abisal (45%)
+            var fNudi = new GameObject("Era2_2_Nudibranch");
+            fNudi.transform.SetParent(visualRoot.transform, false);
+            era2Forms[2] = fNudi.transform;
+            CreateBioChild("NudibranchBody", fNudi.transform, nudiBodyMesh, matOrganism, 1.05f,
+                PrimordiaPalette.S2WaterPure, 0.55f);
+            var nCerata = new Transform[10];
+            Color[] cerataPalette =
+            {
+                PrimordiaPalette.S1BioCyan, PrimordiaPalette.Hex("#E879F9"), PrimordiaPalette.S2AlgaeBio
             };
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var fg = new GameObject($"PlayerFlagellum_{i}");
-                fg.transform.SetParent(s1Root.transform, false);
-                fg.transform.localPosition = fPos[i];
-                fg.AddComponent<MeshFilter>().sharedMesh = flagellumMesh;
-                var fmr = fg.AddComponent<MeshRenderer>();
-                fmr.sharedMaterial = matOrganism;
-                fmr.shadowCastingMode = ShadowCastingMode.Off;
-                fg.SetActive(i < 2);
-                flagella[i] = fg.transform;
+                int pair = i / 2;
+                float side = (i % 2 == 0) ? 1f : -1f;
+                float zOff = Mathf.Lerp(0.45f, -0.52f, pair / 4f);
+                var cg = CreateBioChild($"Cerata_{i}", fNudi.transform, nudiCerataMesh, matOrganism, 1.05f,
+                    cerataPalette[pair % cerataPalette.Length], 0.85f);
+                cg.transform.localPosition = new Vector3(side * 0.22f, 0.14f, zOff);
+                nCerata[i] = cg.transform;
             }
+            fNudi.SetActive(false);
 
-            // Avatar Escala 2: Nucleo de Colonia Simbiotica + 8 aletas/zarcillos nadadores
-            var s2Root = new GameObject("Scale2Avatar");
-            s2Root.transform.SetParent(visualRoot.transform, false);
-            s2Root.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
-            var s2Mr = s2Root.AddComponent<MeshRenderer>();
-            s2Mr.sharedMaterial = matOrganism;
-            s2Mr.shadowCastingMode = ShadowCastingMode.Off;
-            s2Root.transform.localScale = Vector3.one * 1.32f;
-
-            var sats = new Transform[8];
-            for (int i = 0; i < 8; i++)
+            // 2.3 Anomalocaris Primordial (75%)
+            var fAnom = new GameObject("Era2_3_Anomalocaris");
+            fAnom.transform.SetParent(visualRoot.transform, false);
+            era2Forms[3] = fAnom.transform;
+            CreateBioChild("AnomalocarisCarapace", fAnom.transform, anomBodyMesh, matOrganism, 1.08f,
+                PrimordiaPalette.Hex("#38BDF8"), 0.58f);
+            for (int e = 0; e < 2; e++)
             {
-                var sat = new GameObject($"ColonyTendril_{i}");
-                sat.transform.SetParent(s2Root.transform, false);
-                sat.transform.localScale = Vector3.one * 0.52f;
-                sat.AddComponent<MeshFilter>().sharedMesh = bacillusMesh;
-                var smr = sat.AddComponent<MeshRenderer>();
-                smr.sharedMaterial = matOrganism;
-                smr.shadowCastingMode = ShadowCastingMode.Off;
-                sats[i] = sat.transform;
+                var eye = CreateBioChild($"CompoundEye_{e}", fAnom.transform, sphereMesh, matOrganism, 0.18f,
+                    PrimordiaPalette.Hex("#FFD166"), 0.95f);
+                eye.transform.localPosition = new Vector3(e == 0 ? -0.28f : 0.28f, 0.14f, 0.78f);
             }
-            s2Root.SetActive(false);
+            var aFins = new Transform[10];
+            for (int i = 0; i < 10; i++)
+            {
+                int pair = i / 2;
+                float side = (i % 2 == 0) ? -1f : 1f;
+                float zOff = Mathf.Lerp(0.48f, -0.62f, pair / 4f);
+                var fin = CreateBioChild($"LateralFlap_{i}", fAnom.transform, anomFinMesh, matOrganism, 1.0f,
+                    PrimordiaPalette.S1BioEmerald, 0.72f);
+                fin.transform.localPosition = new Vector3(side * 0.24f, 0.02f, zOff);
+                fin.transform.localScale = new Vector3(side, 1f, 1f);
+                aFins[i] = fin.transform;
+            }
+            var aApps = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                float side = i == 0 ? -1f : 1f;
+                var app = CreateBioChild($"FrontalAppendage_{i}", fAnom.transform, anomAppMesh, matOrganism, 1.0f,
+                    PrimordiaPalette.Hex("#FFD166"), 0.85f);
+                app.transform.localPosition = new Vector3(side * 0.18f, -0.02f, 0.88f);
+                app.transform.localScale = new Vector3(side, 1f, 1f);
+                aApps[i] = app.transform;
+            }
+            fAnom.SetActive(false);
 
             // Aura organica de absorcion + 8 motas sensoriales en el borde
             var auraGo = new GameObject("AbsorptionOrganicAura");
@@ -508,7 +638,6 @@ namespace Primordia.Editor
                 sensorMotes[i] = sm.transform;
             }
 
-            // Particulas gaussianas suaves de sobrealimentacion (Flujo >= x2.0) y rafaga de Impulso [Shift]
             var overchargePs = CreateRingParticleLayer(playerGo.transform, "FlowOverchargeParticles", matBioParticle,
                 0f, 0.9f, 0.45f, 0.18f, 0.36f, PrimordiaPalette.S1BioEmerald, PrimordiaPalette.S1BioCyan, 0.9f, 0.25f);
             var overMain = overchargePs.main;
@@ -516,9 +645,32 @@ namespace Primordia.Editor
 
             var dashPs = CreateBurstParticleLayer(playerGo.transform, "DashBurstParticles", matBioParticle);
 
-            ctrl.BindAvatarReferences(visualRoot.transform, s1Root.transform, flagella, s2Root.transform, sats,
-                organelles, cuticleMr, s1Mr, trail, auraGo.transform, auraMr, sensorMotes, overchargePs, dashPs);
+            ctrl.BindTaxonomicForms(
+                visualRoot.transform,
+                era1Forms, era2Forms,
+                coacCore, archFlagella, eukNucleus, eukMito, diatomStar,
+                volvoxSubs, jBell, jTents, nCerata, aFins, aApps,
+                cuticleMr, trail, auraGo.transform, auraMr, sensorMotes, overchargePs, dashPs);
             return ctrl;
+        }
+
+        private static GameObject CreateBioChild(string name, Transform parent, Mesh mesh, Material mat, float scale, Color? tint = null, float boost = 0f)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localScale = Vector3.one * scale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            if (tint.HasValue)
+            {
+                var mpb = new MaterialPropertyBlock();
+                mpb.SetColor("_InstanceTint", tint.Value);
+                mpb.SetFloat("_InstanceBoost", boost);
+                mr.SetPropertyBlock(mpb);
+            }
+            return go;
         }
 
         private static ParticleSystem CreateBurstParticleLayer(Transform parent, string name, Material mat)
@@ -959,28 +1111,28 @@ namespace Primordia.Editor
             return new List<UpgradeBranchDefinition>
             {
                 CreateOrUpdateBranch("Upgrade_Motility", UpgradeBranchId.Motility,
-                    "Propulsión Flagelar", "Aumenta la velocidad y desarrolla nuevos pares de flagelos.", "#19F5D8",
-                    "Nado Hidrodinámico", "Despliega aletas coloniales y estela acuática más veloz.", "#19F5D8",
+                    "Propulsión Flagelar", "Aumenta la velocidad y acerca tu próxima evolución taxonómica.", "#19F5D8",
+                    "Nado Hidrodinámico", "Despliega natación colonial y acelera la simbiogénesis.", "#19F5D8",
                     14, 18.0, 180.0, 1.58),
                 CreateOrUpdateBranch("Upgrade_Chemotaxis", UpgradeBranchId.Chemotaxis,
-                    "Campo Quimiotáctico", "Expande tu aura orgánica de absorción y filamentos.", "#38BDF8",
-                    "Red de Absorción", "Amplía la red quimiotáctica para atraer algas y esporas.", "#38BDF8",
+                    "Campo Quimiotáctico", "Expande el radio de atracción hacia ATP y cadenas de ARN.", "#38BDF8",
+                    "Red de Absorción", "Amplía tu campo para atraer ATP, ARN y plásmidos.", "#38BDF8",
                     14, 24.0, 240.0, 1.60),
                 CreateOrUpdateBranch("Upgrade_Metabolism", UpgradeBranchId.Metabolism,
-                    "Metabolismo Enzimático", "Desarrolla orgánulos luminosos y multiplica cada nodo.", "#4DFF88",
-                    "Digestión Simbiótica", "Asimila compuestos complejos aumentando el tamaño nuclear.", "#4DFF88",
+                    "Metabolismo Enzimático", "Multiplica la biomasa extraída de ATP, ARN y Plásmidos.", "#4DFF88",
+                    "Digestión Simbiótica", "Optimiza el rendimiento metabólico de cada compuesto.", "#4DFF88",
                     14, 32.0, 320.0, 1.62),
                 CreateOrUpdateBranch("Upgrade_Resistance", UpgradeBranchId.Resistance,
-                    "Resistencia Extremófila", "Refuerza la cutícula celular contra toxinas ámbar.", "#F59E0B",
-                    "Cutícula Anticorrosiva", "Blinda la membrana para cosechar catalizadores corrosivos.", "#F59E0B",
+                    "Resistencia Extremófila", "Refuerza la cutícula para cosechar Plásmidos Mutagénicos.", "#F59E0B",
+                    "Cutícula Anticorrosiva", "Blinda la membrana para extraer Plásmidos en derrames ácidos.", "#F59E0B",
                     14, 45.0, 450.0, 1.62),
                 CreateOrUpdateBranch("Upgrade_Fecundity", UpgradeBranchId.Fecundity,
-                    "Fecundidad del Sustrato", "Aumenta la densidad de esporas y lípidos en el sustrato.", "#56FF9F",
-                    "Floración Algal", "Multiplica la densidad algal y catalizadores en el estanque.", "#56FF9F",
+                    "Fecundidad del Sustrato", "Aumenta la densidad de ATP, ARN y Plásmidos en la placa.", "#56FF9F",
+                    "Floración Algal", "Multiplica la regeneración de nutrientes en el estanque.", "#56FF9F",
                     14, 60.0, 620.0, 1.64),
                 CreateOrUpdateBranch("Upgrade_SymbioticColony", UpgradeBranchId.SymbioticColony,
-                    "Colonia Simbiótica", "Recluta organismos autónomos que cosechan contigo.", "#A855F7",
-                    "Enjambre Colonial", "Despliega un enjambre simbiótico por todo el laboratorio.", "#A855F7",
+                    "Colonia Simbiótica", "Recluta aliados evolutivos (hasta Tardígrados bioluminiscentes).", "#A855F7",
+                    "Enjambre Colonial", "Despliega aliados evolutivos (hasta Mantarrayas Abisales).", "#A855F7",
                     14, 85.0, 880.0, 1.66)
             };
         }
