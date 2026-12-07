@@ -62,10 +62,29 @@ namespace Primordia.Core
         public static readonly Color AnomalocarisGold = Hex("#FFCA3A");
         public static readonly Color AnomalocarisEye = Hex("#3CFFFF");
 
-        // Depredadores biologicos
+        // Depredadores biologicos y Leviatanes por Era
         public static readonly Color PredatorCrimson = Hex("#FF2B4D");
         public static readonly Color PredatorVolcanic = Hex("#FF6A1A");
         public static readonly Color PredatorVulnerable = Hex("#4CFFFC");
+        public static readonly Color AmoebaAmber = Hex("#FF5E2B");
+        public static readonly Color AmoebaCore = Hex("#FFAE33");
+        public static readonly Color HydraCrimson = Hex("#FF2E63");
+        public static readonly Color HydraTentacle = Hex("#FF823A");
+
+        public static readonly Color Leviathan1Bell = Hex("#38F5E8");
+        public static readonly Color Leviathan1Rib = Hex("#FF4AD8");
+        public static readonly Color Leviathan1Tentacle = Hex("#9D6BFF");
+        public static readonly Color Leviathan2Shell = Hex("#8C3BFF");
+        public static readonly Color Leviathan2Trim = Hex("#FFAE33");
+        public static readonly Color Leviathan2Glow = Hex("#2CFF9E");
+
+        // Etiquetas ecologicas de Bichopedia
+        public static readonly Color RoleFood = Hex("#38F59C");
+        public static readonly Color RoleAlly = Hex("#24E5D8");
+        public static readonly Color RolePlayer = Hex("#7C9BFF");
+        public static readonly Color RoleThreat = Hex("#FF5A36");
+        public static readonly Color RoleEdiblePrey = Hex("#4CFFFC");
+        public static readonly Color RoleColossal = Hex("#FF2B4D");
 
         /// <summary>Color protagonista dominante de cada forma (Era 1-2, etapa 0-3).</summary>
         public static Color GetSpeciesPrimary(int scaleIndex, int stage)

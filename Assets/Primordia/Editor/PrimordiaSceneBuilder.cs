@@ -106,6 +106,19 @@ namespace Primordia.Editor
             Mesh seaAnemoneMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSeaAnemoneMesh(0.45f, 0.68f), "Mesh_SeaAnemone");
             Mesh phageMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBacteriophageMesh(1.0f), "Mesh_Bacteriophage");
             Mesh chaetognathMesh = SaveMeshAsset(ProceduralMeshFactory.CreateChaetognathMesh(1.0f), "Mesh_Chaetognath");
+            Mesh phageCapsidMesh = SaveMeshAsset(ProceduralMeshFactory.CreatePhageCapsidMesh(1.0f), "Mesh_PhageCapsid");
+            Mesh phageSheathMesh = SaveMeshAsset(ProceduralMeshFactory.CreatePhageSheathMesh(1.0f), "Mesh_PhageSheath");
+            Mesh phageLegMesh = SaveMeshAsset(ProceduralMeshFactory.CreatePhageLegMesh(1.0f), "Mesh_PhageLeg");
+            Mesh amoebaCoreMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAmoebaCoreMesh(1.0f), "Mesh_AmoebaCore");
+            Mesh amoebaPodMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAmoebaPseudopodMesh(1.0f), "Mesh_AmoebaPseudopod");
+            Mesh chaetSegMesh = SaveMeshAsset(ProceduralMeshFactory.CreateChaetognathSegmentMesh(0.20f, 0.44f, false), "Mesh_ChaetognathSeg");
+            Mesh chaetFinSegMesh = SaveMeshAsset(ProceduralMeshFactory.CreateChaetognathSegmentMesh(0.18f, 0.46f, true), "Mesh_ChaetognathFinSeg");
+            Mesh chaetJawMesh = SaveMeshAsset(ProceduralMeshFactory.CreateChaetognathJawMesh(1.0f), "Mesh_ChaetognathJaw");
+            Mesh hydraBodyMesh = SaveMeshAsset(ProceduralMeshFactory.CreateHydraBodyMesh(1.0f), "Mesh_HydraBody");
+            Mesh levBellMesh = SaveMeshAsset(ProceduralMeshFactory.CreateLeviathanMedusaBellMesh(1.0f, 0.85f), "Mesh_LeviathanBell");
+            Mesh euryHeadMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridHeadMesh(1.0f), "Mesh_EurypteridHead");
+            Mesh eurySegMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridSegmentMesh(0.56f, 0.42f), "Mesh_EurypteridSeg");
+            Mesh euryPadMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridPaddleMesh(1.0f), "Mesh_EurypteridPaddle");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Mesh sphereMesh = tmpSphere.GetComponent<MeshFilter>().sharedMesh;
@@ -322,6 +335,33 @@ namespace Primordia.Editor
                 m.SetFloat("_EmissionGain", 1.20f);
             });
 
+            Material matPredatorAmoeba = CreateOrUpdateMaterial("Mat_PredatorAmoeba", Shader.Find("Primordia/MicrobeOrganism"), m =>
+            {
+                m.enableInstancing = true;
+                m.SetColor("_MembraneColor", new Color(0.68f, 0.16f, 0.08f, 0.72f));
+                m.SetColor("_RimColor", PrimordiaPalette.AmoebaAmber);
+                m.SetColor("_CoreColor", PrimordiaPalette.AmoebaCore);
+                m.SetFloat("_EmissionGain", 1.10f);
+            });
+
+            Material matLeviathanColossus = CreateOrUpdateMaterial("Mat_LeviathanColossus", Shader.Find("Primordia/MicrobeOrganism"), m =>
+            {
+                m.enableInstancing = true;
+                m.SetColor("_MembraneColor", new Color(0.14f, 0.24f, 0.42f, 0.78f));
+                m.SetColor("_RimColor", PrimordiaPalette.Leviathan1Rib);
+                m.SetColor("_CoreColor", PrimordiaPalette.Leviathan1Bell);
+                m.SetFloat("_EmissionGain", 1.25f);
+            });
+
+            Material matLeviathanShadow = CreateOrUpdateMaterial("Mat_LeviathanShadow", softPartShader, m =>
+            {
+                m.SetTexture("_BaseMap", texSoftGlow);
+                m.SetColor("_BaseColor", new Color(0.01f, 0.02f, 0.03f, 0.65f));
+                m.SetFloat("_HdrScale", 0.35f);
+                m.SetFloat("_MaxHdr", 0.50f);
+                m.SetFloat("_Softness", 2.4f);
+            });
+
             Material matPlayerBaseHalo = CreateOrUpdateMaterial("Mat_PlayerBaseHalo", softPartShader, m =>
             {
                 m.SetTexture("_BaseMap", texSoftGlow);
@@ -422,6 +462,14 @@ namespace Primordia.Editor
 
             var predMgr = managersGo.AddComponent<PredatorManager>();
             predMgr.InitializeAssets(phageMesh, chaetognathMesh, matPredatorCrimson);
+            predMgr.InitializeExtendedAssets(
+                phageCapsidMesh, phageSheathMesh, phageLegMesh,
+                amoebaCoreMesh, amoebaPodMesh,
+                chaetSegMesh, chaetFinSegMesh, chaetJawMesh,
+                hydraBodyMesh, flagellumMesh, sphereMesh, auraDiscMesh,
+                levBellMesh, anomFinMesh,
+                euryHeadMesh, eurySegMesh, euryPadMesh,
+                matPredatorCrimson, matPredatorAmoeba, matLeviathanColossus, matLeviathanShadow);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2);
@@ -479,6 +527,18 @@ namespace Primordia.Editor
             trail.startColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.42f);
             trail.endColor = new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0f);
             trail.shadowCastingMode = ShadowCastingMode.Off;
+
+            var outerTrailGo = new GameObject("OuterLiquidTrail");
+            outerTrailGo.transform.SetParent(playerGo.transform, false);
+            var outerTrail = outerTrailGo.AddComponent<TrailRenderer>();
+            outerTrail.time = 0.72f;
+            outerTrail.startWidth = 0.85f;
+            outerTrail.endWidth = 0.08f;
+            outerTrail.minVertexDistance = 0.12f;
+            outerTrail.sharedMaterial = matTrail;
+            outerTrail.startColor = new Color(PrimordiaPalette.S1BioEmerald.r, PrimordiaPalette.S1BioEmerald.g, PrimordiaPalette.S1BioEmerald.b, 0.24f);
+            outerTrail.endColor = new Color(PrimordiaPalette.S1BioEmerald.r, PrimordiaPalette.S1BioEmerald.g, PrimordiaPalette.S1BioEmerald.b, 0f);
+            outerTrail.shadowCastingMode = ShadowCastingMode.Off;
 
             var visualRoot = new GameObject("VisualRoot");
             visualRoot.transform.SetParent(playerGo.transform, false);
@@ -696,6 +756,7 @@ namespace Primordia.Editor
                 volvoxSubs, jBell, jTents, nCerata, aFins, aApps,
                 cuticleMr, trail, auraGo.transform, auraMr, sensorMotes, overchargePs, dashPs);
             ctrl.BindBaseHalo(baseHaloMr);
+            ctrl.BindOuterTrail(outerTrail);
             return ctrl;
         }
 

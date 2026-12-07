@@ -3,108 +3,203 @@ using System.Collections.Generic;
 
 namespace Primordia.Core
 {
+    public enum BichopediaCategory
+    {
+        Evolutions = 0,
+        Food = 1,
+        Symbionts = 2,
+        Predators = 3,
+        Leviathans = 4
+    }
+
+    public enum EcologicalRole
+    {
+        PlayerOrganism = 0,
+        FoodNutrient = 1,
+        HarmlessAlly = 2,
+        PredatorThreat = 3,
+        ColossalThreat = 4
+    }
+
     public sealed class CodexEntry
     {
         public readonly string Id;
         public readonly string Title;
         public readonly string EraTag;
+        public readonly int EraNumber;
+        public readonly BichopediaCategory CategoryEnum;
         public readonly string Category;
+        public readonly EcologicalRole Role;
+        public readonly string EmblemHex;
         public readonly string ScientificFact;
         public readonly string LockedPlaceholder;
 
-        public CodexEntry(string id, string title, string eraTag, string category, string fact, string locked)
+        public CodexEntry(
+            string id,
+            string title,
+            string eraTag,
+            int eraNumber,
+            BichopediaCategory catEnum,
+            string category,
+            EcologicalRole role,
+            string emblemHex,
+            string fact,
+            string locked = "[??? — Organismo aún no avistado]")
         {
             Id = id;
             Title = title;
             EraTag = eraTag;
+            EraNumber = eraNumber;
+            CategoryEnum = catEnum;
             Category = category;
+            Role = role;
+            EmblemHex = emblemHex;
             ScientificFact = fact;
             LockedPlaceholder = locked;
         }
     }
 
     /// <summary>
-    /// Registro biologico educativo de PRIMORDIA: Macro-Genesis (Eras I y II).
-    /// Almacena 14 especies, depredadores y conceptos reales desbloqueados al evolucionar y alcanzar hitos.
+    /// BICHOPEDIA de PRIMORDIA: Macro-Genesis (extensible a futuras Eras).
+    /// Registro interactivo categorizado (24 entradas iniciales en Eras I y II) con indicador ecologico de comida/aliado/amenaza y estado de novedades sin leer.
     /// </summary>
     public static class BiologicalCodex
     {
         private static readonly List<CodexEntry> EntriesList = new List<CodexEntry>
         {
-            // I. Era Procariota (4 especies)
+            // 1. TUS EVOLUCIONES (8 formas)
             new CodexEntry(
-                "s1_coacervate", "Coacervado", "ERA I", "ESPECIE",
-                "Microesferas lipídicas prebióticas que aislaron el primer metabolismo primitivo del entorno.",
-                "[??? — Especie aún no evolucionada]"),
+                "s1_coacervate", "Coacervado", "ERA I", 1, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#E8FFFF",
+                "Tu forma inicial: microesfera lipídica prebiótica que aísla el primer metabolismo primitivo en el caldo primordial."),
             new CodexEntry(
-                "s1_archaea", "Arquea Flagelada", "ERA I", "ESPECIE",
-                "Los motores flagelares procariotas giran como hélices nanométricas impulsadas por gradientes de protones.",
-                "[??? — Especie aún no evolucionada]"),
+                "s1_archaea", "Arquea Flagelada", "ERA I", 1, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#1FFFD5",
+                "Evolución ágil con 6 motores flagelares que giran como nanohélices para recorrer la placa y evadir fagos."),
             new CodexEntry(
-                "s1_eukaryote", "Eucariota Endosimbiótico", "ERA I", "ESPECIE",
-                "Endosimbiosis: una célula primitiva absorbió bacterias sin digerirlas; así nacieron las mitocondrias.",
-                "[??? — Especie aún no evolucionada]"),
+                "s1_eukaryote", "Eucariota Endosimbiótico", "ERA I", 1, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#6B6BFF",
+                "Célula compleja con núcleo cristalino y mitocondrias simbióticas que disparan tu rendimiento energético."),
             new CodexEntry(
-                "s1_diatom", "Diatomea Cristalina", "ERA I", "ESPECIE",
-                "Diatomeas: algas microscópicas que construyen corazas geométricas de sílice puro como cristal.",
-                "[??? — Especie aún no evolucionada]"),
+                "s1_diatom", "Diatomea Cristalina", "ERA I", 1, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#52FFFF",
+                "Forma ápice de Era I: coraza geométrica de sílice nacarada capaz de cazar y devorar Bacteriófagos y Amebas."),
+            new CodexEntry(
+                "s2_volvox", "Colonia Volvox", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#2CFF9E",
+                "Salto multicelular en el charco: cientos de células coordinan sus flagelos y habilitan el Vórtice [Espacio]."),
+            new CodexEntry(
+                "s2_cnidarian", "Medusa Cnidaria", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#FF4AD8",
+                "Pionera del tejido nervioso en red; su campana pulsante y 8 tentáculos sincronizan potentes implosiones de Vórtice."),
+            new CodexEntry(
+                "s2_nudibranch", "Nudibranquio Abisal", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#36D1FF",
+                "Molusco bioeléctrico con 10 cerata sensoriales que amplifican la atracción de nutrientes entre restos del charco."),
+            new CodexEntry(
+                "s2_anomalocaris", "Anomalocaris Primordial", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#9E4DFF",
+                "Superdepredador ápice de Era II con ojos compuestos y 10 lóbulos nadadores; devora directamente Quetognatos e Hidras."),
 
-            // II. Era Metazoa (4 especies)
+            // 2. COMIDA Y NUTRIENTES (5 recursos/eventos)
             new CodexEntry(
-                "s2_volvox", "Colonia Volvox", "ERA II", "ESPECIE",
-                "Volvox marca el salto a la multicelularidad: cientos de células coordinan sus flagelos en una sola esfera.",
-                "[??? — Especie aún no evolucionada]"),
+                "f_atp", "Moléculas de ATP", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#19F5D8",
+                "Moneda energética celular abundante en el santuario central; nutre tu biomasa sin riesgo y mantiene el Flujo."),
             new CodexEntry(
-                "s2_cnidarian", "Medusa Cnidaria", "ERA II", "ESPECIE",
-                "Cnidarios: pioneros de los tejidos nerviosos en red y la propulsión rítmica por contracción muscular.",
-                "[??? — Especie aún no evolucionada]"),
+                "f_rna", "Cadenas de ARN / Fosfolípidos", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#4DFF88",
+                "Hélices móviles ricas en energía genética que derivan por la zona media; triplican el aporte del ATP básico."),
             new CodexEntry(
-                "s2_nudibranch", "Nudibranquio Abisal", "ERA II", "ESPECIE",
-                "Moluscos sin concha cuyas cerata externas respiran oxígeno y exhiben advertencias bioluminiscentes.",
-                "[??? — Especie aún no evolucionada]"),
+                "f_plasmid", "Plásmidos Mutagénicos", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#FFD166",
+                "Cristales de alta densidad ocultos en la periferia tóxica; requieren canalización breve y otorgan gran biomasa."),
             new CodexEntry(
-                "s2_anomalocaris", "Anomalocaris Primordial", "ERA II", "ESPECIE",
-                "Anomalocaris: el primer gran superdepredador móvil con ojos compuestos de los océanos del Cámbrico.",
-                "[??? — Especie aún no evolucionada]"),
+                "f_cyst", "Quiste Nutritivo / Nódulo Algal", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#FFA8F2",
+                "Evento periódico rico en biomasa concentrada: acércate 3 segundos para drenarlo y provocar una lluvia de nutrientes."),
+            new CodexEntry(
+                "f_spore_current", "Corriente de Esporas", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#38BDF8",
+                "Flujo laminar efímero que arrastra esporas de ARN y Plásmidos por toda la arena para multiplicar tu racha."),
 
-            // Hitos y biologia molecular (4 conceptos)
+            // 3. SIMBIONTES (5 aliados y fauna inofensiva)
             new CodexEntry(
-                "m_osmosis", "Ósmosis y ATP", "EVOLUCIÓN", "CONCEPTO",
-                "El ATP es la moneda energética universal: cada contracción celular hidroliza millones de moléculas.",
-                "[??? — Concepto aún no descubierto]"),
+                "a_flagellate", "Micro-Flagelados Simbiontes", "ERA I", 1, BichopediaCategory.Symbionts, "SIMBIONTES",
+                EcologicalRole.HarmlessAlly, "#19F5D8",
+                "Aliados unicelulares inofensivos que nadan a tu alrededor recolectando moléculas dispersas para tu colonia."),
             new CodexEntry(
-                "m_catalysis", "Plásmidos y Catálisis", "EVOLUCIÓN", "CONCEPTO",
-                "Los plásmidos transfieren genes de resistencia extrema horizontalmente entre organismos vecinos.",
-                "[??? — Concepto aún no descubierto]"),
+                "a_tardigrade", "Tardígrados Bioluminiscentes", "ERA I", 1, BichopediaCategory.Symbionts, "SIMBIONTES",
+                EcologicalRole.HarmlessAlly, "#A3FF3C",
+                "Simbiontes extremófilos evolucionados de la colonia; toleran la zona corrosiva y aceleran tu recolección pasiva."),
             new CodexEntry(
-                "m_vortex", "Quimiotaxis y ARN", "EVOLUCIÓN", "CONCEPTO",
-                "Antes del ADN estable, el ARN catalizaba reacciones químicas y almacenaba información genética.",
-                "[??? — Concepto aún no descubierto]"),
+                "a_micro_medusa", "Micro-Medusas Coloniales", "ERA II", 2, BichopediaCategory.Symbionts, "SIMBIONTES",
+                EcologicalRole.HarmlessAlly, "#36D1FF",
+                "Pequeños cnidarios cooperativos de Era II que patrullan el charco absorbiendo nutrientes hacia tu reserva."),
             new CodexEntry(
-                "m_resonance", "Simbiogénesis", "EVOLUCIÓN", "CONCEPTO",
-                "La cooperación simbiótica multiplica la eficiencia metabólica mucho más allá de organismos solitarios.",
-                "[??? — Concepto aún no descubierto]"),
+                "a_manta", "Mantarrayas Abisales", "ERA II", 2, BichopediaCategory.Symbionts, "SIMBIONTES",
+                EcologicalRole.HarmlessAlly, "#4CFFFC",
+                "Simbiontes filtradores rápidos en nivel alto de Enjambre Colonial; barren amplios arcos de ARN y Plásmidos."),
+            new CodexEntry(
+                "a_plankton", "Micro-Plancton Ambiental", "ERA I–II", 0, BichopediaCategory.Symbionts, "SIMBIONTES",
+                EcologicalRole.HarmlessAlly, "#4DFF88",
+                "Cardúmenes microscópicos inofensivos que se dispersan grácilmente a tu paso dando vida al ecosistema subacuático."),
 
-            // Depredadores biologicos (2 entradas)
+            // 4. DEPREDADORES (4 especies hostiles caza-presa)
             new CodexEntry(
-                "p1_phage", "Bacteriófago T-Primordial", "ERA I", "DEPREDADOR",
-                "Virus líticos nanométricos con cápside icosaédrica que inyectan material genético para secuestrar células.",
-                "[??? — Depredador aún no encontrado]"),
+                "p1_phage", "Bacteriófago T-Primordial", "ERA I", 1, BichopediaCategory.Predators, "DEPREDADORES",
+                EcologicalRole.PredatorThreat, "#FF2B4D",
+                "Virus lítico de vaina contráctil y 6 patas articuladas: telegrafía con haz carmesí antes de embestir; comestible en fase Diatomea."),
             new CodexEntry(
-                "p2_chaetognath", "Quetognato Depredador", "ERA II", "DEPREDADOR",
-                "Gusanos flecha pelágicos con espinas quitinosas retráctiles capaces de emboscar metazoos en fracciones de segundo.",
-                "[??? — Depredador aún no encontrado]")
+                "p1_amoeba", "Ameba Fagocítica", "ERA I", 1, BichopediaCategory.Predators, "DEPREDADORES",
+                EcologicalRole.PredatorThreat, "#FF5E2B",
+                "Célula depredadora ameboide que extiende pseudópodos para engullir biomasa al contacto; devorable al alcanzar la Diatomea."),
+            new CodexEntry(
+                "p2_chaetognath", "Quetognato Depredador", "ERA II", 2, BichopediaCategory.Predators, "DEPREDADORES",
+                EcologicalRole.PredatorThreat, "#FF6A1A",
+                "Gusano flecha segmentado con mandíbulas retráctiles; vulnerable al Vórtice [Espacio] y presa directa de tu Anomalocaris."),
+            new CodexEntry(
+                "p2_hydra", "Hidra Cazadora", "ERA II", 2, BichopediaCategory.Predators, "DEPREDADORES",
+                EcologicalRole.PredatorThreat, "#FF2E63",
+                "Cnidario agresivo de 7 tentáculos carmesí que se propulsa por chorro; el Vórtice la inmoviliza para ser devorada."),
+
+            // 5. LEVIATANES (2 colosos anticipo de siguiente Era)
+            new CodexEntry(
+                "l1_metazoan_colossus", "Coloso Metazoo", "ERA I", 1, BichopediaCategory.Leviathans, "LEVIATANES",
+                EcologicalRole.ColossalThreat, "#FF4AD8",
+                "Anticipo vivo de la Era II: medusa monumental con costillas luminosas que cruza la Placa de Petri. Nunca persigue, pero daña al contacto y no es devorable."),
+            new CodexEntry(
+                "l2_eurypterid_colossus", "Coloso Eurípterido", "ERA II", 2, BichopediaCategory.Leviathans, "LEVIATANES",
+                EcologicalRole.ColossalThreat, "#8C3BFF",
+                "Anticipo pre-terrestre de la Era III: artrópodo acorazado de 8 placas articuladas y remos metacrónicos. Patrulla el charco sin perseguir y es invulnerable.")
         };
 
         private static readonly HashSet<string> DiscoveredIds = new HashSet<string> { "s1_coacervate" };
+        private static readonly HashSet<string> SeenIds = new HashSet<string> { "s1_coacervate" };
 
         public static IReadOnlyList<CodexEntry> Entries => EntriesList;
         public static int TotalCount => EntriesList.Count;
         public static int DiscoveredCount => DiscoveredIds.Count;
 
+        public static int UnseenCount
+        {
+            get
+            {
+                int unseen = 0;
+                foreach (string id in DiscoveredIds)
+                {
+                    if (!SeenIds.Contains(id))
+                        unseen++;
+                }
+                return unseen;
+            }
+        }
+
         public static event Action CodexUpdated;
+        public static event Action<CodexEntry> EntryDiscovered;
 
         public static bool IsDiscovered(string id) => !string.IsNullOrEmpty(id) && DiscoveredIds.Contains(id);
+        public static bool IsUnseen(string id) => IsDiscovered(id) && !SeenIds.Contains(id);
 
         public static CodexEntry GetEntry(string id)
         {
@@ -119,33 +214,82 @@ namespace Primordia.Core
         public static bool Discover(string id)
         {
             if (string.IsNullOrEmpty(id)) return false;
-            if (GetEntry(id) == null) return false;
+            CodexEntry entry = GetEntry(id);
+            if (entry == null) return false;
             if (!DiscoveredIds.Add(id)) return false;
+
+            EntryDiscovered?.Invoke(entry);
             CodexUpdated?.Invoke();
             return true;
         }
 
-        public static List<string> ExportIds() => new List<string>(DiscoveredIds);
+        public static void MarkAllSeen()
+        {
+            bool changed = false;
+            foreach (string id in DiscoveredIds)
+            {
+                if (SeenIds.Add(id))
+                    changed = true;
+            }
+            if (changed)
+                CodexUpdated?.Invoke();
+        }
 
-        public static void LoadIds(List<string> ids)
+        public static string GetCategoryTitle(BichopediaCategory cat)
+        {
+            return cat switch
+            {
+                BichopediaCategory.Evolutions => "TUS EVOLUCIONES",
+                BichopediaCategory.Food => "COMIDA Y NUTRIENTES",
+                BichopediaCategory.Symbionts => "SIMBIONTES",
+                BichopediaCategory.Predators => "DEPREDADORES",
+                BichopediaCategory.Leviathans => "LEVIATANES",
+                _ => "BICHOPEDIA"
+            };
+        }
+
+        public static List<string> ExportIds() => new List<string>(DiscoveredIds);
+        public static List<string> ExportSeenIds() => new List<string>(SeenIds);
+
+        public static void LoadIds(List<string> ids, List<string> seenIds = null)
         {
             DiscoveredIds.Clear();
+            SeenIds.Clear();
             DiscoveredIds.Add("s1_coacervate");
+            SeenIds.Add("s1_coacervate");
+
+            bool hasExplicitSeen = seenIds != null && seenIds.Count > 0;
             if (ids != null)
             {
                 for (int i = 0; i < ids.Count; i++)
                 {
                     if (!string.IsNullOrEmpty(ids[i]) && GetEntry(ids[i]) != null)
+                    {
                         DiscoveredIds.Add(ids[i]);
+                        if (!hasExplicitSeen)
+                            SeenIds.Add(ids[i]);
+                    }
                 }
             }
+
+            if (hasExplicitSeen)
+            {
+                for (int i = 0; i < seenIds.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(seenIds[i]) && DiscoveredIds.Contains(seenIds[i]))
+                        SeenIds.Add(seenIds[i]);
+                }
+            }
+
             CodexUpdated?.Invoke();
         }
 
         public static void Reset()
         {
             DiscoveredIds.Clear();
+            SeenIds.Clear();
             DiscoveredIds.Add("s1_coacervate");
+            SeenIds.Add("s1_coacervate");
             CodexUpdated?.Invoke();
         }
     }

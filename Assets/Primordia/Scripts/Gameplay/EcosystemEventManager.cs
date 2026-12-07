@@ -225,6 +225,7 @@ namespace Primordia.Gameplay
             _cystGo.SetActive(true);
 
             PrimordiaAudio.Instance?.PlayEventAlert();
+            BiologicalCodex.Discover("f_cyst");
             EventStarted?.Invoke(EcosystemEventType.NutrientCyst);
         }
 
@@ -249,6 +250,7 @@ namespace Primordia.Gameplay
             _activeType = EcosystemEventType.SporeCurrent;
 
             PrimordiaAudio.Instance?.PlayEventAlert();
+            BiologicalCodex.Discover("f_spore_current");
             EventStarted?.Invoke(EcosystemEventType.SporeCurrent);
         }
 

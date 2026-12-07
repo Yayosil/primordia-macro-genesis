@@ -1489,6 +1489,376 @@ namespace Primordia.Visuals
             return mesh;
         }
 
+        /// <summary>Anillo vertical (plano XY) perpendicular al eje Z para ondas de cavitacion del Impulso.</summary>
+        public static Mesh CreateCavitationRingMesh(float innerR = 0.68f, float outerR = 1.0f, int segments = 40)
+        {
+            var mesh = new Mesh { name = "Proc_CavitationRing" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int i = 0; i <= segments; i++)
+            {
+                float phi = (i / (float)segments) * Mathf.PI * 2f;
+                float c = Mathf.Cos(phi);
+                float s = Mathf.Sin(phi);
+                verts.Add(new Vector3(c * innerR, s * innerR, 0f));
+                uvs.Add(new Vector2(0.5f + c * 0.35f, 0.5f + s * 0.35f));
+                verts.Add(new Vector3(c * outerR, s * outerR, 0f));
+                uvs.Add(new Vector2(0.5f + c * 0.50f, 0.5f + s * 0.50f));
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                int k = i * 2;
+                tris.Add(k); tris.Add(k + 2); tris.Add(k + 3);
+                tris.Add(k); tris.Add(k + 3); tris.Add(k + 1);
+                tris.Add(k); tris.Add(k + 3); tris.Add(k + 2);
+                tris.Add(k); tris.Add(k + 1); tris.Add(k + 3);
+            }
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreatePhageCapsidMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_PhageCapsid" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 6;
+            const int slices = 6;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float theta = (st / (float)stacks) * Mathf.PI;
+                float y = Mathf.Cos(theta) * 0.38f * scale;
+                float r = Mathf.Sin(theta) * 0.29f * scale;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    float facet = 1f + 0.08f * Mathf.Cos(phi * 6f);
+                    verts.Add(new Vector3(Mathf.Cos(phi) * r * facet, y, Mathf.Sin(phi) * r * facet));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreatePhageSheathMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_PhageSheath" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 8;
+            const int slices = 8;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks; // 0 = base, 1 = collar superior
+                float y = (v - 0.5f) * 0.44f * scale;
+                float ring = 0.095f + 0.025f * Mathf.Sin(v * Mathf.PI * 6f);
+                if (v < 0.16f) ring = 0.16f;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * ring * scale, y, Mathf.Sin(phi) * ring * scale));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreatePhageLegMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_PhageLeg" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            Vector3 p0 = Vector3.zero;
+            Vector3 p1 = new Vector3(0f, 0.16f * scale, 0.28f * scale);
+            Vector3 p2 = new Vector3(0f, -0.22f * scale, 0.46f * scale);
+
+            void Seg(Vector3 a, Vector3 b, float r0, float r1)
+            {
+                Vector3 axis = (b - a).normalized;
+                Vector3 side = Vector3.right;
+                Vector3 up = Vector3.Cross(axis, side).normalized;
+                int baseIdx = verts.Count;
+                const int sides = 5;
+                for (int s = 0; s <= sides; s++)
+                {
+                    float phi = (s / (float)sides) * Mathf.PI * 2f;
+                    Vector3 radial = side * Mathf.Cos(phi) + up * Mathf.Sin(phi);
+                    verts.Add(a + radial * r0);
+                    verts.Add(b + radial * r1);
+                }
+                for (int s = 0; s < sides; s++)
+                {
+                    int k = baseIdx + s * 2;
+                    tris.Add(k); tris.Add(k + 2); tris.Add(k + 3);
+                    tris.Add(k); tris.Add(k + 3); tris.Add(k + 1);
+                }
+            }
+
+            Seg(p0, p1, 0.042f * scale, 0.032f * scale);
+            Seg(p1, p2, 0.032f * scale, 0.014f * scale);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateAmoebaCoreMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_AmoebaCore" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 12;
+            const int slices = 16;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float theta = (st / (float)stacks) * Mathf.PI;
+                float sy = Mathf.Cos(theta);
+                float sr = Mathf.Sin(theta);
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    float lobe = 1f + 0.18f * Mathf.Sin(phi * 3f + theta * 2f) + 0.10f * Mathf.Cos(phi * 5f);
+                    verts.Add(new Vector3(Mathf.Cos(phi) * sr * 0.44f * lobe * scale, sy * 0.24f * scale, Mathf.Sin(phi) * sr * 0.44f * lobe * scale));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateAmoebaPseudopodMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_AmoebaPseudopod" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 9;
+            const int slices = 10;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks; // pivota en origen hacia +Z
+                float z = v * 0.65f * scale;
+                float radius = (0.14f * Mathf.Sin(Mathf.Clamp01(v * 0.9f + 0.1f) * Mathf.PI) + 0.04f) * (1f - v * 0.35f) * scale;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * radius, Mathf.Sin(phi) * radius * 0.68f, z));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateChaetognathSegmentMesh(float radius = 0.20f, float length = 0.46f, bool hasFins = false)
+        {
+            var mesh = new Mesh { name = hasFins ? "Proc_ChaetognathFinSeg" : "Proc_ChaetognathSeg" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 8;
+            const int slices = 10;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float z = (v - 0.5f) * length;
+                float prof = Mathf.Sin(v * Mathf.PI) * 0.55f + 0.45f;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * radius * prof, Mathf.Sin(phi) * radius * prof * 0.72f, z));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            if (hasFins)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    int b = verts.Count;
+                    verts.Add(new Vector3(side * radius * 0.5f, 0f, -length * 0.45f));
+                    verts.Add(new Vector3(side * radius * 2.15f, 0f, -length * 0.05f));
+                    verts.Add(new Vector3(side * radius * 0.5f, 0f, length * 0.42f));
+                    tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                    tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+                }
+            }
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateChaetognathJawMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_ChaetognathJaw" };
+            var verts = new List<Vector3>
+            {
+                new Vector3(0f, 0.02f * scale, 0f),
+                new Vector3(0.14f * scale, 0.04f * scale, 0.24f * scale),
+                new Vector3(-0.04f * scale, 0f, 0.34f * scale),
+                new Vector3(0.06f * scale, -0.03f * scale, 0.04f * scale)
+            };
+            var tris = new List<int> { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateHydraBodyMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_HydraBody" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 12;
+            const int slices = 12;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks; // 0 = base peduncular, 1 = boca anterior (+Z)
+                float z = (v - 0.45f) * 1.15f * scale;
+                float r = Mathf.Lerp(0.14f, 0.24f, Mathf.Sin(v * Mathf.PI * 0.85f)) * scale;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    float rib = 1f + 0.08f * Mathf.Cos(phi * 6f);
+                    verts.Add(new Vector3(Mathf.Cos(phi) * r * rib, Mathf.Sin(phi) * r * rib * 0.88f, z));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateLeviathanMedusaBellMesh(float radius = 1.0f, float height = 0.85f)
+        {
+            var mesh = new Mesh { name = "Proc_LeviathanMedusaBell" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 14;
+            const int slices = 28;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float ang = v * Mathf.PI * 0.62f;
+                float r = Mathf.Sin(ang) * radius;
+                float y = Mathf.Cos(ang) * height;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    float rib = 1f + 0.08f * Mathf.Cos(phi * 8f) * Mathf.Sin(v * Mathf.PI);
+                    float margin = 1f + 0.05f * Mathf.Sin(phi * 16f) * Mathf.Pow(v, 2f);
+                    verts.Add(new Vector3(Mathf.Cos(phi) * r * rib * margin, y, Mathf.Sin(phi) * r * rib * margin));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateEurypteridHeadMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_EurypteridHead" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 10;
+            const int slices = 16;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks; // 0 = nuca, 1 = proa semilunar
+                float z = (v - 0.3f) * 0.95f * scale;
+                float w = Mathf.Sqrt(Mathf.Clamp01(1f - v * 0.85f)) * 0.72f * scale;
+                float h = Mathf.Sin(Mathf.Clamp01(v * 0.85f + 0.1f) * Mathf.PI) * 0.24f * scale;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * w, Mathf.Sin(phi) * h, z));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateEurypteridSegmentMesh(float width = 0.56f, float length = 0.42f)
+        {
+            var mesh = new Mesh { name = "Proc_EurypteridSegment" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            const int stacks = 6;
+            const int slices = 12;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float z = (v - 0.5f) * length;
+                float taper = Mathf.Lerp(1.06f, 0.92f, v);
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    float keel = 1f + 0.12f * Mathf.Pow(Mathf.Max(0f, Mathf.Sin(phi)), 2f);
+                    verts.Add(new Vector3(Mathf.Cos(phi) * width * taper, Mathf.Sin(phi) * width * 0.36f * keel, z));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public static Mesh CreateEurypteridPaddleMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_EurypteridPaddle" };
+            var verts = new List<Vector3>
+            {
+                new Vector3(0f, 0.02f * scale, 0.06f * scale),
+                new Vector3(0.45f * scale, 0.03f * scale, -0.05f * scale),
+                new Vector3(0.95f * scale, 0f, -0.22f * scale),
+                new Vector3(0.75f * scale, -0.02f * scale, -0.44f * scale),
+                new Vector3(0.25f * scale, -0.02f * scale, -0.18f * scale),
+                new Vector3(0f, -0.02f * scale, -0.08f * scale)
+            };
+            var tris = new List<int>
+            {
+                0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4,
+                0, 4, 1, 0, 5, 4, 1, 3, 2, 1, 4, 3
+            };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private static void AddLatheTriangles(List<int> tris, int stacks, int slices)
         {
             int stride = slices + 1;

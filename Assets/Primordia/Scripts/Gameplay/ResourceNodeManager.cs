@@ -399,12 +399,12 @@ namespace Primordia.Gameplay
         /// <summary>
         /// Vortice de Absorcion (Era II): arrastra los nodos en una espiral tangencial que implosiona hacia el avatar.
         /// </summary>
-        public void TriggerVortexPulse(Vector3 center, float vortexRadius)
+        public void TriggerVortexPulse(Vector3 center, float vortexRadius, float pullPower = 1.0f)
         {
             Transform playerTf = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform : null;
             if (playerTf == null) return;
 
-            float baseSpeed = EconomyManager.Instance != null ? EconomyManager.Instance.MagnetPullSpeed : 9f;
+            float baseSpeed = (EconomyManager.Instance != null ? EconomyManager.Instance.MagnetPullSpeed : 9f) * Mathf.Max(0.75f, pullPower);
             for (int i = 0; i < _nodes.Count; i++)
             {
                 PooledNode n = _nodes[i];
@@ -419,8 +419,8 @@ namespace Primordia.Gameplay
                     n.burstSlideTimer = 0f;
                     n.pullTarget = playerTf;
                     n.pulledByPlayer = true;
-                    n.pullSpeed = baseSpeed * Mathf.Lerp(0.85f, 1.25f, dist / Mathf.Max(0.1f, vortexRadius));
-                    n.vortexSpiralTimer = 0.9f;
+                    n.pullSpeed = baseSpeed * Mathf.Lerp(0.85f, 1.35f, dist / Mathf.Max(0.1f, vortexRadius));
+                    n.vortexSpiralTimer = 0.95f;
                     n.vortexSpiralSign = 1f;
                 }
             }
@@ -691,6 +691,7 @@ namespace Primordia.Gameplay
 
         private void CompleteNodeCollection(PooledNode n, Vector3 collectWorldPos)
         {
+            bool wasStreaming = n.isStreaming;
             n.active = false;
             n.pulled = false;
             n.isStreaming = false;
@@ -703,7 +704,12 @@ namespace Primordia.Gameplay
                 : 1.0;
 
             if (n.pulledByPlayer)
+            {
                 PlayerOrganismController.Instance?.NotifyNodeAbsorbed(n.tier);
+                string foodId = n.tier >= 3 ? "f_plasmid" : (n.tier == 2 ? "f_rna" : "f_atp");
+                BiologicalCodex.Discover(foodId);
+                if (wasStreaming) BiologicalCodex.Discover("f_spore_current");
+            }
 
             if (n.tier >= 3 && n.pulledByPlayer && eco != null && eco.HasMilestoneChainCatalysis && PlayerOrganismController.Instance != null)
             {
@@ -724,7 +730,7 @@ namespace Primordia.Gameplay
             ShockwavePulseEffect.Instance?.SpawnCollectPop(collectWorldPos, n.baseColor);
             bool highFlow = eco != null && eco.IsHighFlow;
             int comboStep = eco != null ? eco.CollectComboStep : 0;
-            PrimordiaAudio.Instance?.PlayCollectPop(n.tier, highFlow, comboStep);
+            PrimordiaAudio.Instance?.PlayCollectPop(n.tier, highFlow, comboStep, n.pulledByPlayer);
 
             if (n.pulledByPlayer || n.tier >= 2)
                 ResourcePopupRequested?.Invoke(gained, collectWorldPos, n.tier);
@@ -774,12 +780,14 @@ namespace Primordia.Gameplay
                     ally.mf.sharedMesh = _sporeMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioCyan);
+                    BiologicalCodex.Discover("a_flagellate");
                 }
                 else if (visualTier == 1)
                 {
                     ally.mf.sharedMesh = _lipidMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(true);
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioEmerald);
+                    BiologicalCodex.Discover("a_flagellate");
                 }
                 else
                 {
@@ -787,6 +795,7 @@ namespace Primordia.Gameplay
                     ally.mf.sharedMesh = _tardigradeMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#38BDF8"));
+                    BiologicalCodex.Discover("a_tardigrade");
                 }
             }
             else
@@ -803,6 +812,7 @@ namespace Primordia.Gameplay
                     ally.mf.sharedMesh = _jellyBellMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioCyan);
+                    BiologicalCodex.Discover("a_micro_medusa");
                 }
                 else
                 {
@@ -810,6 +820,7 @@ namespace Primordia.Gameplay
                     ally.mf.sharedMesh = _mantaMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#A855F7"));
+                    BiologicalCodex.Discover("a_manta");
                 }
             }
             ally.mpb.SetFloat("_InstanceBoost", 0.45f + visualTier * 0.22f);

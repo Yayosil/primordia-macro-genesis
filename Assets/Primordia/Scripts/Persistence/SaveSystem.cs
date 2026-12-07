@@ -12,14 +12,17 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 4;
+        public int saveVersion = 5;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
         public float playTimeSeconds;
         public int[] scale1Levels = new int[EconomyManager.TotalBranches];
         public int[] scale2Levels = new int[EconomyManager.TotalBranches];
+        public int dashAbilityLevel = 1;
+        public int vortexAbilityLevel = 1;
         public List<string> discoveredCodexIds = new List<string>();
+        public List<string> seenCodexIds = new List<string>();
         public float ambientVolume = 0.58f;
         public float sfxVolume = 0.80f;
         public bool isMuted;
@@ -87,14 +90,17 @@ namespace Primordia.Persistence
             eco.ExportSaveLevels(out int[] s1, out int[] s2);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 4,
+                saveVersion = 5,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
                 playTimeSeconds = eco.TotalPlayTimeSeconds,
                 scale1Levels = s1,
                 scale2Levels = s2,
+                dashAbilityLevel = eco.DashAbilityLevel,
+                vortexAbilityLevel = eco.VortexAbilityLevel,
                 discoveredCodexIds = BiologicalCodex.ExportIds(),
+                seenCodexIds = BiologicalCodex.ExportSeenIds(),
                 ambientVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,
                 sfxVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.SfxVolume : 0.80f,
                 isMuted = PrimordiaAudio.Instance != null && PrimordiaAudio.Instance.IsMuted

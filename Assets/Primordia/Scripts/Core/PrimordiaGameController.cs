@@ -14,7 +14,8 @@ namespace Primordia.Core
     {
         Title = 0,
         Playing = 1,
-        Paused = 2
+        Paused = 2,
+        Bichopedia = 3
     }
 
     /// <summary>
@@ -49,8 +50,11 @@ namespace Primordia.Core
             if (save != null)
             {
                 startScale = Mathf.Clamp(save.activeScaleIndex, 1, 2);
-                BiologicalCodex.LoadIds(save.discoveredCodexIds);
-                EconomyManager.Instance?.ApplyLoadedState(save.biomass, save.totalBiomass, save.playTimeSeconds, save.scale1Levels, save.scale2Levels);
+                BiologicalCodex.LoadIds(save.discoveredCodexIds, save.seenCodexIds);
+                EconomyManager.Instance?.ApplyLoadedState(
+                    save.biomass, save.totalBiomass, save.playTimeSeconds,
+                    save.scale1Levels, save.scale2Levels,
+                    save.dashAbilityLevel, save.vortexAbilityLevel);
                 if (PrimordiaAudio.Instance != null)
                 {
                     PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
@@ -76,6 +80,45 @@ namespace Primordia.Core
             Time.timeScale = 1f;
             Mode = PrimordiaMode.Playing;
             PrimordiaAudio.Instance?.PlayMutationChord();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        private bool _bichopediaFromPause;
+
+        public void ToggleBichopedia()
+        {
+            if (Mode == PrimordiaMode.Bichopedia)
+                CloseBichopedia();
+            else if (Mode == PrimordiaMode.Playing || Mode == PrimordiaMode.Paused)
+                OpenBichopedia(Mode == PrimordiaMode.Paused);
+        }
+
+        public void OpenBichopedia(bool fromPause = false)
+        {
+            if (Mode != PrimordiaMode.Playing && Mode != PrimordiaMode.Paused) return;
+            _bichopediaFromPause = fromPause;
+            Mode = PrimordiaMode.Bichopedia;
+            Time.timeScale = 0f;
+            BiologicalCodex.MarkAllSeen();
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void CloseBichopedia()
+        {
+            if (Mode != PrimordiaMode.Bichopedia) return;
+            if (_bichopediaFromPause)
+            {
+                Mode = PrimordiaMode.Paused;
+                Time.timeScale = 0f;
+            }
+            else
+            {
+                Mode = PrimordiaMode.Playing;
+                Time.timeScale = 1f;
+            }
+            _bichopediaFromPause = false;
+            PrimordiaAudio.Instance?.PlayUiClick();
             ModeChanged?.Invoke(Mode);
         }
 
@@ -130,9 +173,23 @@ namespace Primordia.Core
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
-            if (kb.escapeKey.wasPressedThisFrame && (Mode == PrimordiaMode.Playing || Mode == PrimordiaMode.Paused))
+            if (kb.escapeKey.wasPressedThisFrame)
             {
-                TogglePause();
+                if (Mode == PrimordiaMode.Bichopedia)
+                {
+                    CloseBichopedia();
+                    return;
+                }
+                if (Mode == PrimordiaMode.Playing || Mode == PrimordiaMode.Paused)
+                {
+                    TogglePause();
+                    return;
+                }
+            }
+
+            if (kb.bKey.wasPressedThisFrame && (Mode == PrimordiaMode.Playing || Mode == PrimordiaMode.Paused || Mode == PrimordiaMode.Bichopedia))
+            {
+                ToggleBichopedia();
                 return;
             }
 
@@ -142,6 +199,11 @@ namespace Primordia.Core
                     InspectScale(1);
                 else if (kb.digit2Key.wasPressedThisFrame)
                     InspectScale(2);
+                else if (kb.f5Key.wasPressedThisFrame)
+                {
+                    PredatorManager.Instance?.SpawnLeviathanDebug();
+                    PrimordiaAudio.Instance?.PlayUiClick();
+                }
                 else if (kb.f6Key.wasPressedThisFrame)
                 {
                     PredatorManager.Instance?.SpawnOrSummonNearMidZone();

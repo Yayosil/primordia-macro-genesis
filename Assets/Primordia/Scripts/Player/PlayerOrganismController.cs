@@ -42,6 +42,7 @@ namespace Primordia.Player
         [Header("Capas Reactivas y Estelas")]
         [SerializeField] private MeshRenderer cuticleShellRenderer;
         [SerializeField] private TrailRenderer liquidTrail;
+        [SerializeField] private TrailRenderer outerLiquidTrail;
         [SerializeField] private ParticleSystem flowOverchargeParticles;
         [SerializeField] private ParticleSystem dashBurstParticles;
 
@@ -71,7 +72,9 @@ namespace Primordia.Player
         private Vector3 _dashDirection = Vector3.forward;
         private float _pulseCooldownRemaining;
         private float _dashCooldownRemaining;
+        private float _dashChargeTimer;
         private float _dashActiveTimer;
+        private float _dashReboundTimer;
         private float _squashTimer;
         private float _absorbFlashTimer;
         private float _metamorphosisTimer;
@@ -102,16 +105,19 @@ namespace Primordia.Player
         public event System.Action VortexLockedAttempted;
 
         private bool HasOsmosisBuff => EconomyManager.Instance != null && EconomyManager.Instance.HasMilestoneOsmosis;
-        private float EffectiveDashDuration => dashDurationSeconds * (HasOsmosisBuff ? 1.25f : 1.0f);
-        private float EffectiveDashSpeedMultiplier => dashSpeedMultiplier * (HasOsmosisBuff ? 1.15f : 1.0f);
+        private int DashLevel => EconomyManager.Instance != null ? EconomyManager.Instance.DashAbilityLevel : 1;
+        private int VortexLevel => EconomyManager.Instance != null ? EconomyManager.Instance.VortexAbilityLevel : 1;
+        private float EffectiveDashDuration => EconomyManager.Instance != null ? EconomyManager.Instance.DashDuration : dashDurationSeconds * (HasOsmosisBuff ? 1.25f : 1.0f);
+        private float EffectiveDashSpeedMultiplier => EconomyManager.Instance != null ? EconomyManager.Instance.DashSpeedMultiplier : dashSpeedMultiplier * (HasOsmosisBuff ? 1.15f : 1.0f);
+        private float EffectiveSlipstreamDuration => EconomyManager.Instance != null ? EconomyManager.Instance.DashSlipstreamDuration : slipstreamSeconds;
 
         private float CooldownScale => EconomyManager.Instance != null ? EconomyManager.Instance.AbilityCooldownMultiplier : 1.0f;
         public float PulseCooldownRemaining => _pulseCooldownRemaining;
-        public float PulseCooldownDuration => pulseCooldownSeconds * CooldownScale;
+        public float PulseCooldownDuration => (EconomyManager.Instance != null ? EconomyManager.Instance.VortexBaseCooldown : pulseCooldownSeconds) * CooldownScale;
         public float PulseReadyNormalized => 1f - Mathf.Clamp01(_pulseCooldownRemaining / Mathf.Max(0.1f, PulseCooldownDuration));
 
         public float DashCooldownRemaining => _dashCooldownRemaining;
-        public float DashCooldownDuration => dashCooldownSeconds * CooldownScale;
+        public float DashCooldownDuration => (EconomyManager.Instance != null ? EconomyManager.Instance.DashBaseCooldown : dashCooldownSeconds) * CooldownScale;
         public float DashReadyNormalized => 1f - Mathf.Clamp01(_dashCooldownRemaining / Mathf.Max(0.1f, DashCooldownDuration));
 
         private void Awake()
@@ -127,6 +133,11 @@ namespace Primordia.Player
         public void BindBaseHalo(MeshRenderer haloRenderer)
         {
             playerBaseHaloRenderer = haloRenderer;
+        }
+
+        public void BindOuterTrail(TrailRenderer tr)
+        {
+            outerLiquidTrail = tr;
         }
 
         /// <summary>
@@ -221,7 +232,9 @@ namespace Primordia.Player
             float y = cfg != null ? cfg.playPlaneHeight : 0.35f;
             transform.position = new Vector3(0f, y, 0f);
             _velocity = Vector3.zero;
+            _dashChargeTimer = 0f;
             _dashActiveTimer = 0f;
+            _dashReboundTimer = 0f;
             _slipstreamTimer = 0f;
             _invulnTimer = 0f;
             _knockbackVelocity = Vector3.zero;
@@ -229,6 +242,8 @@ namespace Primordia.Player
 
             if (liquidTrail != null)
                 liquidTrail.Clear();
+            if (outerLiquidTrail != null)
+                outerLiquidTrail.Clear();
 
             if (EconomyManager.Instance != null)
             {
@@ -276,8 +291,16 @@ namespace Primordia.Player
                 _pulseCooldownRemaining = Mathf.Max(0f, _pulseCooldownRemaining - dt);
             if (_dashCooldownRemaining > 0f)
                 _dashCooldownRemaining = Mathf.Max(0f, _dashCooldownRemaining - dt);
+            if (_dashChargeTimer > 0f)
+                _dashChargeTimer = Mathf.Max(0f, _dashChargeTimer - dt);
             if (_dashActiveTimer > 0f)
+            {
                 _dashActiveTimer = Mathf.Max(0f, _dashActiveTimer - dt);
+                if (_dashActiveTimer <= 0f)
+                    _dashReboundTimer = 0.18f;
+            }
+            if (_dashReboundTimer > 0f)
+                _dashReboundTimer = Mathf.Max(0f, _dashReboundTimer - dt);
             if (_squashTimer > 0f)
                 _squashTimer = Mathf.Max(0f, _squashTimer - dt);
             if (_absorbFlashTimer > 0f)
@@ -371,7 +394,7 @@ namespace Primordia.Player
             float distFromCenter = new Vector2(transform.position.x, transform.position.z).magnitude;
             IsInToxicZone = distFromCenter > zone2R;
 
-            if (_dashActiveTimer > 0f)
+            if (_dashActiveTimer > 0f && _dashChargeTimer <= 0f)
             {
                 _velocity = _dashDirection * (baseSpeed * EffectiveDashSpeedMultiplier);
                 CurrentSpeed = _velocity.magnitude;
@@ -437,24 +460,29 @@ namespace Primordia.Player
                 return false;
 
             _dashCooldownRemaining = DashCooldownDuration;
-            _dashActiveTimer = EffectiveDashDuration;
-            _slipstreamTimer = EffectiveDashDuration + slipstreamSeconds;
+            _dashChargeTimer = 0.06f;
+            float activeDur = EffectiveDashDuration;
+            _dashActiveTimer = activeDur + _dashChargeTimer;
+            _dashReboundTimer = 0f;
+            _slipstreamTimer = _dashActiveTimer + EffectiveSlipstreamDuration;
 
             Vector3 dir = SampleDesiredDirection();
             if (dir.sqrMagnitude < 0.01f) dir = new Vector3(transform.forward.x, 0f, transform.forward.z);
             if (dir.sqrMagnitude < 0.01f) dir = _lastDesiredDir;
             _dashDirection = dir.normalized;
 
+            int dashLvl = DashLevel;
             if (dashBurstParticles != null)
             {
                 dashBurstParticles.transform.position = transform.position;
-                dashBurstParticles.Emit(22);
+                dashBurstParticles.Emit(Mathf.RoundToInt(Mathf.Lerp(10f, 34f, (dashLvl - 1) / 9f)));
             }
 
             int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
-            Color tint = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
-            ShockwavePulseEffect.Instance?.SpawnDashFlash(transform.position, _dashDirection, tint);
-            PrimordiaAudio.Instance?.PlayDashWhoosh();
+            Color primary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
+            Color accent = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+            ShockwavePulseEffect.Instance?.SpawnDashFlash(transform.position, _dashDirection, primary, accent, dashLvl);
+            PrimordiaAudio.Instance?.PlayDashWhoosh(dashLvl);
             return true;
         }
 
@@ -500,15 +528,17 @@ namespace Primordia.Player
                 return false;
 
             _pulseCooldownRemaining = PulseCooldownDuration;
-            float baseAbsRadius = EconomyManager.Instance != null ? EconomyManager.Instance.AbsorptionRadius : 3.1f;
-            float vortexRadius = baseAbsRadius * 2.6f;
+            EconomyManager eco = EconomyManager.Instance;
+            int vortexLvl = VortexLevel;
+            float vortexRadius = eco != null ? eco.VortexRadius : 6.0f;
+            float pullPower = eco != null ? eco.VortexPullPower : 1.0f;
 
-            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            int stage = eco != null ? eco.CurrentTaxonomicStage : 0;
             Color primary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
             Color secondary = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
 
-            ShockwavePulseEffect.Instance?.SpawnVortexImplosion(transform, transform.position, vortexRadius, primary, secondary);
-            ResourceNodeManager.Instance?.TriggerVortexPulse(transform.position, vortexRadius);
+            ShockwavePulseEffect.Instance?.SpawnVortexImplosion(transform, transform.position, vortexRadius, primary, secondary, vortexLvl);
+            ResourceNodeManager.Instance?.TriggerVortexPulse(transform.position, vortexRadius, pullPower);
             PredatorManager.Instance?.TriggerVortexVulnerability(transform.position, vortexRadius);
             PrimordiaAudio.Instance?.PlayVortexImplosion();
             _squashTimer = 0.24f;
@@ -552,10 +582,24 @@ namespace Primordia.Player
 
             float squashZ = 1f;
             float squashXY = 1f;
-            if (_dashActiveTimer > 0f)
+            float dashLvlT = (DashLevel - 1) / 9f;
+            if (_dashChargeTimer > 0f)
             {
-                squashZ = 1.28f;
-                squashXY = 0.86f;
+                // Compresion elastica breve de carga antes de disparar el impulso
+                squashZ = 0.78f;
+                squashXY = 1.24f;
+            }
+            else if (_dashActiveTimer > 0f)
+            {
+                squashZ = Mathf.Lerp(1.24f, 1.52f, dashLvlT);
+                squashXY = Mathf.Lerp(0.86f, 0.73f, dashLvlT);
+            }
+            else if (_dashReboundTimer > 0f)
+            {
+                float u = _dashReboundTimer / 0.18f;
+                float bounce = Mathf.Sin(u * Mathf.PI * 1.5f) * u;
+                squashZ = 1f - bounce * 0.16f;
+                squashXY = 1f + bounce * 0.12f;
             }
             else if (_squashTimer > 0f)
             {
@@ -607,22 +651,33 @@ namespace Primordia.Player
                 }
             }
 
-            // Estela liquida reactiva + efecto prismatico en Diatomea / Sobrealimentacion
+            // Doble estela cromatica reactiva (nucleo primario + velo exterior acento)
             if (liquidTrail != null)
             {
                 float mRatio = motility / 14f;
-                float widthBonus = IsDashing ? 2.15f : (highFlow ? 1.55f : 1.0f);
-                liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (highFlow ? 1.25f : 1f);
-                liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.64f : 0.48f) * widthBonus;
+                float dashWidthFactor = IsDashing ? Mathf.Lerp(1.75f, 2.75f, dashLvlT) : (highFlow ? 1.55f : 1.0f);
+                liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (IsDashing ? Mathf.Lerp(1.1f, 1.5f, dashLvlT) : (highFlow ? 1.25f : 1f));
+                liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.60f : 0.44f) * dashWidthFactor;
 
-                // Estela tenida por especie: acento vivo durante Impulso/estela de succion, primario en crucero
                 Color trailStart = IsSlipstreaming
-                    ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.82f)
+                    ? new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.90f)
                     : (highFlow
-                        ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.62f)
-                        : new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.46f));
+                        ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.64f)
+                        : new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.48f));
                 liquidTrail.startColor = trailStart;
                 liquidTrail.endColor = new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0f);
+            }
+
+            if (outerLiquidTrail != null)
+            {
+                float mRatio = motility / 14f;
+                float outerWidth = IsSlipstreaming ? Mathf.Lerp(1.1f, 2.2f, dashLvlT) : (highFlow ? 1.05f : 0.65f);
+                outerLiquidTrail.time = Mathf.Lerp(0.65f, 1.55f, mRatio) * (IsSlipstreaming ? 1.35f : 1f);
+                outerLiquidTrail.widthMultiplier = (_activeScale >= 2 ? 1.05f : 0.78f) * outerWidth;
+                outerLiquidTrail.startColor = IsSlipstreaming
+                    ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.56f)
+                    : new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, highFlow ? 0.34f : 0.18f);
+                outerLiquidTrail.endColor = new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0f);
             }
 
             if (flowOverchargeParticles != null)
@@ -728,17 +783,18 @@ namespace Primordia.Player
                         }
                         break;
 
-                    case 1: // Arquea Flagelada: 6 flagelos largos tipo latigo ondulante
+                    case 1: // Arquea Flagelada: 6 flagelos largos tipo latigo ondulante (se pliegan y azotan en Dash)
                         if (archaeaFlagella != null)
                         {
-                            float rate = Mathf.Lerp(7.5f, 20f, speedFactor);
-                            float amp = Mathf.Lerp(14f, 38f, speedFactor);
+                            float fold = IsDashing ? 0.25f : 1.0f;
+                            float rate = IsDashing ? 28f : Mathf.Lerp(7.5f, 20f, speedFactor);
+                            float amp = IsDashing ? 48f : Mathf.Lerp(14f, 38f, speedFactor);
                             for (int i = 0; i < archaeaFlagella.Length; i++)
                             {
                                 Transform f = archaeaFlagella[i];
                                 if (f == null) continue;
                                 float side = (i % 2 == 0) ? -1f : 1f;
-                                float spread = side * (6f + (i / 2) * 10f);
+                                float spread = side * (6f + (i / 2) * 10f) * fold;
                                 float yaw = spread + Mathf.Sin(t * rate + i * 0.9f) * amp;
                                 f.localRotation = Quaternion.Euler(0f, yaw, 0f);
                             }
@@ -788,38 +844,42 @@ namespace Primordia.Player
                         }
                         break;
 
-                    case 1: // Medusa Cnidaria: contraccion ritmica de campana + 8 tentaculos sinuosos
-                        float contract = Mathf.Sin(t * (3.8f + speedFactor * 2.5f));
+                    case 1: // Medusa Cnidaria: contraccion ritmica de campana + 8 tentaculos sinuosos (plegados en Dash)
+                        float contract = Mathf.Sin(t * (IsDashing ? 11f : 3.8f + speedFactor * 2.5f));
                         if (medusaBell != null)
                         {
-                            float bellXZ = 1f + contract * 0.14f;
-                            float bellY = 1f - contract * 0.16f;
+                            float bellXZ = IsDashing ? 0.80f + contract * 0.08f : 1f + contract * 0.14f;
+                            float bellY = IsDashing ? 1.24f - contract * 0.08f : 1f - contract * 0.16f;
                             medusaBell.localScale = new Vector3(bellXZ, bellY, bellXZ);
                         }
                         if (medusaTentacles != null)
                         {
+                            float whipAmp = IsDashing ? 34f : (16f + speedFactor * 16f);
+                            float whipRate = IsDashing ? 14f : 5.2f;
                             for (int i = 0; i < medusaTentacles.Length; i++)
                             {
                                 Transform tent = medusaTentacles[i];
                                 if (tent == null) continue;
-                                float swayYaw = Mathf.Sin(t * 5.2f + i * 0.8f) * (16f + speedFactor * 16f);
-                                float swayPitch = Mathf.Cos(t * 4.1f + i * 0.6f) * 10f - 10f;
+                                float swayYaw = Mathf.Sin(t * whipRate + i * 0.8f) * whipAmp * (IsDashing ? 0.55f : 1f);
+                                float swayPitch = Mathf.Cos(t * 4.1f + i * 0.6f) * 10f - (IsDashing ? 28f : 10f);
                                 tent.localRotation = Quaternion.Euler(swayPitch, swayYaw, 0f);
                             }
                         }
                         break;
 
-                    case 2: // Nudibranquio Abisal: 10 cerata laterales bioluminiscentes ondeando
+                    case 2: // Nudibranquio Abisal: 10 cerata laterales bioluminiscentes ondeando (plegados hidrodinamicos en Dash)
                         if (nudibranchCerata != null)
                         {
+                            float rate = IsDashing ? 16f : (5.5f + speedFactor * 4f);
+                            float swept = IsDashing ? 12f : 32f;
                             for (int i = 0; i < nudibranchCerata.Length; i++)
                             {
                                 Transform c = nudibranchCerata[i];
                                 if (c == null) continue;
                                 float side = (i % 2 == 0) ? 1f : -1f;
                                 int pair = i / 2;
-                                float flap = Mathf.Sin(t * (5.5f + speedFactor * 4f) - pair * 0.7f) * 18f;
-                                c.localRotation = Quaternion.Euler(14f, side * (32f + flap), side * (-28f + flap * 0.6f));
+                                float flap = Mathf.Sin(t * rate - pair * 0.7f) * (IsDashing ? 26f : 18f);
+                                c.localRotation = Quaternion.Euler(IsDashing ? -18f : 14f, side * (swept + flap), side * (-28f + flap * 0.6f));
                             }
                         }
                         break;
@@ -827,14 +887,16 @@ namespace Primordia.Player
                     case 3: // Anomalocaris Primordial: onda viajera por 5 pares de aletas + apendices frontales
                         if (anomalocarisFins != null)
                         {
+                            float finRate = IsDashing ? 19f : (7.5f + speedFactor * 5.5f);
+                            float finAmp = IsDashing ? 36f : 24f;
                             for (int i = 0; i < anomalocarisFins.Length; i++)
                             {
                                 Transform fin = anomalocarisFins[i];
                                 if (fin == null) continue;
                                 float side = (i % 2 == 0) ? -1f : 1f;
                                 int pair = i / 2;
-                                float flapZ = Mathf.Sin(t * (7.5f + speedFactor * 5.5f) - pair * 0.85f) * 24f;
-                                fin.localRotation = Quaternion.Euler(0f, side * 8f, side * flapZ);
+                                float flapZ = Mathf.Sin(t * finRate - pair * 0.85f) * finAmp;
+                                fin.localRotation = Quaternion.Euler(0f, side * (IsDashing ? 24f : 8f), side * flapZ);
                             }
                         }
                         if (anomalocarisAppendages != null)
@@ -846,7 +908,7 @@ namespace Primordia.Player
                                 if (arm == null) continue;
                                 float side = i == 0 ? -1f : 1f;
                                 float osc = Mathf.Sin(t * 8f * snapMult + i) * 14f * snapMult;
-                                arm.localRotation = Quaternion.Euler(0f, side * (16f + osc), 0f);
+                                arm.localRotation = Quaternion.Euler(0f, side * ((IsDashing ? 4f : 16f) + osc), 0f);
                             }
                         }
                         break;

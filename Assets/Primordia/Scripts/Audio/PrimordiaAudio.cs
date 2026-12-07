@@ -18,14 +18,14 @@ namespace Primordia.Audio
 
         private static readonly float[] PentatonicHz =
         {
+            261.63f, // C4
+            293.66f, // D4
+            329.63f, // E4
+            392.00f, // G4
+            440.00f, // A4
             523.25f, // C5
             587.33f, // D5
-            659.25f, // E5
-            783.99f, // G5
-            880.00f, // A5
-            1046.50f, // C6
-            1174.66f, // D6
-            1318.51f  // E6
+            659.25f  // E5
         };
 
         private AudioSource _ambientSource;
@@ -52,7 +52,10 @@ namespace Primordia.Audio
         private AudioClip _predatorHitClip;
         private AudioClip _predatorDevourClip;
         private AudioClip _orbRecoverClip;
+        private AudioClip _leviathanCallClip;
+        private AudioClip _bichopediaChimeClip;
         private float _lastPopTime;
+        private float _lastAllyPopTime;
 
         public float AmbientVolume => ambientVolume;
         public float SfxVolume => sfxVolume;
@@ -99,7 +102,7 @@ namespace Primordia.Audio
         {
             float muteFactor = _muted ? 0f : 1f;
             if (_ambientSource != null)
-                _ambientSource.volume = 0.34f * ambientVolume * muteFactor;
+                _ambientSource.volume = 0.26f * ambientVolume * muteFactor;
             if (_sfxSource != null)
                 _sfxSource.volume = 0.85f * sfxVolume * muteFactor;
         }
@@ -125,21 +128,37 @@ namespace Primordia.Audio
             PlayLiquidPulse();
         }
 
-        public void PlayCollectPop(int tier, bool highFlow = false, int comboStep = 0)
+        public void PlayCollectPop(int tier, bool highFlow = false, int comboStep = 0, bool byPlayer = true)
         {
             if (_muted || _sfxSource == null) return;
-            if (Time.unscaledTime - _lastPopTime < 0.075f) return;
-            _lastPopTime = Time.unscaledTime;
+            float now = Time.unscaledTime;
+            if (byPlayer)
+            {
+                if (now - _lastPopTime < 0.085f) return;
+                _lastPopTime = now;
+            }
+            else
+            {
+                if (now - _lastAllyPopTime < 0.18f) return;
+                _lastAllyPopTime = now;
+            }
 
             int noteIdx = Mathf.Clamp(comboStep, 0, PentatonicHz.Length - 1);
             AudioClip clip = tier >= 3 ? _plasmidNotes[noteIdx] : (tier == 2 ? _arnNotes[noteIdx] : _atpNotes[noteIdx]);
             if (clip == null) return;
 
-            _sfxSource.pitch = 1.0f + Random.Range(-0.012f, 0.012f);
-            float gain = tier >= 3 ? 0.44f : (tier == 2 ? 0.36f : 0.30f);
-            _sfxSource.PlayOneShot(clip, gain * sfxVolume);
+            float baseGain = tier >= 3 ? 0.38f : (tier == 2 ? 0.30f : 0.25f);
+            if (!byPlayer)
+            {
+                _sfxSource.pitch = 0.76f + Random.Range(-0.02f, 0.02f);
+                _sfxSource.PlayOneShot(clip, baseGain * 0.22f * sfxVolume);
+                return;
+            }
+
+            _sfxSource.pitch = 1.0f + Random.Range(-0.015f, 0.015f);
+            _sfxSource.PlayOneShot(clip, baseGain * sfxVolume);
             if (highFlow && _flowHarmonicClip != null)
-                _sfxSource.PlayOneShot(_flowHarmonicClip, 0.16f * sfxVolume);
+                _sfxSource.PlayOneShot(_flowHarmonicClip, 0.11f * sfxVolume);
         }
 
         public void PlayEventAlert()
@@ -198,11 +217,27 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_uiSubtleClip, 0.45f * sfxVolume);
         }
 
-        public void PlayDashWhoosh()
+        public void PlayDashWhoosh(int dashLevel = 1)
         {
             if (_muted || _sfxSource == null || _dashWhooshClip == null) return;
-            _sfxSource.pitch = Random.Range(0.95f, 1.06f);
-            _sfxSource.PlayOneShot(_dashWhooshClip, 0.68f * sfxVolume);
+            float t = (Mathf.Clamp(dashLevel, 1, 10) - 1) / 9f;
+            _sfxSource.pitch = Mathf.Lerp(1.08f, 0.88f, t) + Random.Range(-0.02f, 0.02f);
+            float vol = Mathf.Lerp(0.56f, 0.88f, t);
+            _sfxSource.PlayOneShot(_dashWhooshClip, vol * sfxVolume);
+        }
+
+        public void PlayLeviathanCall()
+        {
+            if (_muted || _sfxSource == null || _leviathanCallClip == null) return;
+            _sfxSource.pitch = Random.Range(0.95f, 1.03f);
+            _sfxSource.PlayOneShot(_leviathanCallClip, 0.90f * sfxVolume);
+        }
+
+        public void PlayBichopediaRegister()
+        {
+            if (_muted || _sfxSource == null || _bichopediaChimeClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_bichopediaChimeClip, 0.44f * sfxVolume);
         }
 
         public void PlayMilestoneFanfare()
@@ -256,41 +291,46 @@ namespace Primordia.Audio
             for (int i = 0; i < PentatonicHz.Length; i++)
             {
                 float f = PentatonicHz[i];
-                _atpNotes[i] = CreatePentatonicDroplet($"Primordia_ATP_{i}", sr, f * 0.5f, 0.13f, warm: true);
-                _arnNotes[i] = CreatePentatonicDroplet($"Primordia_ARN_{i}", sr, f, 0.18f, warm: false);
-                _plasmidNotes[i] = CreatePentatonicPlasmid($"Primordia_Plasmid_{i}", sr, f, 0.26f);
+                _atpNotes[i] = CreatePentatonicDroplet($"Primordia_ATP_{i}", sr, f * 0.75f, 0.14f, warm: true);
+                _arnNotes[i] = CreatePentatonicDroplet($"Primordia_ARN_{i}", sr, f, 0.19f, warm: false);
+                _plasmidNotes[i] = CreatePentatonicPlasmid($"Primordia_Plasmid_{i}", sr, f, 0.28f);
             }
 
-            _flowHarmonicClip = CreateHarmonicPad("Primordia_FlowHarmonic", sr, new[] { 783.99f, 1046.50f }, 0.14f);
-            _eventAlertClip = CreateHarmonicPad("Primordia_EventAlert", sr, new[] { 392f, 523.25f, 659.25f }, 0.48f);
-            _drainPulseClip = CreateLiquidPulse("Primordia_CystDrainPulse", sr, 0.12f, 220f, 340f, 0.34f);
+            _flowHarmonicClip = CreateHarmonicPad("Primordia_FlowHarmonic", sr, new[] { 392.00f, 523.25f }, 0.14f);
+            _eventAlertClip = CreateHarmonicPad("Primordia_EventAlert", sr, new[] { 261.63f, 329.63f, 392.00f }, 0.48f);
+            _drainPulseClip = CreateLiquidPulse("Primordia_CystDrainPulse", sr, 0.12f, 180f, 260f, 0.30f);
             _cystBurstClip = CreateCystBurstShower("Primordia_CystBurst", sr, 0.85f);
             _mutationChordClip = CreateUpgradeImpactChord("Primordia_MutationChord", sr, 0.56f);
             _metamorphosisClip = CreateMetamorphosisChord("Primordia_Metamorphosis", sr, 1.45f);
             _scaleExpandClip = CreateScaleExpansionSweep("Primordia_ScaleExpand", sr, 2.2f);
-            _uiSubtleClip = CreateLiquidPulse("Primordia_UiClick", sr, 0.055f, 520f, 290f, 0.22f);
-            _dashWhooshClip = CreateDashSurgeClip("Primordia_DashWhoosh", sr, 0.26f);
-            _milestoneFanfareClip = CreateHarmonicPad("Primordia_MilestoneFanfare", sr, new[] { 261.63f, 329.63f, 392f, 523.25f, 783.99f }, 0.85f);
+            _uiSubtleClip = CreateLiquidPulse("Primordia_UiClick", sr, 0.055f, 360f, 210f, 0.20f);
+            _dashWhooshClip = CreateDashSurgeClip("Primordia_DashWhoosh", sr, 0.34f);
+            _milestoneFanfareClip = CreateHarmonicPad("Primordia_MilestoneFanfare", sr, new[] { 196.00f, 261.63f, 329.63f, 392.00f, 523.25f }, 0.85f);
             _vortexImplosionClip = CreateVortexImplosionClip("Primordia_VortexImplosion", sr, 0.92f);
-            _predatorWarningClip = CreateLiquidPulse("Primordia_PredatorWarn", sr, 0.22f, 580f, 290f, 0.52f);
-            _predatorHitClip = CreateLiquidPulse("Primordia_PredatorHit", sr, 0.26f, 210f, 75f, 0.68f);
+            _predatorWarningClip = CreateLiquidPulse("Primordia_PredatorWarn", sr, 0.22f, 410f, 210f, 0.46f);
+            _predatorHitClip = CreateLiquidPulse("Primordia_PredatorHit", sr, 0.26f, 190f, 68f, 0.68f);
             _predatorDevourClip = CreateUpgradeImpactChord("Primordia_PredatorDevour", sr, 0.62f);
-            _orbRecoverClip = CreatePentatonicDroplet("Primordia_OrbRecover", sr, 987.77f, 0.14f, warm: false);
+            _orbRecoverClip = CreatePentatonicDroplet("Primordia_OrbRecover", sr, 587.33f, 0.15f, warm: false);
+            _leviathanCallClip = CreateLeviathanCallClip("Primordia_LeviathanCall", sr, 2.35f);
+            _bichopediaChimeClip = CreateHarmonicPad("Primordia_BichopediaChime", sr, new[] { 392.00f, 523.25f }, 0.24f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
         {
             int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
             float[] data = new float[n];
+            double phase = 0.0;
             for (int i = 0; i < n; i++)
             {
-                float t = (float)i / sr;
                 float u = (float)i / n;
-                float attack = Mathf.Clamp01(u / 0.06f);
-                float env = attack * Mathf.Pow(1f - u, warm ? 2.4f : 2.8f);
-                float fundamental = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.72f;
-                float overtone = Mathf.Sin(2f * Mathf.PI * freq * (warm ? 1.5f : 2.0f) * t) * (warm ? 0.14f : 0.24f);
-                data[i] = Mathf.Clamp((fundamental + overtone) * env * 0.75f, -0.9f, 0.9f);
+                // Gota organica / marimba subacuatica: leve curvatura liquida al inicio sin pitido senoidal agudo
+                float fInst = freq * (u < 0.18f ? Mathf.Lerp(1.08f, 1.0f, u / 0.18f) : 1.0f);
+                phase += (2.0 * System.Math.PI * fInst) / sr;
+                float attack = Mathf.Clamp01(u / 0.075f);
+                float env = attack * Mathf.Pow(1f - u, warm ? 2.6f : 3.0f);
+                float fundamental = Mathf.Sin((float)phase) * 0.78f;
+                float overtone = Mathf.Sin((float)(phase * (warm ? 1.5 : 2.0))) * (warm ? 0.10f : 0.14f) * Mathf.Exp(-u * 6.0f);
+                data[i] = Mathf.Clamp((fundamental + overtone) * env * 0.68f, -0.9f, 0.9f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);
@@ -305,11 +345,11 @@ namespace Primordia.Audio
             {
                 float t = (float)i / sr;
                 float u = (float)i / n;
-                float env = Mathf.Clamp01(u / 0.04f) * Mathf.Pow(1f - u, 2.2f);
-                float v1 = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.50f;
-                float v2 = Mathf.Sin(2f * Mathf.PI * (freq * 1.498f) * t) * 0.30f;
-                float v3 = Mathf.Sin(2f * Mathf.PI * (freq * 2.0f) * t) * 0.20f;
-                data[i] = Mathf.Clamp((v1 + v2 + v3) * env * 0.80f, -0.9f, 0.9f);
+                float env = Mathf.Clamp01(u / 0.055f) * Mathf.Pow(1f - u, 2.4f);
+                float v1 = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.58f;
+                float v2 = Mathf.Sin(2f * Mathf.PI * (freq * 1.498f) * t) * 0.24f;
+                float v3 = Mathf.Sin(2f * Mathf.PI * (freq * 2.0f) * t) * 0.12f * Mathf.Exp(-u * 4.5f);
+                data[i] = Mathf.Clamp((v1 + v2 + v3) * env * 0.72f, -0.9f, 0.9f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);
@@ -410,17 +450,22 @@ namespace Primordia.Audio
         {
             int n = Mathf.RoundToInt(sr * dur);
             float[] data = new float[n];
-            float baseFreq = 55f;
+            float baseFreq = 52f;
+            float lp = 0f;
+            uint rng = 0x9E3779B9u;
             for (int i = 0; i < n; i++)
             {
                 float t = (float)i / sr;
                 float u = (float)i / n;
                 float mod = 0.65f + 0.35f * Mathf.Sin(2f * Mathf.PI * u * 2f);
-                float sub = Mathf.Sin(2f * Mathf.PI * baseFreq * t) * 0.36f;
-                float fifth = Mathf.Sin(2f * Mathf.PI * (baseFreq * 1.5f) * t + 0.4f) * 0.16f * mod;
-                float octave = Mathf.Sin(2f * Mathf.PI * (baseFreq * 2.0f) * t + 1.1f) * 0.11f;
-                float breath = Mathf.Sin(2f * Mathf.PI * (baseFreq * 3.0f) * t) * 0.05f * Mathf.Sin(2f * Mathf.PI * u);
-                data[i] = Mathf.Clamp((sub + fifth + octave + breath) * 0.45f, -0.9f, 0.9f);
+                float sub = Mathf.Sin(2f * Mathf.PI * baseFreq * t) * 0.30f;
+                float fifth = Mathf.Sin(2f * Mathf.PI * (baseFreq * 1.5f) * t + 0.4f) * 0.14f * mod;
+                float octave = Mathf.Sin(2f * Mathf.PI * (baseFreq * 2.0f) * t + 1.1f) * 0.07f;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.015f);
+                float currentFlow = lp * (0.12f + 0.06f * Mathf.Sin(2f * Mathf.PI * u));
+                data[i] = Mathf.Clamp((sub + fifth + octave + currentFlow) * 0.42f, -0.9f, 0.9f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);
@@ -504,19 +549,52 @@ namespace Primordia.Audio
 
         private static AudioClip CreateDashSurgeClip(string name, int sr, float dur)
         {
+            // Whoosh hidrodinamico con cuerpo (ruido de agua filtrado + pulso sub-grave, sin silbido agudo)
             int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
             float[] data = new float[n];
-            double phase = 0.0;
+            double subPhase = 0.0;
+            float lp1 = 0f;
+            float lp2 = 0f;
+            uint rng = 0x6A09E667u;
             for (int i = 0; i < n; i++)
             {
                 float u = (float)i / n;
-                float f = u < 0.35f
-                    ? Mathf.Lerp(190f, 420f, u / 0.35f)
-                    : Mathf.Lerp(420f, 160f, (u - 0.35f) / 0.65f);
-                phase += (2.0 * System.Math.PI * f) / sr;
-                float env = Mathf.Sin(Mathf.Min(1f, u * 7f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 3.8f);
-                float wave = Mathf.Sin((float)phase) * 0.68f + Mathf.Sin((float)phase * 2.02f) * 0.22f;
-                data[i] = Mathf.Clamp(wave * env * 0.52f, -0.95f, 0.95f);
+                float fSub = Mathf.Lerp(82f, 38f, Mathf.Sqrt(u));
+                subPhase += (2.0 * System.Math.PI * fSub) / sr;
+                float subEnv = Mathf.Clamp01(u / 0.08f) * Mathf.Exp(-u * 6.5f);
+                float sub = Mathf.Sin((float)subPhase) * subEnv * 0.56f;
+
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                float cutoff = Mathf.Lerp(0.16f, 0.035f, u);
+                lp1 = Mathf.Lerp(lp1, white, cutoff);
+                lp2 = Mathf.Lerp(lp2, lp1, 0.14f);
+                float rushEnv = Mathf.Sin(Mathf.Min(1f, u * 5.5f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - u, 1.55f);
+                float waterRush = lp2 * rushEnv * 0.85f;
+
+                data[i] = Mathf.Clamp(sub + waterRush, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateLeviathanCallClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double pSub = 0.0;
+            double pCall = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float fSub = Mathf.Lerp(50f, 34f, u);
+                float fCall = Mathf.Lerp(118f, 82f, Mathf.Pow(u, 0.8f));
+                pSub += (2.0 * System.Math.PI * fSub) / sr;
+                pCall += (2.0 * System.Math.PI * fCall) / sr;
+                float env = Mathf.Sin(Mathf.Min(1f, u * 4.5f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - u, 1.35f);
+                float s = Mathf.Sin((float)pSub) * 0.62f + Mathf.Sin((float)pCall) * 0.28f + Mathf.Sin((float)(pCall * 1.5)) * 0.10f;
+                data[i] = Mathf.Clamp(s * env * 0.84f, -0.95f, 0.95f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

@@ -18,6 +18,7 @@ namespace Primordia.Economy
         public static EconomyManager Instance { get; private set; }
 
         public const int TotalBranches = 6;
+        public const int MaxAbilityLevel = 10;
         private const float RateWindowSeconds = 5.0f;
         private const float FlowWindowSeconds = 2.8f;
         private const float MaxFlowMultiplier = 2.5f;
@@ -59,6 +60,53 @@ namespace Primordia.Economy
         public float FlowWindowNormalized => Mathf.Clamp01(_flowWindowRemaining / FlowWindowSeconds);
         public bool IsHighFlow => MetabolicFlowMultiplier >= 2.0f;
         public int CollectComboStep { get; private set; }
+
+        // Habilidades activas mejorables (independientes de Maestria 6/6)
+        public int DashAbilityLevel { get; private set; } = 1;
+        public int VortexAbilityLevel { get; private set; } = 1;
+
+        public float DashLevelT => (Mathf.Clamp(DashAbilityLevel, 1, MaxAbilityLevel) - 1) / (float)(MaxAbilityLevel - 1);
+        public float DashBaseCooldown => Mathf.Lerp(6.0f, 2.3f, DashLevelT);
+        public float DashDuration => Mathf.Lerp(0.24f, 0.56f, DashLevelT) * (HasMilestoneOsmosis ? 1.15f : 1.0f);
+        public float DashSpeedMultiplier => Mathf.Lerp(1.85f, 3.60f, DashLevelT) * (HasMilestoneOsmosis ? 1.12f : 1.0f);
+        public float DashSlipstreamDuration => Mathf.Lerp(0.35f, 1.05f, DashLevelT);
+
+        public float VortexLevelT => (Mathf.Clamp(VortexAbilityLevel, 1, MaxAbilityLevel) - 1) / (float)(MaxAbilityLevel - 1);
+        public float VortexBaseCooldown => Mathf.Lerp(11.0f, 4.2f, VortexLevelT);
+        public float VortexRadius => Mathf.Lerp(5.5f, 18.0f, VortexLevelT);
+        public float VortexPullPower => Mathf.Lerp(0.85f, 2.15f, VortexLevelT);
+        public int VortexSpiralArms => Mathf.RoundToInt(Mathf.Lerp(3f, 7f, VortexLevelT));
+
+        public double GetDashUpgradeCost() => DashAbilityLevel >= MaxAbilityLevel ? 0.0 : Math.Round(45.0 * Math.Pow(1.72, DashAbilityLevel - 1));
+        public double GetVortexUpgradeCost() => VortexAbilityLevel >= MaxAbilityLevel ? 0.0 : Math.Round(420.0 * Math.Pow(1.75, VortexAbilityLevel - 1));
+        public bool CanUpgradeDash => DashAbilityLevel < MaxAbilityLevel && Biomass >= GetDashUpgradeCost();
+        public bool CanUpgradeVortex => CurrentScaleIndex >= 2 && VortexAbilityLevel < MaxAbilityLevel && Biomass >= GetVortexUpgradeCost();
+
+        public event Action<bool, int> AbilityUpgraded;
+
+        public bool TryUpgradeDash()
+        {
+            if (DashAbilityLevel >= MaxAbilityLevel) return false;
+            double cost = GetDashUpgradeCost();
+            if (Biomass < cost) return false;
+            Biomass -= cost;
+            DashAbilityLevel++;
+            AbilityUpgraded?.Invoke(false, DashAbilityLevel);
+            EconomyUpdated?.Invoke();
+            return true;
+        }
+
+        public bool TryUpgradeVortex()
+        {
+            if (CurrentScaleIndex < 2 || VortexAbilityLevel >= MaxAbilityLevel) return false;
+            double cost = GetVortexUpgradeCost();
+            if (Biomass < cost) return false;
+            Biomass -= cost;
+            VortexAbilityLevel++;
+            AbilityUpgraded?.Invoke(true, VortexAbilityLevel);
+            EconomyUpdated?.Invoke();
+            return true;
+        }
 
         // Niveles por rama en la escala actual
         public int MotilityLevel => GetLevel(UpgradeBranchId.Motility);
@@ -653,11 +701,20 @@ namespace Primordia.Economy
             Array.Copy(_scale2Levels, s2, TotalBranches);
         }
 
-        public void ApplyLoadedState(double biomass, double totalBiomass, float playTimeSeconds, int[] s1, int[] s2)
+        public void ApplyLoadedState(
+            double biomass,
+            double totalBiomass,
+            float playTimeSeconds,
+            int[] s1,
+            int[] s2,
+            int dashAbilityLevel = 1,
+            int vortexAbilityLevel = 1)
         {
             Biomass = Math.Max(0.0, biomass);
             TotalBiomass = Math.Max(Biomass, totalBiomass);
             TotalPlayTimeSeconds = Mathf.Max(0f, playTimeSeconds);
+            DashAbilityLevel = Mathf.Clamp(dashAbilityLevel <= 0 ? 1 : dashAbilityLevel, 1, MaxAbilityLevel);
+            VortexAbilityLevel = Mathf.Clamp(vortexAbilityLevel <= 0 ? 1 : vortexAbilityLevel, 1, MaxAbilityLevel);
 
             if (s1 != null)
             {
@@ -685,6 +742,8 @@ namespace Primordia.Economy
             TotalBiomass = 0.0;
             TotalPlayTimeSeconds = 0f;
             CurrentScaleIndex = 1;
+            DashAbilityLevel = 1;
+            VortexAbilityLevel = 1;
             _flowCharge = 0f;
             _flowWindowRemaining = 0f;
             CollectComboStep = 0;

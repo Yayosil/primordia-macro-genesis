@@ -11,47 +11,139 @@ using Primordia.Visuals;
 namespace Primordia.Gameplay
 {
     /// <summary>
-    /// Depredadores biologicos justos y esquivables para Eras I y II:
-    /// - Era I: 3 Bacteriofagos (capside icosaedrica + fibras caudales)
-    /// - Era II: 4 Quetognatos (gusanos flecha con garfios cefalicos)
-    /// - Santuario: jamas entran ni atacan dentro de la Zona Central (r &lt; zone1Radius)
-    /// - Telegrafia: linea carmesi de 0.75s + zumbido antes de una embestida corta, luego 2.5s de recuperacion
-    /// - Golpe: ~2.5% de Biomasa; 50% se dispersa en 8 orbes recuperables (8s) estilo anillos + 2.5s de invulnerabilidad
-    /// - Caza: la forma apex de la Era (Diatomea / Anomalocaris) o el Vortice [Espacio] los vuelven vulnerables y devorables
+    /// Sistema de depredadores regulares y Leviatanes de siguiente Era para PRIMORDIA (Eras I y II, extensible):
+    /// - Dano real por contacto fisico contra cualquier depredador regular no-vulnerable
+    /// - 2 especies articuladas con animacion organica rica por Era (Era I: Bacteriofago + Ameba; Era II: Quetognato + Hidra)
+    /// - Aparicion progresiva segun tiempo transcurrido en la Era (tope 4 en Era I, 5 en Era II)
+    /// - Sistema estandar de Leviatanes de siguiente Era (180s / 420s, tope 2, trayectoria amplia sin perseguir, no devorables, sombra y estela)
     /// </summary>
     public class PredatorManager : MonoBehaviour
     {
         public static PredatorManager Instance { get; private set; }
 
-        public const float TelegraphSeconds = 0.75f;
+        public const float TelegraphSeconds = 0.72f;
         public const float LungeSeconds = 0.42f;
-        public const float RecoverSeconds = 2.5f;
-        public const float RespawnSeconds = 22f;
+        public const float RecoverSeconds = 2.15f;
+        public const float RespawnSeconds = 20f;
         public const float HitInvulnerabilitySeconds = 2.5f;
         public const float HitBiomassRatio = 0.025f;
-        public const int OrbsPerHit = 8;
         public const float OrbLifetime = 8f;
-        public const float VortexVulnerableSeconds = 4.0f;
+        public const float VortexVulnerableSeconds = 4.2f;
+
+        public const float FirstLeviathanDelaySeconds = 180f;
+        public const float SecondLeviathanDelaySeconds = 420f;
+        public const int MaxRegularPool = 5;
+        public const int MaxLeviathans = 2;
 
         private enum PredState { Patrol, Telegraph, Lunge, Recover, Dead }
+        private enum RegularSpecies { Phage, Amoeba, Chaetognath, Hydra }
 
-        private sealed class Predator
+        [Serializable]
+        public sealed class LeviathanProfile
         {
-            public GameObject go;
+            public int forScaleIndex;
+            public string codexId;
+            public string displayName;
+            public float baseScale;
+            public float cruiseSpeed;
+            public float contactRadius;
+            public bool isSegmentedArthropod;
+        }
+
+        private static readonly LeviathanProfile[] DefaultLeviathanProfiles =
+        {
+            new LeviathanProfile
+            {
+                forScaleIndex = 1,
+                codexId = "l1_metazoan_colossus",
+                displayName = "Coloso Metazoo",
+                baseScale = 4.0f,
+                cruiseSpeed = 2.75f,
+                contactRadius = 2.85f,
+                isSegmentedArthropod = false
+            },
+            new LeviathanProfile
+            {
+                forScaleIndex = 2,
+                codexId = "l2_eurypterid_colossus",
+                displayName = "Coloso Eurípterido",
+                baseScale = 4.4f,
+                cruiseSpeed = 3.25f,
+                contactRadius = 3.0f,
+                isSegmentedArthropod = true
+            }
+        };
+
+        private sealed class RegularPredator
+        {
+            public GameObject root;
             public Transform tf;
-            public MeshRenderer mr;
+            public RegularSpecies species;
+            public readonly List<MeshRenderer> renderers = new List<MeshRenderer>(16);
             public MaterialPropertyBlock mpb;
             public LineRenderer warnLine;
             public Material warnMat;
+
+            // Sub-rigs articulados
+            public GameObject phageRig;
+            public Transform phageCapsid;
+            public Transform phageSheath;
+            public readonly Transform[] phageLegs = new Transform[6];
+
+            public GameObject amoebaRig;
+            public Transform amoebaCore;
+            public readonly Transform[] amoebaPseudopods = new Transform[5];
+
+            public GameObject chaetRig;
+            public readonly Transform[] chaetSegments = new Transform[5];
+            public readonly Transform[] chaetJaws = new Transform[2];
+
+            public GameObject hydraRig;
+            public Transform hydraBody;
+            public readonly Transform[] hydraTentacles = new Transform[7];
+
             public PredState state;
             public float timer;
             public float attackCooldown;
             public float vulnerableTimer;
+            public float wakeTimer;
             public Vector3 patrolTarget;
             public Vector3 lungeDir;
             public Vector3 velocity;
             public Vector3 vortexPull;
             public float phase;
+        }
+
+        private sealed class LeviathanActor
+        {
+            public GameObject root;
+            public Transform tf;
+            public LeviathanProfile profile;
+            public MaterialPropertyBlock mpb;
+            public Transform shadowTf;
+            public readonly List<MeshRenderer> bodyRenderers = new List<MeshRenderer>(32);
+
+            // Era I: Coloso Metazoo (campana + costillas + 7 tentaculos x 4 segs + 2 aletas)
+            public GameObject medusaRig;
+            public Transform medusaBell;
+            public readonly Transform[] medusaRibs = new Transform[8];
+            public readonly Transform[] medusaFins = new Transform[2];
+            public readonly Transform[][] medusaTentacles = new Transform[7][];
+
+            // Era II: Coloso Euripterido (cabeza + 2 antenas + 8 placas + 12 remos/patas)
+            public GameObject arthropodRig;
+            public Transform headTf;
+            public readonly Transform[] antennae = new Transform[2];
+            public readonly Transform[] plates = new Transform[8];
+            public readonly Transform[] paddles = new Transform[12];
+            public readonly Vector3[] trailHistory = new Vector3[48];
+            public int historyHead;
+
+            public bool active;
+            public float angle;
+            public float angularSpeed;
+            public float phase;
+            public float wakeTimer;
         }
 
         private sealed class Orb
@@ -66,18 +158,48 @@ namespace Primordia.Gameplay
             public bool homing;
         }
 
+        [Header("Assets Procedurales")]
         [SerializeField] private Mesh bacteriophageMesh;
         [SerializeField] private Mesh chaetognathMesh;
         [SerializeField] private Material predatorMaterial;
+        [SerializeField] private Material amoebaMaterial;
+        [SerializeField] private Material leviathanMaterial;
+        [SerializeField] private Material shadowMaterial;
 
-        private readonly List<Predator> _predators = new List<Predator>(4);
-        private readonly List<Orb> _orbs = new List<Orb>(24);
+        [SerializeField] private Mesh phageCapsidMesh;
+        [SerializeField] private Mesh phageSheathMesh;
+        [SerializeField] private Mesh phageLegMesh;
+        [SerializeField] private Mesh amoebaCoreMesh;
+        [SerializeField] private Mesh amoebaPseudopodMesh;
+        [SerializeField] private Mesh chaetSegmentMesh;
+        [SerializeField] private Mesh chaetFinSegmentMesh;
+        [SerializeField] private Mesh chaetJawMesh;
+        [SerializeField] private Mesh hydraBodyMesh;
+        [SerializeField] private Mesh flagellumMesh;
+        [SerializeField] private Mesh sphereMesh;
+        [SerializeField] private Mesh discMesh;
+        [SerializeField] private Mesh leviathanBellMesh;
+        [SerializeField] private Mesh leviathanFinMesh;
+        [SerializeField] private Mesh eurypteridHeadMesh;
+        [SerializeField] private Mesh eurypteridSegmentMesh;
+        [SerializeField] private Mesh eurypteridPaddleMesh;
+
+        private readonly List<RegularPredator> _predators = new List<RegularPredator>(MaxRegularPool);
+        private readonly List<LeviathanActor> _leviathans = new List<LeviathanActor>(MaxLeviathans);
+        private readonly List<Orb> _orbs = new List<Orb>(30);
+        private ParticleSystem _wakeParticles;
+
         private Transform _root;
-        private Mesh _orbMesh;
         private Material _orbMaterial;
         private ScaleConfig _cfg;
         private int _scaleIndex = 1;
         private bool _initialized;
+        private bool _leviathanNotifiedThisEra;
+        private int _targetActiveFromTimer = 2;
+
+        public float EraElapsedSeconds { get; private set; }
+        public int TotalDevoured { get; private set; }
+        public int TotalHitsTaken { get; private set; }
 
         public int ActivePredatorCount
         {
@@ -85,7 +207,18 @@ namespace Primordia.Gameplay
             {
                 int c = 0;
                 for (int i = 0; i < _predators.Count; i++)
-                    if (_predators[i].state != PredState.Dead && _predators[i].go.activeSelf) c++;
+                    if (_predators[i].state != PredState.Dead && _predators[i].root.activeSelf) c++;
+                return c;
+            }
+        }
+
+        public int ActiveLeviathanCount
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _leviathans.Count; i++)
+                    if (_leviathans[i].active) c++;
                 return c;
             }
         }
@@ -100,17 +233,10 @@ namespace Primordia.Gameplay
             }
         }
 
-        public int TotalDevoured { get; private set; }
-        public int TotalHitsTaken { get; private set; }
-
-        /// <summary>Texto flotante en mundo (texto, posicion, color).</summary>
         public event Action<string, Vector3, Color> PopupRequested;
-
-        /// <summary>Primer encuentro con un depredador (titulo, dato cientifico).</summary>
         public event Action<string, string> PredatorDiscovered;
-
-        /// <summary>Notificacion breve (golpe recibido / depredador devorado).</summary>
         public event Action<string, Color> ToastRequested;
+        public event Action<string, string> LeviathanEntered;
 
         private void Awake()
         {
@@ -130,6 +256,38 @@ namespace Primordia.Gameplay
             predatorMaterial = predMat;
         }
 
+        public void InitializeExtendedAssets(
+            Mesh phageCap, Mesh phageSh, Mesh phageLg,
+            Mesh amoebaC, Mesh amoebaP,
+            Mesh chaetS, Mesh chaetFinS, Mesh chaetJ,
+            Mesh hydraB, Mesh flagM, Mesh sphM, Mesh dscM,
+            Mesh levBell, Mesh levFin,
+            Mesh euryHead, Mesh eurySeg, Mesh euryPad,
+            Material predMat, Material amoMat, Material levMat, Material shadMat)
+        {
+            phageCapsidMesh = phageCap;
+            phageSheathMesh = phageSh;
+            phageLegMesh = phageLg;
+            amoebaCoreMesh = amoebaC;
+            amoebaPseudopodMesh = amoebaP;
+            chaetSegmentMesh = chaetS;
+            chaetFinSegmentMesh = chaetFinS;
+            chaetJawMesh = chaetJ;
+            hydraBodyMesh = hydraB;
+            flagellumMesh = flagM;
+            sphereMesh = sphM;
+            discMesh = dscM;
+            leviathanBellMesh = levBell;
+            leviathanFinMesh = levFin;
+            eurypteridHeadMesh = euryHead;
+            eurypteridSegmentMesh = eurySeg;
+            eurypteridPaddleMesh = euryPad;
+            predatorMaterial = predMat;
+            amoebaMaterial = amoMat;
+            leviathanMaterial = levMat;
+            shadowMaterial = shadMat;
+        }
+
         private void EnsureInitialized()
         {
             if (_initialized) return;
@@ -142,75 +300,311 @@ namespace Primordia.Gameplay
                 _root = r.transform;
             }
 
-            if (bacteriophageMesh == null) bacteriophageMesh = ProceduralMeshFactory.CreateBacteriophageMesh(1.0f);
-            if (chaetognathMesh == null) chaetognathMesh = ProceduralMeshFactory.CreateChaetognathMesh(1.0f);
+            EnsureMeshesAndMaterials();
+            BuildWakeParticles();
+
+            for (int i = 0; i < MaxRegularPool; i++)
+                _predators.Add(CreateRegularPredator(i));
+            for (int i = 0; i < MaxLeviathans; i++)
+                _leviathans.Add(CreateLeviathanActor(i));
+            for (int i = 0; i < 30; i++)
+                _orbs.Add(CreateOrb(i));
+        }
+
+        private void EnsureMeshesAndMaterials()
+        {
+            if (sphereMesh == null)
+            {
+                var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                sphereMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+                DestroyImmediate(tmp);
+            }
+            if (discMesh == null) discMesh = ProceduralMeshFactory.CreateDiscMesh(1.0f, 36);
+            if (flagellumMesh == null) flagellumMesh = ProceduralMeshFactory.CreateTaperedFlagellumMesh(1.1f, 0.065f, 12, 8);
+            if (phageCapsidMesh == null) phageCapsidMesh = ProceduralMeshFactory.CreatePhageCapsidMesh(1.0f);
+            if (phageSheathMesh == null) phageSheathMesh = ProceduralMeshFactory.CreatePhageSheathMesh(1.0f);
+            if (phageLegMesh == null) phageLegMesh = ProceduralMeshFactory.CreatePhageLegMesh(1.0f);
+            if (amoebaCoreMesh == null) amoebaCoreMesh = ProceduralMeshFactory.CreateAmoebaCoreMesh(1.0f);
+            if (amoebaPseudopodMesh == null) amoebaPseudopodMesh = ProceduralMeshFactory.CreateAmoebaPseudopodMesh(1.0f);
+            if (chaetSegmentMesh == null) chaetSegmentMesh = ProceduralMeshFactory.CreateChaetognathSegmentMesh(0.20f, 0.44f, false);
+            if (chaetFinSegmentMesh == null) chaetFinSegmentMesh = ProceduralMeshFactory.CreateChaetognathSegmentMesh(0.18f, 0.46f, true);
+            if (chaetJawMesh == null) chaetJawMesh = ProceduralMeshFactory.CreateChaetognathJawMesh(1.0f);
+            if (hydraBodyMesh == null) hydraBodyMesh = ProceduralMeshFactory.CreateHydraBodyMesh(1.0f);
+            if (leviathanBellMesh == null) leviathanBellMesh = ProceduralMeshFactory.CreateLeviathanMedusaBellMesh(1.0f, 0.85f);
+            if (leviathanFinMesh == null) leviathanFinMesh = ProceduralMeshFactory.CreateAnomalocarisFinMesh(0.70f, 0.34f);
+            if (eurypteridHeadMesh == null) eurypteridHeadMesh = ProceduralMeshFactory.CreateEurypteridHeadMesh(1.0f);
+            if (eurypteridSegmentMesh == null) eurypteridSegmentMesh = ProceduralMeshFactory.CreateEurypteridSegmentMesh(0.56f, 0.42f);
+            if (eurypteridPaddleMesh == null) eurypteridPaddleMesh = ProceduralMeshFactory.CreateEurypteridPaddleMesh(1.0f);
 
             Shader organism = Shader.Find("Primordia/MicrobeOrganism");
             if (predatorMaterial == null && organism != null)
             {
-                predatorMaterial = new Material(organism);
-                predatorMaterial.enableInstancing = true;
+                predatorMaterial = new Material(organism) { enableInstancing = true };
+                predatorMaterial.SetColor("_MembraneColor", new Color(0.52f, 0.08f, 0.14f, 0.94f));
+                predatorMaterial.SetColor("_RimColor", PrimordiaPalette.PredatorCrimson);
+                predatorMaterial.SetColor("_CoreColor", PrimordiaPalette.PredatorVolcanic);
+            }
+            if (amoebaMaterial == null && organism != null)
+            {
+                amoebaMaterial = new Material(organism) { enableInstancing = true };
+                amoebaMaterial.SetColor("_MembraneColor", new Color(0.68f, 0.16f, 0.08f, 0.72f));
+                amoebaMaterial.SetColor("_RimColor", PrimordiaPalette.AmoebaAmber);
+                amoebaMaterial.SetColor("_CoreColor", PrimordiaPalette.AmoebaCore);
+            }
+            if (leviathanMaterial == null && organism != null)
+            {
+                leviathanMaterial = new Material(organism) { enableInstancing = true };
+                leviathanMaterial.SetColor("_MembraneColor", new Color(0.14f, 0.24f, 0.42f, 0.78f));
+                leviathanMaterial.SetColor("_RimColor", PrimordiaPalette.Leviathan1Rib);
+                leviathanMaterial.SetColor("_CoreColor", PrimordiaPalette.Leviathan1Bell);
+                leviathanMaterial.SetFloat("_EmissionGain", 1.25f);
+            }
+            if (shadowMaterial == null)
+            {
+                Shader sp = Shader.Find("Primordia/SoftParticle");
+                if (sp != null)
+                {
+                    shadowMaterial = new Material(sp);
+                    shadowMaterial.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                    shadowMaterial.SetColor("_BaseColor", new Color(0.01f, 0.02f, 0.03f, 0.65f));
+                    shadowMaterial.SetFloat("_HdrScale", 0.35f);
+                    shadowMaterial.SetFloat("_MaxHdr", 0.5f);
+                    shadowMaterial.SetFloat("_Softness", 2.4f);
+                }
             }
             if (_orbMaterial == null && organism != null)
-            {
-                _orbMaterial = new Material(organism);
-                _orbMaterial.enableInstancing = true;
-            }
-
-            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            _orbMesh = sphere.GetComponent<MeshFilter>().sharedMesh;
-            Collider col = sphere.GetComponent<Collider>();
-            if (col != null) DestroyImmediate(col);
-            DestroyImmediate(sphere);
-
-            for (int i = 0; i < 4; i++)
-                _predators.Add(CreatePredator(i));
-            for (int i = 0; i < 24; i++)
-                _orbs.Add(CreateOrb(i));
+                _orbMaterial = new Material(organism) { enableInstancing = true };
         }
 
-        private Predator CreatePredator(int idx)
+        private void BuildWakeParticles()
         {
-            var go = new GameObject($"Predator_{idx}");
+            var go = new GameObject("PredatorWakeParticles");
             go.transform.SetParent(_root, false);
-            go.AddComponent<MeshFilter>().sharedMesh = bacteriophageMesh;
+            _wakeParticles = go.AddComponent<ParticleSystem>();
+            _wakeParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            var main = _wakeParticles.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.90f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 2.5f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.36f);
+            main.maxParticles = 320;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var em = _wakeParticles.emission;
+            em.enabled = false;
+
+            var colorLife = _wakeParticles.colorOverLifetime;
+            colorLife.enabled = true;
+            Gradient g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0.80f, 0f), new GradientAlphaKey(0f, 1f) }
+            );
+            colorLife.color = g;
+
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            Shader sp = Shader.Find("Primordia/SoftParticle");
+            if (sp != null)
+            {
+                Material m = new Material(sp);
+                m.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_HdrScale", 1.15f);
+                m.SetFloat("_MaxHdr", 1.45f);
+                renderer.sharedMaterial = m;
+            }
+        }
+
+        private static MeshRenderer AddPart(string name, Transform parent, Mesh mesh, Material mat, Vector3 pos, Vector3 scale, List<MeshRenderer> collector = null)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = predatorMaterial;
+            mr.sharedMaterial = mat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
+            collector?.Add(mr);
+            return mr;
+        }
 
+        private RegularPredator CreateRegularPredator(int idx)
+        {
+            var root = new GameObject($"Predator_{idx}");
+            root.transform.SetParent(_root, false);
+            var rp = new RegularPredator
+            {
+                root = root,
+                tf = root.transform,
+                mpb = new MaterialPropertyBlock(),
+                state = PredState.Dead,
+                phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f)
+            };
+
+            // 1. Sub-rig Bacteriofago (capside + vaina contractil + 6 patas articuladas)
+            rp.phageRig = new GameObject("PhageRig");
+            rp.phageRig.transform.SetParent(root.transform, false);
+            rp.phageCapsid = AddPart("Capsid", rp.phageRig.transform, phageCapsidMesh, predatorMaterial, new Vector3(0f, 0.42f, 0.10f), Vector3.one, rp.renderers).transform;
+            rp.phageSheath = AddPart("SyringeSheath", rp.phageRig.transform, phageSheathMesh, predatorMaterial, new Vector3(0f, 0.02f, 0f), Vector3.one, rp.renderers).transform;
+            for (int l = 0; l < 6; l++)
+            {
+                float yaw = (l / 6f) * 360f + 30f;
+                var leg = AddPart($"Leg_{l}", rp.phageRig.transform, phageLegMesh, predatorMaterial, new Vector3(0f, -0.18f, 0f), Vector3.one, rp.renderers).transform;
+                leg.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                rp.phageLegs[l] = leg;
+            }
+
+            // 2. Sub-rig Ameba Fagocitica (nucleo irregular + 5 pseudopodos estirables)
+            rp.amoebaRig = new GameObject("AmoebaRig");
+            rp.amoebaRig.transform.SetParent(root.transform, false);
+            rp.amoebaCore = AddPart("AmoebaCore", rp.amoebaRig.transform, amoebaCoreMesh, amoebaMaterial, Vector3.zero, Vector3.one * 1.1f, rp.renderers).transform;
+            for (int p = 0; p < 5; p++)
+            {
+                var pod = AddPart($"Pseudopod_{p}", rp.amoebaRig.transform, amoebaPseudopodMesh, amoebaMaterial, Vector3.zero, Vector3.one, rp.renderers).transform;
+                rp.amoebaPseudopods[p] = pod;
+            }
+
+            // 3. Sub-rig Quetognato (5 segmentos en onda S + 2 mandibulas articuladas)
+            rp.chaetRig = new GameObject("ChaetognathRig");
+            rp.chaetRig.transform.SetParent(root.transform, false);
+            for (int s = 0; s < 5; s++)
+            {
+                Mesh segM = (s == 1 || s == 3) ? chaetFinSegmentMesh : chaetSegmentMesh;
+                float taper = s == 0 ? 1.15f : Mathf.Lerp(1.0f, 0.62f, s / 4f);
+                var seg = AddPart($"Segment_{s}", rp.chaetRig.transform, segM, predatorMaterial, new Vector3(0f, 0f, 0.68f - s * 0.34f), Vector3.one * taper, rp.renderers).transform;
+                rp.chaetSegments[s] = seg;
+            }
+            for (int j = 0; j < 2; j++)
+            {
+                float side = j == 0 ? -1f : 1f;
+                var jaw = AddPart($"Jaw_{j}", rp.chaetSegments[0], chaetJawMesh, predatorMaterial, new Vector3(side * 0.12f, 0f, 0.16f), new Vector3(side, 1f, 1f), rp.renderers).transform;
+                rp.chaetJaws[j] = jaw;
+            }
+
+            // 4. Sub-rig Hidra Cazadora (cuerpo tubular estriado + corona de 7 tentaculos articulados)
+            rp.hydraRig = new GameObject("HydraRig");
+            rp.hydraRig.transform.SetParent(root.transform, false);
+            rp.hydraBody = AddPart("HydraStalk", rp.hydraRig.transform, hydraBodyMesh, predatorMaterial, Vector3.zero, Vector3.one, rp.renderers).transform;
+            for (int t = 0; t < 7; t++)
+            {
+                float ang = (t / 7f) * Mathf.PI * 2f;
+                var tent = AddPart($"HydraTentacle_{t}", rp.hydraRig.transform, flagellumMesh, predatorMaterial,
+                    new Vector3(Mathf.Cos(ang) * 0.18f, Mathf.Sin(ang) * 0.14f, 0.42f), Vector3.one * 0.95f, rp.renderers).transform;
+                rp.hydraTentacles[t] = tent;
+            }
+
+            // Linea de telegrafia carmesi
             var lineGo = new GameObject("TelegraphLine");
-            lineGo.transform.SetParent(go.transform, false);
+            lineGo.transform.SetParent(root.transform, false);
             var lr = lineGo.AddComponent<LineRenderer>();
             lr.positionCount = 2;
             lr.useWorldSpace = true;
-            lr.startWidth = 0.16f;
-            lr.endWidth = 0.05f;
+            lr.startWidth = 0.15f;
+            lr.endWidth = 0.04f;
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lr.receiveShadows = false;
             Material lineMat = CreateTransparentUnlit(new Color(PrimordiaPalette.PredatorCrimson.r, PrimordiaPalette.PredatorCrimson.g, PrimordiaPalette.PredatorCrimson.b, 0.65f));
             lr.sharedMaterial = lineMat;
             lineGo.SetActive(false);
+            rp.warnLine = lr;
+            rp.warnMat = lineMat;
 
-            go.SetActive(false);
-            return new Predator
+            root.SetActive(false);
+            return rp;
+        }
+
+        private LeviathanActor CreateLeviathanActor(int idx)
+        {
+            var root = new GameObject($"Leviathan_{idx}");
+            root.transform.SetParent(_root, false);
+            var act = new LeviathanActor
             {
-                go = go,
-                tf = go.transform,
-                mr = mr,
+                root = root,
+                tf = root.transform,
                 mpb = new MaterialPropertyBlock(),
-                warnLine = lr,
-                warnMat = lineMat,
-                state = PredState.Dead,
-                phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f)
+                phase = idx * 2.1f
             };
+
+            // Sombra proyectada en el fondo
+            var shad = AddPart("FloorShadow", root.transform, discMesh, shadowMaterial, new Vector3(0f, -0.35f, 0f), new Vector3(1.45f, 1f, 1.85f));
+            act.shadowTf = shad.transform;
+
+            // Rig 1: Coloso Metazoo (campana con costillas luminosas + 2 aletas + 7 tentaculos multi-segmentados)
+            act.medusaRig = new GameObject("ColossusMedusaRig");
+            act.medusaRig.transform.SetParent(root.transform, false);
+            act.medusaBell = AddPart("ColossusBell", act.medusaRig.transform, leviathanBellMesh, leviathanMaterial, new Vector3(0f, 0.18f, 0.25f), Vector3.one, act.bodyRenderers).transform;
+            act.medusaBell.localRotation = Quaternion.Euler(48f, 0f, 0f);
+
+            for (int r = 0; r < 8; r++)
+            {
+                float ang = (r / 8f) * Mathf.PI * 2f;
+                var rib = AddPart($"RibNode_{r}", act.medusaBell, sphereMesh, leviathanMaterial,
+                    new Vector3(Mathf.Cos(ang) * 0.72f, 0.42f, Mathf.Sin(ang) * 0.72f), Vector3.one * 0.16f, act.bodyRenderers).transform;
+                act.medusaRibs[r] = rib;
+            }
+            for (int f = 0; f < 2; f++)
+            {
+                float side = f == 0 ? -1f : 1f;
+                var fin = AddPart($"ColossusFin_{f}", act.medusaRig.transform, leviathanFinMesh, leviathanMaterial,
+                    new Vector3(side * 0.68f, 0.05f, -0.15f), new Vector3(side * 1.25f, 1.1f, 1.25f), act.bodyRenderers).transform;
+                act.medusaFins[f] = fin;
+            }
+            for (int t = 0; t < 7; t++)
+            {
+                float ang = (t / 7f) * Mathf.PI * 2f;
+                act.medusaTentacles[t] = new Transform[4];
+                Transform parentT = act.medusaRig.transform;
+                Vector3 localStart = new Vector3(Mathf.Cos(ang) * 0.44f, Mathf.Sin(ang) * 0.26f, -0.18f);
+                for (int s = 0; s < 4; s++)
+                {
+                    var seg = AddPart($"Tent_{t}_Seg_{s}", parentT, flagellumMesh, leviathanMaterial,
+                        s == 0 ? localStart : new Vector3(0f, 0f, -0.78f), Vector3.one * (0.95f - s * 0.14f), act.bodyRenderers).transform;
+                    act.medusaTentacles[t][s] = seg;
+                    parentT = seg;
+                }
+            }
+
+            // Rig 2: Coloso Euripterido (cabeza + 2 antenas + 8 placas articuladas + 12 remos/patas)
+            act.arthropodRig = new GameObject("ColossusEurypteridRig");
+            act.arthropodRig.transform.SetParent(root.transform, false);
+            act.headTf = AddPart("ArthropodHead", act.arthropodRig.transform, eurypteridHeadMesh, leviathanMaterial, Vector3.zero, Vector3.one * 1.1f, act.bodyRenderers).transform;
+            for (int a = 0; a < 2; a++)
+            {
+                float side = a == 0 ? -1f : 1f;
+                var ant = AddPart($"Antenna_{a}", act.headTf, flagellumMesh, leviathanMaterial,
+                    new Vector3(side * 0.22f, 0.08f, 0.45f), new Vector3(0.5f, 0.5f, 0.9f), act.bodyRenderers).transform;
+                ant.localRotation = Quaternion.Euler(0f, side * 145f, 0f);
+                act.antennae[a] = ant;
+            }
+            for (int p = 0; p < 8; p++)
+            {
+                float taper = Mathf.Lerp(1.0f, 0.42f, p / 7f);
+                var seg = AddPart($"TergitePlate_{p}", root.transform, eurypteridSegmentMesh, leviathanMaterial,
+                    new Vector3(0f, 0f, -(p + 1) * 0.44f), Vector3.one * taper, act.bodyRenderers).transform;
+                act.plates[p] = seg;
+            }
+            for (int k = 0; k < 12; k++)
+            {
+                int pair = k / 2;
+                float side = (k % 2 == 0) ? -1f : 1f;
+                Transform anchor = pair == 0 ? act.headTf : act.plates[Mathf.Min(5, pair - 1)];
+                var pad = AddPart($"Paddle_{k}", anchor, eurypteridPaddleMesh, leviathanMaterial,
+                    new Vector3(side * 0.36f, -0.02f, 0f), new Vector3(side * (pair == 0 ? 1.15f : 0.85f), 1f, 1f), act.bodyRenderers).transform;
+                act.paddles[k] = pad;
+            }
+
+            root.SetActive(false);
+            return act;
         }
 
         private Orb CreateOrb(int idx)
         {
             var go = new GameObject($"RecoverableOrb_{idx}");
             go.transform.SetParent(_root, false);
-            go.AddComponent<MeshFilter>().sharedMesh = _orbMesh;
+            go.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = _orbMaterial;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -242,59 +636,99 @@ namespace Primordia.Gameplay
             EnsureInitialized();
             _scaleIndex = Mathf.Clamp(scaleIndex, 1, 2);
             _cfg = cfg;
+            EraElapsedSeconds = 0f;
+            _leviathanNotifiedThisEra = false;
+            _targetActiveFromTimer = 2;
 
             for (int i = 0; i < _orbs.Count; i++)
                 DeactivateOrb(_orbs[i]);
 
-            int count = _scaleIndex >= 2 ? 4 : 3;
-            Mesh mesh = _scaleIndex >= 2 ? chaetognathMesh : bacteriophageMesh;
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                _leviathans[i].active = false;
+                _leviathans[i].root.SetActive(false);
+            }
+
+            int eraMax = MaxPredatorsForScale;
             for (int i = 0; i < _predators.Count; i++)
             {
-                Predator p = _predators[i];
-                p.go.GetComponent<MeshFilter>().sharedMesh = mesh;
-                p.warnLine.gameObject.SetActive(false);
-                if (i < count)
-                {
-                    SpawnPredator(p, RandomPointInHuntBand());
-                }
+                RegularPredator rp = _predators[i];
+                rp.warnLine.gameObject.SetActive(false);
+                AssignSpeciesRig(rp, i);
+
+                if (i < _targetActiveFromTimer && i < eraMax)
+                    SpawnPredator(rp, RandomPointInHuntBand());
                 else
                 {
-                    p.state = PredState.Dead;
-                    p.timer = float.MaxValue;
-                    p.go.SetActive(false);
+                    rp.state = PredState.Dead;
+                    rp.timer = float.MaxValue;
+                    rp.root.SetActive(false);
                 }
             }
         }
 
-        private float SanctuaryRadius => (_cfg != null ? _cfg.zone1Radius : 10.5f) + 0.8f;
-        private float OuterRadius => (_cfg != null ? _cfg.playableRadius : 26f) - 1.4f;
+        private void AssignSpeciesRig(RegularPredator rp, int slotIdx)
+        {
+            bool alt = (slotIdx % 2) == 1;
+            rp.species = _scaleIndex >= 2
+                ? (alt ? RegularSpecies.Hydra : RegularSpecies.Chaetognath)
+                : (alt ? RegularSpecies.Amoeba : RegularSpecies.Phage);
+
+            rp.phageRig.SetActive(rp.species == RegularSpecies.Phage);
+            rp.amoebaRig.SetActive(rp.species == RegularSpecies.Amoeba);
+            rp.chaetRig.SetActive(rp.species == RegularSpecies.Chaetognath);
+            rp.hydraRig.SetActive(rp.species == RegularSpecies.Hydra);
+        }
+
+        private int MaxPredatorsForScale => _scaleIndex >= 2 ? 5 : 4;
+        private float SanctuaryRadius => (_cfg != null ? _cfg.zone1Radius : 10.5f) + 0.6f;
+        private float OuterRadius => (_cfg != null ? _cfg.playableRadius : 26f) - 1.2f;
         private float PlaneY => _cfg != null ? _cfg.playPlaneHeight : 0.25f;
-        private float PredatorScale => _scaleIndex >= 2 ? 1.25f : 1.05f;
-        private float PatrolSpeed => _scaleIndex >= 2 ? 3.4f : 2.6f;
-        private float DetectRadius => _scaleIndex >= 2 ? 9.0f : 7.0f;
-        private float LungeDistance => _scaleIndex >= 2 ? 8.0f : 6.2f;
-        private float HitRadius => _scaleIndex >= 2 ? 1.35f : 1.05f;
-        private string CodexId => _scaleIndex >= 2 ? "p2_chaetognath" : "p1_phage";
+        private float PredatorScale => _scaleIndex >= 2 ? 1.28f : 1.08f;
+        private float PatrolSpeed => _scaleIndex >= 2 ? 4.1f : 3.2f;
+        private float DetectRadius => _scaleIndex >= 2 ? 9.8f : 7.8f;
+        private float LungeDistance => _scaleIndex >= 2 ? 8.6f : 6.8f;
+        private float ContactHitRadius => _scaleIndex >= 2 ? 1.55f : 1.25f;
+
+        private string GetCodexId(RegularSpecies sp)
+        {
+            return sp switch
+            {
+                RegularSpecies.Amoeba => "p1_amoeba",
+                RegularSpecies.Chaetognath => "p2_chaetognath",
+                RegularSpecies.Hydra => "p2_hydra",
+                _ => "p1_phage"
+            };
+        }
+
+        private static LeviathanProfile GetProfileForScale(int scaleIndex)
+        {
+            for (int i = 0; i < DefaultLeviathanProfiles.Length; i++)
+                if (DefaultLeviathanProfiles[i].forScaleIndex == scaleIndex)
+                    return DefaultLeviathanProfiles[i];
+            return DefaultLeviathanProfiles[DefaultLeviathanProfiles.Length - 1];
+        }
 
         private Vector3 RandomPointInHuntBand()
         {
             float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-            float r = UnityEngine.Random.Range(SanctuaryRadius + 1.5f, Mathf.Max(SanctuaryRadius + 2f, OuterRadius));
+            float r = UnityEngine.Random.Range(SanctuaryRadius + 1.2f, Mathf.Max(SanctuaryRadius + 2f, OuterRadius));
             return new Vector3(Mathf.Cos(ang) * r, PlaneY, Mathf.Sin(ang) * r);
         }
 
-        private void SpawnPredator(Predator p, Vector3 pos)
+        private void SpawnPredator(RegularPredator p, Vector3 pos)
         {
             p.state = PredState.Patrol;
             p.timer = 0f;
-            p.attackCooldown = UnityEngine.Random.Range(1.5f, 3.5f);
+            p.attackCooldown = UnityEngine.Random.Range(1.0f, 2.5f);
             p.vulnerableTimer = 0f;
+            p.wakeTimer = 0f;
             p.velocity = Vector3.zero;
             p.vortexPull = Vector3.zero;
             p.patrolTarget = RandomPointInHuntBand();
             p.tf.position = ClampToHuntBand(pos);
             p.tf.localScale = Vector3.one * PredatorScale;
-            p.go.SetActive(true);
+            p.root.SetActive(true);
             ApplyPredatorVisual(p, 0f);
         }
 
@@ -308,7 +742,7 @@ namespace Primordia.Gameplay
             return new Vector3(xz.x, PlaneY, xz.y);
         }
 
-        /// <summary>F6 (Director): invoca o reposiciona un depredador en la zona media cerca del jugador.</summary>
+        /// <summary>F6 (Director): invoca o reposiciona un depredador regular en zona media.</summary>
         public void SpawnOrSummonNearMidZone()
         {
             EnsureInitialized();
@@ -322,18 +756,76 @@ namespace Primordia.Gameplay
             float midR = Mathf.Lerp(SanctuaryRadius + 1.5f, OuterRadius, 0.35f);
             Vector3 target = new Vector3(dir.x * midR, PlaneY, dir.y * midR);
 
-            int count = _scaleIndex >= 2 ? 4 : 3;
-            Predator chosen = null;
-            for (int i = 0; i < count && i < _predators.Count; i++)
+            int maxForEra = MaxPredatorsForScale;
+            RegularPredator chosen = null;
+            for (int i = 0; i < maxForEra && i < _predators.Count; i++)
             {
                 if (_predators[i].state == PredState.Dead) { chosen = _predators[i]; break; }
             }
             if (chosen == null && _predators.Count > 0) chosen = _predators[0];
             if (chosen == null) return;
 
-            chosen.go.GetComponent<MeshFilter>().sharedMesh = _scaleIndex >= 2 ? chaetognathMesh : bacteriophageMesh;
             SpawnPredator(chosen, target + new Vector3(UnityEngine.Random.Range(-1.5f, 1.5f), 0f, UnityEngine.Random.Range(-1.5f, 1.5f)));
-            chosen.attackCooldown = 0.6f;
+            chosen.attackCooldown = 0.5f;
+        }
+
+        /// <summary>F5 (Director): invoca al instante un Leviatan de la siguiente Era.</summary>
+        public bool SpawnLeviathanDebug()
+        {
+            EnsureInitialized();
+            if (_cfg == null && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+                ConfigureForScale(ScaleSpaceManager.Instance.ActiveScaleIndex, ScaleSpaceManager.Instance.ActiveRig.Config);
+
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                if (!_leviathans[i].active)
+                    return ActivateLeviathan(_leviathans[i], UnityEngine.Random.Range(0f, Mathf.PI * 2f));
+            }
+            return ActivateLeviathan(_leviathans[0], UnityEngine.Random.Range(0f, Mathf.PI * 2f));
+        }
+
+        public void GetActiveLeviathanPositions(List<Vector3> buffer)
+        {
+            if (buffer == null) return;
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                if (_leviathans[i].active && _leviathans[i].tf != null)
+                    buffer.Add(_leviathans[i].tf.position);
+            }
+        }
+
+        private bool ActivateLeviathan(LeviathanActor act, float startAngle)
+        {
+            if (act == null || _cfg == null) return false;
+            LeviathanProfile prof = GetProfileForScale(_scaleIndex);
+            act.profile = prof;
+            act.active = true;
+            act.angle = startAngle;
+            act.angularSpeed = prof.cruiseSpeed / Mathf.Max(8f, (_cfg.zone1Radius + OuterRadius) * 0.5f);
+            act.wakeTimer = 0f;
+
+            act.medusaRig.SetActive(!prof.isSegmentedArthropod);
+            act.arthropodRig.SetActive(prof.isSegmentedArthropod);
+            for (int p = 0; p < act.plates.Length; p++)
+                if (act.plates[p] != null) act.plates[p].gameObject.SetActive(prof.isSegmentedArthropod);
+
+            Vector3 spawnPos = EvaluateLeviathanPath(act, startAngle);
+            act.tf.position = spawnPos;
+            act.tf.localScale = Vector3.one * prof.baseScale;
+            for (int h = 0; h < act.trailHistory.Length; h++)
+                act.trailHistory[h] = spawnPos;
+            act.historyHead = 0;
+            act.root.SetActive(true);
+
+            BiologicalCodex.Discover(prof.codexId);
+            PrimordiaAudio.Instance?.PlayLeviathanCall();
+
+            if (!_leviathanNotifiedThisEra)
+            {
+                _leviathanNotifiedThisEra = true;
+                LeviathanEntered?.Invoke("PRESENCIA COLOSAL DETECTADA · ORGANISMO DE SIGUIENTE ERA", prof.displayName);
+            }
+            return true;
         }
 
         // ------------------------------------------------------------------ Vortice (Era II)
@@ -343,8 +835,8 @@ namespace Primordia.Gameplay
             float reach = radius * 1.15f;
             for (int i = 0; i < _predators.Count; i++)
             {
-                Predator p = _predators[i];
-                if (p.state == PredState.Dead || !p.go.activeSelf) continue;
+                RegularPredator p = _predators[i];
+                if (p.state == PredState.Dead || !p.root.activeSelf) continue;
                 Vector3 to = center - p.tf.position;
                 to.y = 0f;
                 float d = to.magnitude;
@@ -372,20 +864,49 @@ namespace Primordia.Gameplay
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
+            EraElapsedSeconds += dt;
+            UpdateProgressiveSpawns();
+
             PlayerOrganismController player = PlayerOrganismController.Instance;
             EconomyManager eco = EconomyManager.Instance;
             Vector3 playerPos = player != null ? player.transform.position : Vector3.zero;
             float playerR = new Vector2(playerPos.x, playerPos.z).magnitude;
-            bool playerInSanctuary = playerR < (_cfg.zone1Radius);
+            bool playerInSanctuary = playerR < _cfg.zone1Radius;
             bool apex = eco != null && eco.IsApexFormInCurrentEra;
 
             for (int i = 0; i < _predators.Count; i++)
-                UpdatePredator(_predators[i], dt, player, playerPos, playerInSanctuary, apex);
+                UpdateRegularPredator(_predators[i], dt, player, playerPos, playerInSanctuary, apex);
+
+            for (int i = 0; i < _leviathans.Count; i++)
+                UpdateLeviathan(_leviathans[i], dt, player, playerPos, playerInSanctuary);
 
             UpdateOrbs(dt, player, playerPos, eco);
         }
 
-        private void UpdatePredator(Predator p, float dt, PlayerOrganismController player, Vector3 playerPos, bool playerInSanctuary, bool apex)
+        private void UpdateProgressiveSpawns()
+        {
+            int desired = _scaleIndex >= 2
+                ? (EraElapsedSeconds >= 280f ? 5 : (EraElapsedSeconds >= 175f ? 4 : (EraElapsedSeconds >= 85f ? 3 : 2)))
+                : (EraElapsedSeconds >= 195f ? 4 : (EraElapsedSeconds >= 90f ? 3 : 2));
+
+            desired = Mathf.Min(desired, MaxPredatorsForScale);
+            if (desired > _targetActiveFromTimer)
+            {
+                for (int idx = _targetActiveFromTimer; idx < desired && idx < _predators.Count; idx++)
+                {
+                    if (_predators[idx].state == PredState.Dead)
+                        SpawnPredator(_predators[idx], RandomPointInHuntBand());
+                }
+                _targetActiveFromTimer = desired;
+            }
+
+            if (EraElapsedSeconds >= FirstLeviathanDelaySeconds && ActiveLeviathanCount == 0 && _leviathans.Count > 0)
+                ActivateLeviathan(_leviathans[0], 0.8f);
+            if (EraElapsedSeconds >= SecondLeviathanDelaySeconds && ActiveLeviathanCount == 1 && _leviathans.Count > 1 && !_leviathans[1].active)
+                ActivateLeviathan(_leviathans[1], 3.9f);
+        }
+
+        private void UpdateRegularPredator(RegularPredator p, float dt, PlayerOrganismController player, Vector3 playerPos, bool playerInSanctuary, bool apex)
         {
             if (p.state == PredState.Dead)
             {
@@ -393,7 +914,6 @@ namespace Primordia.Gameplay
                 p.timer -= dt;
                 if (p.timer <= 0f)
                 {
-                    // Reaparece lejos del jugador, siempre fuera del santuario
                     Vector3 pos = RandomPointInHuntBand();
                     for (int tries = 0; tries < 6 && Vector3.Distance(pos, playerPos) < DetectRadius + 3f; tries++)
                         pos = RandomPointInHuntBand();
@@ -410,13 +930,27 @@ namespace Primordia.Gameplay
             toPlayer.y = 0f;
             float distPlayer = toPlayer.magnitude;
 
-            // Primer encuentro -> Codice
-            if (distPlayer < DetectRadius + 2f && !BiologicalCodex.IsDiscovered(CodexId))
+            if (distPlayer < DetectRadius + 2.5f)
             {
-                BiologicalCodex.Discover(CodexId);
-                CodexEntry entry = BiologicalCodex.GetEntry(CodexId);
-                if (entry != null)
-                    PredatorDiscovered?.Invoke(entry.Title, entry.ScientificFact);
+                string cid = GetCodexId(p.species);
+                if (!BiologicalCodex.IsDiscovered(cid))
+                {
+                    BiologicalCodex.Discover(cid);
+                    CodexEntry entry = BiologicalCodex.GetEntry(cid);
+                    if (entry != null)
+                        PredatorDiscovered?.Invoke(entry.Title, entry.ScientificFact);
+                }
+            }
+
+            // Dano real por contacto directo con CUALQUIER depredador regular no-vulnerable
+            if (!vulnerable && player != null && !player.IsInvulnerable && !playerInSanctuary && distPlayer < ContactHitRadius)
+            {
+                p.lungeDir = distPlayer > 0.01f ? toPlayer / distPlayer : p.tf.forward;
+                ApplyHitToPlayer(p.tf.position, p.lungeDir, player, playerPos, isLeviathan: false);
+                p.state = PredState.Recover;
+                p.timer = RecoverSeconds;
+                p.warnLine.gameObject.SetActive(false);
+                p.velocity = -p.lungeDir * 3.0f;
             }
 
             Vector3 desiredVel = Vector3.zero;
@@ -424,7 +958,6 @@ namespace Primordia.Gameplay
 
             if (vulnerable)
             {
-                // Huida torpe: el jugador apex/vortice puede alcanzarlos con facilidad
                 if (p.state == PredState.Telegraph || p.state == PredState.Lunge)
                 {
                     p.state = PredState.Recover;
@@ -462,10 +995,9 @@ namespace Primordia.Gameplay
                     case PredState.Telegraph:
                     {
                         p.timer -= dt;
-                        // Sigue apuntando suavemente durante la telegrafia (esquivable con un paso lateral o Impulso)
                         if (distPlayer > 0.01f)
-                            p.lungeDir = Vector3.Slerp(p.lungeDir, toPlayer / distPlayer, 1f - Mathf.Exp(-4.0f * dt)).normalized;
-                        desiredVel = Vector3.zero;
+                            p.lungeDir = Vector3.Slerp(p.lungeDir, toPlayer / distPlayer, 1f - Mathf.Exp(-4.5f * dt)).normalized;
+                        desiredVel = -p.lungeDir * 0.45f; // ligero retroceso tenso antes de embestir
 
                         if (playerInSanctuary)
                         {
@@ -486,9 +1018,13 @@ namespace Primordia.Gameplay
                         p.timer -= dt;
                         desiredVel = p.lungeDir * (LungeDistance / LungeSeconds);
                         p.velocity = desiredVel;
-                        if (player != null && !player.IsInvulnerable && distPlayer < HitRadius && !playerInSanctuary)
-                            ApplyHitToPlayer(p, player, playerPos);
-                        if (p.timer <= 0f && p.state == PredState.Lunge)
+                        p.wakeTimer -= dt;
+                        if (p.wakeTimer <= 0f)
+                        {
+                            p.wakeTimer = 0.045f;
+                            EmitWakeParticle(p.tf.position, -p.lungeDir, PrimordiaPalette.PredatorCrimson, 0.24f);
+                        }
+                        if (p.timer <= 0f)
                         {
                             p.state = PredState.Recover;
                             p.timer = RecoverSeconds;
@@ -502,7 +1038,7 @@ namespace Primordia.Gameplay
                         if (p.timer <= 0f)
                         {
                             p.state = PredState.Patrol;
-                            p.attackCooldown = UnityEngine.Random.Range(1.2f, 2.4f);
+                            p.attackCooldown = UnityEngine.Random.Range(0.9f, 2.0f);
                             p.patrolTarget = RandomPointInHuntBand();
                         }
                         break;
@@ -510,16 +1046,15 @@ namespace Primordia.Gameplay
                 }
             }
 
-            // Integracion de movimiento
             if (p.state == PredState.Lunge && !vulnerable)
                 p.velocity = desiredVel;
             else
-                p.velocity = Vector3.Lerp(p.velocity, desiredVel, 1f - Mathf.Exp(-4.5f * dt));
+                p.velocity = Vector3.Lerp(p.velocity, desiredVel, 1f - Mathf.Exp(-5.0f * dt));
 
             Vector3 next = p.tf.position + (p.velocity + p.vortexPull) * dt;
             p.vortexPull *= Mathf.Exp(-2.2f * dt);
             next = ClampToHuntBand(next);
-            next.y = PlaneY + Mathf.Sin(Time.time * 2.0f + p.phase) * 0.08f;
+            next.y = PlaneY + Mathf.Sin(Time.time * 2.2f + p.phase) * 0.08f;
             p.tf.position = next;
 
             Vector3 faceDir = p.state == PredState.Telegraph ? p.lungeDir : p.velocity;
@@ -527,15 +1062,16 @@ namespace Primordia.Gameplay
             if (faceDir.sqrMagnitude > 0.01f)
             {
                 Quaternion look = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
-                if (_scaleIndex >= 2)
-                    look *= Quaternion.Euler(0f, Mathf.Sin(Time.time * 9f + p.phase) * (p.state == PredState.Lunge ? 4f : 14f), 0f);
-                p.tf.rotation = Quaternion.Slerp(p.tf.rotation, look, 1f - Mathf.Exp(-9f * dt));
+                p.tf.rotation = Quaternion.Slerp(p.tf.rotation, look, 1f - Mathf.Exp(-10f * dt));
             }
+
+            // Squash / stretch de anticipacion y animacion especifica de cada una de las 4 especies
+            AnimateRegularSpecies(p, vulnerable);
 
             // Linea de telegrafia carmesi
             if (p.state == PredState.Telegraph && p.warnLine != null)
             {
-                Vector3 a = p.tf.position + Vector3.up * 0.15f;
+                Vector3 a = p.tf.position + Vector3.up * 0.16f;
                 Vector3 b = a + p.lungeDir * LungeDistance;
                 p.warnLine.SetPosition(0, a);
                 p.warnLine.SetPosition(1, b);
@@ -545,13 +1081,12 @@ namespace Primordia.Gameplay
                 if (p.warnMat != null)
                 {
                     Color c = PrimordiaPalette.PredatorCrimson;
-                    c.a = Mathf.Lerp(0.30f, 0.85f, u) * flicker;
+                    c.a = Mathf.Lerp(0.32f, 0.88f, u) * flicker;
                     p.warnMat.SetColor("_BaseColor", c);
                 }
             }
 
-            // Devorar al contacto si es vulnerable
-            if (vulnerable && player != null && distPlayer < HitRadius + 0.45f)
+            if (vulnerable && player != null && distPlayer < ContactHitRadius + 0.45f)
             {
                 DevourPredator(p);
                 return;
@@ -560,24 +1095,137 @@ namespace Primordia.Gameplay
             ApplyPredatorVisual(p, vulnerable ? 1f : 0f);
         }
 
-        private void ApplyPredatorVisual(Predator p, float vulnerable01)
+        private void AnimateRegularSpecies(RegularPredator p, bool vulnerable)
         {
-            if (p.mr == null || p.mpb == null) return;
-            Color baseCol = _scaleIndex >= 2 ? PrimordiaPalette.PredatorVolcanic : PrimordiaPalette.PredatorCrimson;
-            float boost = 0.55f;
+            float t = Time.time + p.phase;
+            float speedNorm = Mathf.Clamp01(p.velocity.magnitude / 12f);
+
+            // Squash & stretch de anticipacion/embestida
+            float sZ = 1f;
+            float sXY = 1f;
+            if (p.state == PredState.Telegraph)
+            {
+                float u = 1f - Mathf.Clamp01(p.timer / TelegraphSeconds);
+                sZ = Mathf.Lerp(1f, 0.78f, u);
+                sXY = Mathf.Lerp(1f, 1.20f, u);
+            }
+            else if (p.state == PredState.Lunge)
+            {
+                sZ = 1.32f;
+                sXY = 0.84f;
+            }
+            p.tf.localScale = new Vector3(PredatorScale * sXY, PredatorScale * sXY, PredatorScale * sZ);
+
+            switch (p.species)
+            {
+                case RegularSpecies.Phage:
+                {
+                    float pulse = 1f + 0.12f * Mathf.Sin(t * (p.state == PredState.Telegraph ? 18f : 4.5f));
+                    if (p.phageCapsid != null) p.phageCapsid.localScale = Vector3.one * pulse;
+                    if (p.phageSheath != null)
+                    {
+                        float sheathY = p.state == PredState.Telegraph ? 0.65f : (p.state == PredState.Lunge ? 1.35f : 1.0f);
+                        p.phageSheath.localScale = new Vector3(1.1f - (sheathY - 1f) * 0.25f, sheathY, 1.1f - (sheathY - 1f) * 0.25f);
+                    }
+                    float rowRate = p.state == PredState.Lunge ? 20f : 6.5f + speedNorm * 6f;
+                    for (int l = 0; l < 6; l++)
+                    {
+                        Transform leg = p.phageLegs[l];
+                        if (leg == null) continue;
+                        float baseYaw = (l / 6f) * 360f + 30f;
+                        float pitch = (p.state == PredState.Telegraph ? -22f : Mathf.Sin(t * rowRate + l * 1.05f) * 20f);
+                        leg.localRotation = Quaternion.Euler(pitch, baseYaw, 0f);
+                    }
+                    if (p.state == PredState.Patrol && UnityEngine.Random.value < 0.06f)
+                        EmitWakeParticle(p.tf.position, Vector3.up, PrimordiaPalette.PredatorCrimson, 0.14f);
+                    break;
+                }
+                case RegularSpecies.Amoeba:
+                {
+                    if (p.amoebaCore != null)
+                    {
+                        float w = 1f + 0.14f * Mathf.Sin(t * 5.2f);
+                        p.amoebaCore.localScale = new Vector3(w * 1.1f, 1.1f / Mathf.Sqrt(w), (2f - w) * 1.1f);
+                    }
+                    for (int i = 0; i < 5; i++)
+                    {
+                        Transform pod = p.amoebaPseudopods[i];
+                        if (pod == null) continue;
+                        float baseYaw = Mathf.Lerp(-72f, 72f, i / 4f);
+                        float stretch = 0.78f + 0.42f * Mathf.Sin(t * (p.state == PredState.Lunge ? 14f : 4.6f) + i * 1.3f);
+                        float reach = p.state == PredState.Lunge ? stretch * 1.45f : stretch;
+                        float flare = p.state == PredState.Lunge ? 0.45f : 1.0f;
+                        pod.localRotation = Quaternion.Euler(Mathf.Sin(t * 3.5f + i) * 8f, baseYaw * flare, 0f);
+                        pod.localScale = new Vector3(1.1f - reach * 0.15f, 1f, reach);
+                    }
+                    break;
+                }
+                case RegularSpecies.Chaetognath:
+                {
+                    float sWaveRate = 7.5f + speedNorm * 10f;
+                    for (int s = 0; s < 5; s++)
+                    {
+                        Transform seg = p.chaetSegments[s];
+                        if (seg == null) continue;
+                        float amp = Mathf.Lerp(4f, 22f, s / 4f) * (vulnerable ? 0.7f : 1f);
+                        float yaw = Mathf.Sin(t * sWaveRate - s * 0.85f) * amp;
+                        seg.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                    }
+                    float jawOpen = p.state == PredState.Telegraph ? 42f : (p.state == PredState.Lunge ? 10f : 16f + 6f * Mathf.Sin(t * 4f));
+                    for (int j = 0; j < 2; j++)
+                    {
+                        Transform jaw = p.chaetJaws[j];
+                        if (jaw == null) continue;
+                        float side = j == 0 ? -1f : 1f;
+                        jaw.localRotation = Quaternion.Euler(0f, side * jawOpen, 0f);
+                    }
+                    break;
+                }
+                case RegularSpecies.Hydra:
+                {
+                    if (p.hydraBody != null)
+                    {
+                        float jet = Mathf.Sin(t * (p.state == PredState.Lunge ? 15f : 4.8f));
+                        p.hydraBody.localScale = new Vector3(1f - jet * 0.14f, 1f - jet * 0.14f, 1f + jet * 0.18f);
+                    }
+                    float tentSpread = p.state == PredState.Telegraph ? 42f : (p.state == PredState.Lunge ? 14f : 26f);
+                    for (int i = 0; i < 7; i++)
+                    {
+                        Transform tent = p.hydraTentacles[i];
+                        if (tent == null) continue;
+                        float ang = (i / 7f) * 360f;
+                        float whip = Mathf.Sin(t * 7.5f + i * 0.9f) * 18f;
+                        tent.localRotation = Quaternion.Euler(tentSpread + whip, ang, 0f);
+                    }
+                    break;
+                }
+            }
+        }
+
+        private void ApplyPredatorVisual(RegularPredator p, float vulnerable01)
+        {
+            if (p.mpb == null) return;
+            Color baseCol = p.species switch
+            {
+                RegularSpecies.Amoeba => PrimordiaPalette.AmoebaAmber,
+                RegularSpecies.Chaetognath => PrimordiaPalette.PredatorVolcanic,
+                RegularSpecies.Hydra => PrimordiaPalette.HydraCrimson,
+                _ => PrimordiaPalette.PredatorCrimson
+            };
+            float boost = 0.62f;
             Color tint = baseCol;
 
             if (vulnerable01 > 0.5f)
             {
                 float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 7.5f + p.phase);
                 tint = Color.Lerp(PrimordiaPalette.PredatorVulnerable, Color.white, pulse * 0.18f);
-                boost = 0.55f + pulse * 0.45f;
+                boost = 0.65f + pulse * 0.45f;
             }
             else if (p.state == PredState.Telegraph)
             {
                 float flash = Mathf.Abs(Mathf.Sin(Time.time * 20f));
-                tint = Color.Lerp(baseCol, PrimordiaPalette.Hex("#FFE0E6"), flash * 0.35f);
-                boost = 0.9f + flash * 0.5f;
+                tint = Color.Lerp(baseCol, PrimordiaPalette.Hex("#FFE0E6"), flash * 0.38f);
+                boost = 0.95f + flash * 0.50f;
             }
             else if (p.state == PredState.Recover)
             {
@@ -587,12 +1235,187 @@ namespace Primordia.Gameplay
 
             p.mpb.SetColor("_InstanceTint", tint);
             p.mpb.SetFloat("_InstanceBoost", boost);
-            p.mr.SetPropertyBlock(p.mpb);
+            for (int i = 0; i < p.renderers.Count; i++)
+                if (p.renderers[i] != null) p.renderers[i].SetPropertyBlock(p.mpb);
         }
 
-        // ------------------------------------------------------------------ Golpe y orbes
+        // ------------------------------------------------------------------ Leviatanes (Siguiente Era)
 
-        private void ApplyHitToPlayer(Predator p, PlayerOrganismController player, Vector3 playerPos)
+        private Vector3 EvaluateLeviathanPath(LeviathanActor act, float ang)
+        {
+            // Trayectoria amplia fluida que rodea sin bloquear el centro de aparicion
+            float minR = Mathf.Max(7.2f, _cfg.zone1Radius * 0.72f);
+            float maxR = Mathf.Max(minR + 4f, OuterRadius - 2.2f);
+            float rMod = 0.5f + 0.5f * Mathf.Sin(ang * 2.0f + act.phase);
+            float r = Mathf.Lerp(minR, maxR, rMod);
+            float y = PlaneY + 0.42f + Mathf.Sin(Time.time * 1.1f + act.phase) * 0.14f;
+            return new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+        }
+
+        private void UpdateLeviathan(LeviathanActor act, float dt, PlayerOrganismController player, Vector3 playerPos, bool playerInSanctuary)
+        {
+            if (!act.active || act.profile == null) return;
+
+            act.angle += act.angularSpeed * dt;
+            Vector3 prevPos = act.tf.position;
+            Vector3 targetPos = EvaluateLeviathanPath(act, act.angle);
+            Vector3 moveDelta = targetPos - prevPos;
+            moveDelta.y = 0f;
+            act.tf.position = targetPos;
+
+            if (moveDelta.sqrMagnitude > 0.0001f)
+            {
+                Quaternion look = Quaternion.LookRotation(moveDelta.normalized, Vector3.up);
+                act.tf.rotation = Quaternion.Slerp(act.tf.rotation, look, 1f - Mathf.Exp(-3.5f * dt));
+            }
+
+            // Mantener sombra pegada al lecho submarino debajo del Leviatan
+            if (act.shadowTf != null)
+            {
+                Vector3 wp = act.tf.position;
+                act.shadowTf.position = new Vector3(wp.x, PlaneY - 0.14f, wp.z);
+            }
+
+            float t = Time.time + act.phase;
+            if (!act.profile.isSegmentedArthropod)
+            {
+                // Coloso Metazoo (Era I -> anticipo Era II): pulsacion de campana, onda en costillas y 7 tentaculos articulados
+                float contract = Mathf.Sin(t * 1.9f);
+                if (act.medusaBell != null)
+                    act.medusaBell.localScale = new Vector3(1f + contract * 0.13f, 1f - contract * 0.14f, 1f + contract * 0.13f);
+
+                for (int r = 0; r < act.medusaRibs.Length; r++)
+                {
+                    Transform rib = act.medusaRibs[r];
+                    if (rib == null) continue;
+                    float wave = 0.85f + 0.45f * Mathf.Sin(t * 4.2f - r * 0.55f);
+                    rib.localScale = Vector3.one * (0.15f * wave);
+                }
+                for (int f = 0; f < act.medusaFins.Length; f++)
+                {
+                    Transform fin = act.medusaFins[f];
+                    if (fin == null) continue;
+                    float side = f == 0 ? -1f : 1f;
+                    fin.localRotation = Quaternion.Euler(0f, side * 12f, side * Mathf.Sin(t * 3.1f + f) * 22f);
+                }
+                for (int tent = 0; tent < act.medusaTentacles.Length; tent++)
+                {
+                    Transform[] chain = act.medusaTentacles[tent];
+                    if (chain == null) continue;
+                    for (int s = 0; s < chain.Length; s++)
+                    {
+                        if (chain[s] == null) continue;
+                        float yaw = Mathf.Sin(t * 3.4f - s * 0.8f + tent * 0.65f) * (14f + s * 6f);
+                        float pitch = Mathf.Cos(t * 2.5f - s * 0.7f + tent) * (8f + s * 4f);
+                        chain[s].localRotation = Quaternion.Euler(pitch, yaw, 0f);
+                    }
+                }
+            }
+            else
+            {
+                // Coloso Euripterido (Era II -> anticipo Era III): historial sinuoso de 8 placas + remos metacronicos
+                act.historyHead = (act.historyHead + 1) % act.trailHistory.Length;
+                act.trailHistory[act.historyHead] = act.tf.position;
+
+                for (int a = 0; a < act.antennae.Length; a++)
+                {
+                    if (act.antennae[a] == null) continue;
+                    float side = a == 0 ? -1f : 1f;
+                    act.antennae[a].localRotation = Quaternion.Euler(0f, side * (145f + Mathf.Sin(t * 4.0f + a) * 18f), 0f);
+                }
+
+                for (int p = 0; p < act.plates.Length; p++)
+                {
+                    Transform pl = act.plates[p];
+                    if (pl == null) continue;
+                    int histIdx = (act.historyHead - (p + 1) * 4 + act.trailHistory.Length) % act.trailHistory.Length;
+                    Vector3 segPos = act.trailHistory[histIdx];
+                    Vector3 fwd = p == 0 ? (act.tf.position - segPos) : (act.plates[p - 1].position - segPos);
+                    fwd.y = 0f;
+                    float sway = Mathf.Sin(t * 3.8f - p * 0.65f) * 9f;
+                    pl.position = segPos;
+                    if (fwd.sqrMagnitude > 0.0001f)
+                        pl.rotation = Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(0f, sway, 0f);
+                }
+
+                for (int k = 0; k < act.paddles.Length; k++)
+                {
+                    Transform pad = act.paddles[k];
+                    if (pad == null) continue;
+                    int pair = k / 2;
+                    float side = (k % 2 == 0) ? -1f : 1f;
+                    float rowYaw = Mathf.Sin(t * 5.2f - pair * 0.75f) * 28f;
+                    float rowRoll = Mathf.Cos(t * 5.2f - pair * 0.75f) * 14f;
+                    pad.localRotation = Quaternion.Euler(0f, side * rowYaw, side * rowRoll);
+                }
+            }
+
+            // Color bioluminiscente por ola frente -> cola
+            Color cPrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell;
+            Color cRib = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib;
+            Color cTrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle;
+
+            for (int i = 0; i < act.bodyRenderers.Count; i++)
+            {
+                MeshRenderer mr = act.bodyRenderers[i];
+                if (mr == null) continue;
+                float u = i / (float)Mathf.Max(1, act.bodyRenderers.Count);
+                float pulseWave = 0.5f + 0.5f * Mathf.Sin(t * 3.8f - u * 6.0f);
+                Color segCol = Color.Lerp(cPrim, Color.Lerp(cRib, cTrim, u), pulseWave * 0.75f);
+                act.mpb.SetColor("_InstanceTint", segCol);
+                act.mpb.SetFloat("_InstanceBoost", 0.55f + pulseWave * 0.45f);
+                mr.SetPropertyBlock(act.mpb);
+            }
+
+            // Estela pesada de particulas
+            act.wakeTimer -= dt;
+            if (act.wakeTimer <= 0f)
+            {
+                act.wakeTimer = 0.09f;
+                Vector3 backDir = -act.tf.forward;
+                EmitWakeParticle(act.tf.position + backDir * 1.4f + Vector3.up * 0.1f, backDir, cRib, 0.38f);
+            }
+
+            // Dano por contacto a lo largo de la silueta del Leviatan (no es devorable)
+            if (player != null && !player.IsInvulnerable && !playerInSanctuary)
+            {
+                float hitDist = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(act.tf.position.x, act.tf.position.z));
+                bool hit = hitDist < act.profile.contactRadius;
+                if (!hit && act.profile.isSegmentedArthropod)
+                {
+                    for (int p = 0; p < act.plates.Length && !hit; p++)
+                    {
+                        if (act.plates[p] == null) continue;
+                        float pd = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(act.plates[p].position.x, act.plates[p].position.z));
+                        if (pd < act.profile.contactRadius * 0.65f) hit = true;
+                    }
+                }
+                if (hit)
+                {
+                    Vector3 push = playerPos - act.tf.position;
+                    push.y = 0f;
+                    ApplyHitToPlayer(act.tf.position, push.sqrMagnitude > 0.01f ? push.normalized : act.tf.right, player, playerPos, isLeviathan: true);
+                }
+            }
+        }
+
+        private void EmitWakeParticle(Vector3 pos, Vector3 dir, Color col, float size)
+        {
+            if (_wakeParticles == null) return;
+            var ep = new ParticleSystem.EmitParams
+            {
+                position = pos + new Vector3(UnityEngine.Random.Range(-0.4f, 0.4f), 0f, UnityEngine.Random.Range(-0.4f, 0.4f)),
+                velocity = dir * UnityEngine.Random.Range(0.9f, 2.2f) + Vector3.up * 0.25f,
+                startSize = size,
+                startLifetime = UnityEngine.Random.Range(0.45f, 0.85f),
+                startColor = new Color(col.r, col.g, col.b, 0.72f)
+            };
+            _wakeParticles.Emit(ep, 1);
+        }
+
+        // ------------------------------------------------------------------ Golpe, orbes y caza
+
+        private void ApplyHitToPlayer(Vector3 sourcePos, Vector3 fallbackDir, PlayerOrganismController player, Vector3 playerPos, bool isLeviathan)
         {
             EconomyManager eco = EconomyManager.Instance;
             double lost = 0.0;
@@ -600,33 +1423,33 @@ namespace Primordia.Gameplay
             if (eco != null)
                 lost = eco.ApplyPredatorHitPenalty(HitBiomassRatio, out recoverable);
 
-            Vector3 knock = playerPos - p.tf.position;
+            Vector3 knock = playerPos - sourcePos;
             knock.y = 0f;
-            if (knock.sqrMagnitude < 0.01f) knock = p.lungeDir;
+            if (knock.sqrMagnitude < 0.01f) knock = fallbackDir;
             player.TriggerHitInvulnerability(HitInvulnerabilitySeconds, knock.normalized);
 
             if (recoverable > 0.0)
-                ScatterOrbs(playerPos, recoverable);
+                ScatterOrbs(playerPos, recoverable, UnityEngine.Random.Range(6, 11));
 
             TotalHitsTaken++;
-            p.state = PredState.Recover;
-            p.timer = RecoverSeconds;
-            p.velocity = -p.lungeDir * 2.5f;
-
             PrimordiaAudio.Instance?.PlayPredatorHit();
             ShockwavePulseEffect.Instance?.SpawnCollectPop(playerPos, PrimordiaPalette.PredatorCrimson);
             PopupRequested?.Invoke($"-{NumberFormatter.Format(lost)}", playerPos + Vector3.up * 1.4f, PrimordiaPalette.PredatorCrimson);
-            ToastRequested?.Invoke("¡GOLPE DE DEPREDADOR! Recupera los orbes dorados", PrimordiaPalette.PredatorCrimson);
+            ToastRequested?.Invoke(isLeviathan
+                ? "¡IMPACTO DE LEVIATÁN! Esquiva al coloso y recupera los orbes"
+                : "¡GOLPE DE DEPREDADOR! Recupera los orbes dorados",
+                PrimordiaPalette.PredatorCrimson);
         }
 
-        private void ScatterOrbs(Vector3 center, double totalValue)
+        private void ScatterOrbs(Vector3 center, double totalValue, int orbCount)
         {
-            double each = totalValue / OrbsPerHit;
-            for (int i = 0; i < OrbsPerHit; i++)
+            int count = Mathf.Clamp(orbCount, 6, 10);
+            double each = totalValue / count;
+            for (int i = 0; i < count; i++)
             {
                 Orb o = AcquireOrb();
                 if (o == null) break;
-                float ang = (i / (float)OrbsPerHit) * Mathf.PI * 2f + UnityEngine.Random.Range(-0.2f, 0.2f);
+                float ang = (i / (float)count) * Mathf.PI * 2f + UnityEngine.Random.Range(-0.2f, 0.2f);
                 Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
                 o.active = true;
                 o.homing = false;
@@ -655,7 +1478,6 @@ namespace Primordia.Gameplay
 
         private void UpdateOrbs(float dt, PlayerOrganismController player, Vector3 playerPos, EconomyManager eco)
         {
-            // Los orbes solo pueden recogerse tras un breve margen para que se vean dispersarse
             float absR = eco != null ? eco.AbsorptionRadius : 2.4f;
             for (int i = 0; i < _orbs.Count; i++)
             {
@@ -679,13 +1501,9 @@ namespace Primordia.Gameplay
                     o.homing = true;
 
                 if (o.homing)
-                {
                     o.velocity = Vector3.Lerp(o.velocity, to.normalized * 16f, 1f - Mathf.Exp(-10f * dt));
-                }
                 else
-                {
                     o.velocity *= Mathf.Exp(-3.2f * dt);
-                }
 
                 Vector3 next = tf.position + o.velocity * dt;
                 next.y = PlaneY + 0.2f + Mathf.Abs(Mathf.Sin(Time.time * 5f + i)) * 0.18f;
@@ -704,7 +1522,6 @@ namespace Primordia.Gameplay
                     continue;
                 }
 
-                // Parpadeo en los ultimos 2 segundos
                 bool visible = o.life > 2f || Mathf.Repeat(o.life * 8f, 1f) > 0.35f;
                 if (o.mr != null) o.mr.enabled = visible;
                 if (o.mpb != null && o.mr != null)
@@ -716,9 +1533,7 @@ namespace Primordia.Gameplay
             }
         }
 
-        // ------------------------------------------------------------------ Caza
-
-        private void DevourPredator(Predator p)
+        private void DevourPredator(RegularPredator p)
         {
             EconomyManager eco = EconomyManager.Instance;
             double reward = 0.0;
@@ -735,17 +1550,22 @@ namespace Primordia.Gameplay
             p.timer = RespawnSeconds;
             p.vulnerableTimer = 0f;
             p.warnLine.gameObject.SetActive(false);
-            p.go.SetActive(false);
+            p.root.SetActive(false);
 
-            if (!BiologicalCodex.IsDiscovered(CodexId))
-                BiologicalCodex.Discover(CodexId);
-
+            BiologicalCodex.Discover(GetCodexId(p.species));
             PrimordiaAudio.Instance?.PlayPredatorDevour();
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(pos, PrimordiaPalette.PredatorVulnerable);
             PlayerOrganismController.Instance?.NotifyNodeAbsorbed(3);
             PopupRequested?.Invoke($"+{NumberFormatter.Format(reward)} DEVORADO", pos + Vector3.up * 1.6f, PrimordiaPalette.PredatorVulnerable);
-            string name = _scaleIndex >= 2 ? "QUETOGNATO" : "BACTERIÓFAGO";
-            ToastRequested?.Invoke($"{name} DEVORADO · BONUS DE FLUJO", PrimordiaPalette.PredatorVulnerable);
+
+            string spName = p.species switch
+            {
+                RegularSpecies.Amoeba => "AMEBA FAGOCÍTICA",
+                RegularSpecies.Chaetognath => "QUETOGNATO",
+                RegularSpecies.Hydra => "HIDRA CAZADORA",
+                _ => "BACTERIÓFAGO"
+            };
+            ToastRequested?.Invoke($"{spName} DEVORADO · BONUS DE FLUJO", PrimordiaPalette.PredatorVulnerable);
         }
     }
 }

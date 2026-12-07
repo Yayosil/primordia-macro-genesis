@@ -36,14 +36,29 @@ namespace Primordia.Visuals
             public float delay;
             public float duration;
             public float radius;
+            public int level;
             public float nextSpiralEmit;
             public Color primary;
             public Color secondary;
         }
 
+        private class ActiveCavitation
+        {
+            public GameObject go;
+            public Material mat;
+            public float age;
+            public float delay;
+            public float duration;
+            public float maxScale;
+            public Color color;
+            public Vector3 forward;
+        }
+
         private readonly List<ActiveWave> _pool = new List<ActiveWave>();
         private readonly List<ActiveVortex> _vortexPool = new List<ActiveVortex>();
+        private readonly List<ActiveCavitation> _cavitationPool = new List<ActiveCavitation>();
         private Mesh _discMesh;
+        private Mesh _cavitationMesh;
         private Shader _pulseShader;
         private Shader _vortexShader;
         private Shader _fallbackShader;
@@ -56,6 +71,7 @@ namespace Primordia.Visuals
         {
             Instance = this;
             _discMesh = ProceduralMeshFactory.CreateDiscMesh(1.0f, 64);
+            _cavitationMesh = ProceduralMeshFactory.CreateCavitationRingMesh(0.68f, 1.0f, 40);
             _pulseShader = Shader.Find("Primordia/ShockwavePulse");
             _vortexShader = Shader.Find("Primordia/VortexSwirl");
             _fallbackShader = Shader.Find("Universal Render Pipeline/Unlit");
@@ -153,57 +169,130 @@ namespace Primordia.Visuals
         }
 
         /// <summary>
-        /// Impulso Flagelar [Shift]: destello direccional + chorro de micro-burbujas tenidas por especie.
+        /// Impulso Flagelar [Shift]: anillos de cavitacion perpendiculares al avance, espiral de burbujas y destello proa escalado de Nivel 1 a 10.
         /// </summary>
-        public void SpawnDashFlash(Vector3 worldPos, Vector3 dir, Color tint)
+        public void SpawnDashFlash(Vector3 worldPos, Vector3 dir, Color primary, Color accent, int dashLevel = 1)
         {
             Vector3 d = new Vector3(dir.x, 0f, dir.z);
             if (d.sqrMagnitude < 0.0001f) d = Vector3.forward;
             d.Normalize();
 
-            SpawnEtherealWave(worldPos - d * 0.25f, 2.6f, 0.30f, tint, 1.2f);
+            float lvlT = (Mathf.Clamp(dashLevel, 1, 10) - 1) / 9f;
+            float ringRadius = Mathf.Lerp(1.25f, 3.40f, lvlT);
+
+            // Anillo de cavitacion perpendicular al movimiento en el punto de arranque
+            SpawnCavitationRing(worldPos + Vector3.up * 0.16f - d * 0.15f, d, ringRadius, 0.40f, accent, 0f);
+            if (dashLevel >= 5)
+                SpawnCavitationRing(worldPos + Vector3.up * 0.16f + d * 0.25f, d, ringRadius * 1.25f, 0.44f, primary, 0.09f);
+
+            SpawnEtherealWave(worldPos - d * 0.20f, Mathf.Lerp(2.1f, 4.8f, lvlT), 0.34f, accent, Mathf.Lerp(0.9f, 2.0f, lvlT));
 
             if (_burstParticles == null) return;
             Vector3 side = new Vector3(-d.z, 0f, d.x);
-            const int bubbles = 26;
+
+            // Espiral helicoidal de micro-burbujas y chispas alrededor del eje del Impulso
+            int bubbles = Mathf.RoundToInt(Mathf.Lerp(12f, 42f, lvlT));
             for (int i = 0; i < bubbles; i++)
             {
-                float spread = Random.Range(-1f, 1f);
-                Vector3 vel = (-d * Random.Range(1.8f, 4.6f)) + side * spread * Random.Range(0.8f, 2.2f) + Vector3.up * Random.Range(0.1f, 0.6f);
+                float u = i / (float)Mathf.Max(1, bubbles);
+                float spiralAng = u * Mathf.PI * Mathf.Lerp(4f, 8f, lvlT);
+                Vector3 radial = side * Mathf.Cos(spiralAng) + Vector3.up * (Mathf.Sin(spiralAng) * 0.45f + 0.2f);
+                float rOff = Mathf.Lerp(0.18f, 0.58f, lvlT);
+                Vector3 vel = (-d * Random.Range(2.2f, 5.2f)) + radial * Random.Range(1.2f, 3.0f);
+                Color col = (i % 2 == 0) ? accent : primary;
                 var ep = new ParticleSystem.EmitParams
                 {
-                    position = worldPos + Vector3.up * 0.14f + side * spread * 0.22f,
+                    position = worldPos + Vector3.up * 0.16f + radial * rOff - d * (u * 0.6f),
                     velocity = vel,
-                    startSize = Random.Range(0.10f, 0.26f),
-                    startLifetime = Random.Range(0.32f, 0.62f),
-                    startColor = new Color(tint.r, tint.g, tint.b, 0.78f)
+                    startSize = Random.Range(0.11f, Mathf.Lerp(0.22f, 0.36f, lvlT)),
+                    startLifetime = Random.Range(0.32f, Mathf.Lerp(0.55f, 0.82f, lvlT)),
+                    startColor = new Color(col.r, col.g, col.b, 0.84f)
                 };
                 _burstParticles.Emit(ep, 1);
             }
 
-            // Destello frontal: chispas cortas en la direccion del impulso
-            for (int i = 0; i < 8; i++)
+            // Destello de proa hidrodinamica en niveles medios/altos
+            if (dashLevel >= 3)
             {
-                var ep = new ParticleSystem.EmitParams
+                int prowSparks = Mathf.RoundToInt(Mathf.Lerp(6f, 18f, lvlT));
+                for (int i = 0; i < prowSparks; i++)
                 {
-                    position = worldPos + Vector3.up * 0.16f + d * 0.35f,
-                    velocity = d * Random.Range(3.5f, 6.0f) + side * Random.Range(-1.2f, 1.2f),
-                    startSize = Random.Range(0.12f, 0.20f),
-                    startLifetime = Random.Range(0.18f, 0.30f),
-                    startColor = new Color(1f, 1f, 1f, 0.70f) * 0.5f + new Color(tint.r, tint.g, tint.b, 0.70f) * 0.5f
-                };
-                _burstParticles.Emit(ep, 1);
+                    float spread = Random.Range(-0.9f, 0.9f);
+                    var ep = new ParticleSystem.EmitParams
+                    {
+                        position = worldPos + Vector3.up * 0.18f + d * 0.42f + side * spread * 0.25f,
+                        velocity = (d * Random.Range(4.2f, 8.0f)) + side * spread * 2.2f,
+                        startSize = Random.Range(0.12f, 0.24f),
+                        startLifetime = Random.Range(0.18f, 0.34f),
+                        startColor = Color.Lerp(accent, Color.white, 0.35f)
+                    };
+                    _burstParticles.Emit(ep, 1);
+                }
             }
         }
 
-        /// <summary>
-        /// Vortice de Absorcion [Espacio] (Era II): fase 1 onda prismatica fina (0-0.35s) +
-        /// fase 2 espiral giratoria que implosiona hacia el avatar (0.35-1.1s) con particulas en espiral.
-        /// </summary>
-        public void SpawnVortexImplosion(Transform follow, Vector3 worldPos, float radius, Color primary, Color secondary)
+        private void SpawnCavitationRing(Vector3 worldPos, Vector3 dir, float maxScale, float duration, Color color, float delay)
         {
+            ActiveCavitation c = AcquireCavitation();
+            c.go.transform.position = worldPos;
+            c.go.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+            c.go.transform.localScale = Vector3.one * 0.3f;
+            c.age = 0f;
+            c.delay = delay;
+            c.duration = duration;
+            c.maxScale = maxScale;
+            c.color = color;
+            c.forward = dir;
+            c.go.SetActive(delay <= 0.001f);
+            if (c.mat != null)
+            {
+                if (_pulseShader != null && c.mat.shader == _pulseShader)
+                {
+                    c.mat.SetColor("_Color", color);
+                    c.mat.SetFloat("_Alpha", delay <= 0.001f ? 0.95f : 0f);
+                }
+                else
+                {
+                    Color col = color;
+                    col.a = 0.85f;
+                    c.mat.SetColor("_BaseColor", col);
+                }
+            }
+        }
+
+        private ActiveCavitation AcquireCavitation()
+        {
+            for (int i = 0; i < _cavitationPool.Count; i++)
+            {
+                if (!_cavitationPool[i].go.activeSelf && _cavitationPool[i].age >= _cavitationPool[i].duration + _cavitationPool[i].delay)
+                    return _cavitationPool[i];
+            }
+
+            var go = new GameObject($"CavitationRing_{_cavitationPool.Count}");
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = _cavitationMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            Material mat = _pulseShader != null ? new Material(_pulseShader) : (_fallbackShader != null ? new Material(_fallbackShader) : null);
+            if (mat != null && _pulseShader != null && mat.shader == _pulseShader)
+                mat.SetFloat("_MaxHdr", 1.45f);
+            mr.sharedMaterial = mat;
+            go.SetActive(false);
+
+            var entry = new ActiveCavitation { go = go, mat = mat };
+            _cavitationPool.Add(entry);
+            return entry;
+        }
+
+        /// <summary>
+        /// Vortice de Absorcion [Espacio] (Era II): escalado visible de Nivel 1 a 10 en brazos espirales, velocidad, opacidad y particulas.
+        /// </summary>
+        public void SpawnVortexImplosion(Transform follow, Vector3 worldPos, float radius, Color primary, Color secondary, int vortexLevel = 1)
+        {
+            float lvlT = (Mathf.Clamp(vortexLevel, 1, 10) - 1) / 9f;
             float r = Mathf.Max(2.5f, radius);
-            SpawnEtherealWave(worldPos, r * 1.05f, VortexWavePhaseSeconds + 0.12f, secondary, 1.6f);
+            SpawnEtherealWave(worldPos, r * 1.05f, VortexWavePhaseSeconds + 0.14f, secondary, Mathf.Lerp(1.2f, 2.4f, lvlT));
             SpawnEtherealWave(worldPos + Vector3.up * 0.03f, r * 0.82f, VortexWavePhaseSeconds, primary, 0f);
 
             ActiveVortex v = AcquireVortex();
@@ -213,6 +302,7 @@ namespace Primordia.Visuals
             v.delay = VortexWavePhaseSeconds;
             v.duration = VortexImplosionEndSeconds - VortexWavePhaseSeconds;
             v.radius = r;
+            v.level = Mathf.Clamp(vortexLevel, 1, 10);
             v.primary = primary;
             v.secondary = secondary;
             v.nextSpiralEmit = 0f;
@@ -224,19 +314,23 @@ namespace Primordia.Visuals
                 v.mat.SetColor("_PrimaryColor", primary);
                 v.mat.SetColor("_SecondaryColor", secondary);
                 v.mat.SetFloat("_Progress", 0f);
+                v.mat.SetFloat("_Arms", Mathf.Round(Mathf.Lerp(3f, 7f, lvlT)));
+                v.mat.SetFloat("_SwirlSpeed", Mathf.Lerp(5.5f, 11.5f, lvlT));
+                v.mat.SetFloat("_Opacity", Mathf.Lerp(0.68f, 0.98f, lvlT));
             }
             if (v.coreLight != null)
             {
                 v.coreLight.color = Color.Lerp(primary, secondary, 0.4f);
                 v.coreLight.intensity = 0f;
-                v.coreLight.range = Mathf.Clamp(r * 1.2f, 4f, 14f);
+                v.coreLight.range = Mathf.Clamp(r * 1.25f, 4f, 18f);
             }
         }
 
         private void EmitInwardSpiral(ActiveVortex v, Vector3 center, float u)
         {
             if (_burstParticles == null) return;
-            const int perBurst = 10;
+            float lvlT = (Mathf.Clamp(v.level, 1, 10) - 1) / 9f;
+            int perBurst = Mathf.RoundToInt(Mathf.Lerp(6f, 20f, lvlT));
             for (int i = 0; i < perBurst; i++)
             {
                 float ang = Random.Range(0f, Mathf.PI * 2f);
@@ -415,6 +509,48 @@ namespace Primordia.Visuals
                 {
                     v.nextSpiralEmit = v.age + 0.06f;
                     EmitInwardSpiral(v, center, u);
+                }
+            }
+
+            for (int i = 0; i < _cavitationPool.Count; i++)
+            {
+                ActiveCavitation c = _cavitationPool[i];
+                if (c.age >= c.duration + c.delay)
+                {
+                    if (c.go.activeSelf) c.go.SetActive(false);
+                    continue;
+                }
+
+                c.age += Time.deltaTime;
+                if (c.age < c.delay)
+                    continue;
+
+                if (!c.go.activeSelf) c.go.SetActive(true);
+                float u = Mathf.Clamp01((c.age - c.delay) / Mathf.Max(0.05f, c.duration));
+                if (u >= 1f)
+                {
+                    c.go.SetActive(false);
+                    continue;
+                }
+
+                float easeOut = 1f - Mathf.Pow(1f - u, 2.4f);
+                float s = Mathf.Lerp(0.35f, c.maxScale, easeOut);
+                c.go.transform.localScale = new Vector3(s, s, s);
+                c.go.transform.position += c.forward * (Time.deltaTime * 0.65f);
+                float alpha = Mathf.Pow(1f - u, 1.5f);
+                if (c.mat != null)
+                {
+                    if (_pulseShader != null && c.mat.shader == _pulseShader)
+                    {
+                        c.mat.SetColor("_Color", c.color);
+                        c.mat.SetFloat("_Alpha", alpha);
+                    }
+                    else
+                    {
+                        Color col = c.color;
+                        col.a = alpha * 0.72f;
+                        c.mat.SetColor("_BaseColor", col);
+                    }
                 }
             }
         }

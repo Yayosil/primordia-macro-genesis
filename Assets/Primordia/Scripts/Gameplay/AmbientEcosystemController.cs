@@ -55,6 +55,7 @@ namespace Primordia.Gameplay
 
         private readonly Vector3[] _schoolCenters = new Vector3[SchoolCount];
         private readonly List<Vector3> _allyBuffer = new List<Vector3>(16);
+        private readonly List<Vector3> _leviathanBuffer = new List<Vector3>(12);
         private Transform _floraRoot;
         private ScaleConfig _cfg;
         private int _scaleIndex = 1;
@@ -206,6 +207,8 @@ namespace Primordia.Gameplay
 
             _allyBuffer.Clear();
             ResourceNodeManager.Instance?.GetActiveAllyPositions(_allyBuffer);
+            _leviathanBuffer.Clear();
+            PredatorManager.Instance?.GetActiveLeviathanPositions(_leviathanBuffer);
 
             UpdateBenthicFlora(dt, playerPos);
             UpdateAndDrawPlankton(dt, playerPos);
@@ -224,6 +227,8 @@ namespace Primordia.Gameplay
                 Vector2 push = ComputeSwimmerPush(u.basePos, playerPos, pushRadius, 1.0f);
                 for (int a = 0; a < _allyBuffer.Count; a++)
                     push += ComputeSwimmerPush(u.basePos, _allyBuffer[a], 2.2f, 0.55f);
+                for (int l = 0; l < _leviathanBuffer.Count; l++)
+                    push += ComputeSwimmerPush(u.basePos, _leviathanBuffer[l], 6.8f, 1.65f);
 
                 // Muelle-amortiguador elastico suave
                 Vector2 target = Vector2.ClampMagnitude(push, 1.0f);
@@ -278,7 +283,10 @@ namespace Primordia.Gameplay
                 away.y = 0f;
                 float d = away.magnitude;
                 if (d < scatterR && d > 0.01f)
+                {
                     steer += (away / d) * ((1f - d / scatterR) * 18.0f);
+                    BiologicalCodex.Discover("a_plankton");
+                }
 
                 p.vel = Vector3.Lerp(p.vel, steer, 1f - Mathf.Exp(-6.0f * dt));
                 p.pos += p.vel * dt;
