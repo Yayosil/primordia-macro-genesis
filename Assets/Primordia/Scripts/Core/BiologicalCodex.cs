@@ -87,7 +87,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "s2_volvox", "Colonia Volvox", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#2CFF9E",
-                "Salto multicelular en el charco: cientos de células coordinan sus flagelos y habilitan el Vórtice [Espacio]."),
+                "Salto multicelular en el charco tras alcanzar el Nivel 45 en Era I: coordina sus flagelos y habilita el Vórtice [Espacio]."),
             new CodexEntry(
                 "s2_cnidarian", "Medusa Cnidaria", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#FF4AD8",
@@ -105,7 +105,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "f_atp", "Moléculas de ATP", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#19F5D8",
-                "Moneda energética celular abundante en el santuario central; nutre tu biomasa sin riesgo y mantiene el Flujo."),
+                "Moneda energética celular abundante en el santuario central; suma XP de Era sin riesgo y mantiene el Flujo."),
             new CodexEntry(
                 "f_rna", "Cadenas de ARN / Fosfolípidos", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#4DFF88",
@@ -117,7 +117,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "f_cyst", "Quiste Nutritivo / Nódulo Algal", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#FFA8F2",
-                "Evento periódico rico en biomasa concentrada: acércate 3 segundos para drenarlo y provocar una lluvia de nutrientes."),
+                "Evento periódico rico en XP concentrada: acércate 3 segundos para drenarlo y provocar una lluvia de nutrientes."),
             new CodexEntry(
                 "f_spore_current", "Corriente de Esporas", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#38BDF8",
@@ -167,11 +167,11 @@ namespace Primordia.Core
             new CodexEntry(
                 "l1_metazoan_colossus", "Coloso Metazoo", "ERA I", 1, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#FF4AD8",
-                "Anticipo vivo de la Era II: medusa monumental con costillas luminosas que cruza la Placa de Petri. Nunca persigue, pero daña al contacto y no es devorable."),
+                "Anticipo vivo de la Era II: medusa monumental con costillas luminosas y descarga orgánica bioeléctrica de área. No persigue, resta XP del nivel actual y es invulnerable."),
             new CodexEntry(
                 "l2_eurypterid_colossus", "Coloso Eurípterido", "ERA II", 2, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#8C3BFF",
-                "Anticipo pre-terrestre de la Era III: artrópodo acorazado de 8 placas articuladas y remos metacrónicos. Patrulla el charco sin perseguir y es invulnerable.")
+                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. Patrulla el charco sin perseguir, daña XP del nivel actual y es invulnerable.")
         };
 
         private static readonly HashSet<string> DiscoveredIds = new HashSet<string> { "s1_coacervate" };

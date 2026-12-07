@@ -119,6 +119,7 @@ namespace Primordia.Editor
             Mesh euryHeadMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridHeadMesh(1.0f), "Mesh_EurypteridHead");
             Mesh eurySegMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridSegmentMesh(0.56f, 0.42f), "Mesh_EurypteridSeg");
             Mesh euryPadMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridPaddleMesh(1.0f), "Mesh_EurypteridPaddle");
+            Mesh dashProwMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDashProwArcMesh(1.12f, 128f, 1.32f), "Mesh_DashProwArc");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Mesh sphereMesh = tmpSphere.GetComponent<MeshFilter>().sharedMesh;
@@ -353,6 +354,32 @@ namespace Primordia.Editor
                 m.SetFloat("_EmissionGain", 1.25f);
             });
 
+            Shader levAreaShader = Shader.Find("Primordia/LeviathanOrganicArea");
+            Material matLeviathanArea = CreateOrUpdateMaterial("Mat_LeviathanArea", levAreaShader != null ? levAreaShader : urpUnlit, m =>
+            {
+                if (levAreaShader != null)
+                {
+                    m.SetColor("_CoreColor", PrimordiaPalette.Leviathan1Rib);
+                    m.SetColor("_VeinColor", PrimordiaPalette.Leviathan1Tentacle);
+                    m.SetFloat("_ChargeProgress", 0f);
+                    m.SetFloat("_DetonateFlash", 0f);
+                    m.SetFloat("_Alpha", 0f);
+                    m.SetFloat("_MaxHdr", 1.65f);
+                }
+            });
+
+            Material matDashProw = CreateOrUpdateMaterial("Mat_DashProw", urpUnlit, m =>
+            {
+                m.SetColor("_BaseColor", new Color(0.32f, 1.0f, 0.85f, 0.72f));
+                m.SetFloat("_Surface", 1f);
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                m.SetInt("_ZWrite", 0);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.renderQueue = 3015;
+            });
+
             Material matLeviathanShadow = CreateOrUpdateMaterial("Mat_LeviathanShadow", softPartShader, m =>
             {
                 m.SetTexture("_BaseMap", texSoftGlow);
@@ -442,7 +469,7 @@ namespace Primordia.Editor
             // Jugador evolutivo (8 Formas Taxonomicas en Eras I y II)
             BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, crystalMesh, auraDiscMesh,
                 diatomMesh, jellyBellMesh, nudiBodyMesh, nudiCerataMesh, anomBodyMesh, anomFinMesh, anomAppMesh,
-                matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle, matPlayerBaseHalo);
+                dashProwMesh, matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle, matPlayerBaseHalo, matDashProw);
 
             // Managers
             var managersGo = new GameObject("PrimordiaManagers");
@@ -469,7 +496,7 @@ namespace Primordia.Editor
                 hydraBodyMesh, flagellumMesh, sphereMesh, auraDiscMesh,
                 levBellMesh, anomFinMesh,
                 euryHeadMesh, eurySegMesh, euryPadMesh,
-                matPredatorCrimson, matPredatorAmoeba, matLeviathanColossus, matLeviathanShadow);
+                matPredatorCrimson, matPredatorAmoeba, matLeviathanColossus, matLeviathanShadow, matLeviathanArea);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2);
@@ -506,13 +533,15 @@ namespace Primordia.Editor
             Mesh anomBodyMesh,
             Mesh anomFinMesh,
             Mesh anomAppMesh,
+            Mesh dashProwMesh,
             Material matOrganism,
             Material matCuticle,
             Material matDiatomCrystal,
             Material matOrganicAura,
             Material matTrail,
             Material matBioParticle,
-            Material matPlayerBaseHalo)
+            Material matPlayerBaseHalo,
+            Material matDashProw)
         {
             var playerGo = new GameObject("PlayerOrganism");
             playerGo.transform.position = new Vector3(0f, 0.35f, 0f);
@@ -755,8 +784,19 @@ namespace Primordia.Editor
                 coacCore, archFlagella, eukNucleus, eukMito, diatomStar,
                 volvoxSubs, jBell, jTents, nCerata, aFins, aApps,
                 cuticleMr, trail, auraGo.transform, auraMr, sensorMotes, overchargePs, dashPs);
+            var prowGo = new GameObject("DashProwCrest");
+            prowGo.transform.SetParent(playerGo.transform, false);
+            prowGo.transform.localPosition = new Vector3(0f, 0.04f, 0.62f);
+            prowGo.AddComponent<MeshFilter>().sharedMesh = dashProwMesh;
+            var prowMr = prowGo.AddComponent<MeshRenderer>();
+            prowMr.sharedMaterial = matDashProw;
+            prowMr.shadowCastingMode = ShadowCastingMode.Off;
+            prowMr.receiveShadows = false;
+            prowGo.SetActive(false);
+
             ctrl.BindBaseHalo(baseHaloMr);
             ctrl.BindOuterTrail(outerTrail);
+            ctrl.BindDashProw(prowGo.transform, prowMr);
             return ctrl;
         }
 

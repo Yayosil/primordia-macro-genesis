@@ -12,13 +12,19 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 5;
+        public int saveVersion = 6;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
         public float playTimeSeconds;
         public int[] scale1Levels = new int[EconomyManager.TotalBranches];
         public int[] scale2Levels = new int[EconomyManager.TotalBranches];
+        public int scale1EraLevel = 1;
+        public double scale1LevelXp;
+        public int scale1SkillPoints;
+        public int scale2EraLevel = 1;
+        public double scale2LevelXp;
+        public int scale2SkillPoints;
         public int dashAbilityLevel = 1;
         public int vortexAbilityLevel = 1;
         public List<string> discoveredCodexIds = new List<string>();
@@ -84,19 +90,33 @@ namespace Primordia.Persistence
             if (eco == null) return;
 
             // Solo guarda si hay progreso significativo o sesion activa para no pisar un borrado recien hecho
-            if (eco.TotalBiomass <= 0.0 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile())
+            if (eco.TotalBiomass <= 0.0 && eco.EraLevel <= 1 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile())
                 return;
 
-            eco.ExportSaveLevels(out int[] s1, out int[] s2);
+            eco.ExportSaveLevels(
+                out int[] s1,
+                out int[] s2,
+                out int s1Level,
+                out double s1Xp,
+                out int s1Points,
+                out int s2Level,
+                out double s2Xp,
+                out int s2Points);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 5,
+                saveVersion = 6,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
                 playTimeSeconds = eco.TotalPlayTimeSeconds,
                 scale1Levels = s1,
                 scale2Levels = s2,
+                scale1EraLevel = s1Level,
+                scale1LevelXp = s1Xp,
+                scale1SkillPoints = s1Points,
+                scale2EraLevel = s2Level,
+                scale2LevelXp = s2Xp,
+                scale2SkillPoints = s2Points,
                 dashAbilityLevel = eco.DashAbilityLevel,
                 vortexAbilityLevel = eco.VortexAbilityLevel,
                 discoveredCodexIds = BiologicalCodex.ExportIds(),

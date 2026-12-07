@@ -54,6 +54,10 @@ namespace Primordia.Audio
         private AudioClip _orbRecoverClip;
         private AudioClip _leviathanCallClip;
         private AudioClip _bichopediaChimeClip;
+        private AudioClip _levelUpClip;
+        private AudioClip _dashKnockbackClip;
+        private AudioClip _leviathanChargeClip;
+        private AudioClip _leviathanDischargeClip;
         private float _lastPopTime;
         private float _lastAllyPopTime;
 
@@ -282,6 +286,34 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_orbRecoverClip, 0.42f * sfxVolume);
         }
 
+        public void PlayLevelUpFanfare()
+        {
+            if (_muted || _sfxSource == null || _levelUpClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_levelUpClip, 0.84f * sfxVolume);
+        }
+
+        public void PlayDashKnockbackImpact()
+        {
+            if (_muted || _sfxSource == null || _dashKnockbackClip == null) return;
+            _sfxSource.pitch = Random.Range(0.95f, 1.06f);
+            _sfxSource.PlayOneShot(_dashKnockbackClip, 0.88f * sfxVolume);
+        }
+
+        public void PlayLeviathanCharge()
+        {
+            if (_muted || _sfxSource == null || _leviathanChargeClip == null) return;
+            _sfxSource.pitch = Random.Range(0.96f, 1.03f);
+            _sfxSource.PlayOneShot(_leviathanChargeClip, 0.78f * sfxVolume);
+        }
+
+        public void PlayLeviathanDischarge()
+        {
+            if (_muted || _sfxSource == null || _leviathanDischargeClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_leviathanDischargeClip, 0.94f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -313,6 +345,10 @@ namespace Primordia.Audio
             _orbRecoverClip = CreatePentatonicDroplet("Primordia_OrbRecover", sr, 587.33f, 0.15f, warm: false);
             _leviathanCallClip = CreateLeviathanCallClip("Primordia_LeviathanCall", sr, 2.35f);
             _bichopediaChimeClip = CreateHarmonicPad("Primordia_BichopediaChime", sr, new[] { 392.00f, 523.25f }, 0.24f);
+            _levelUpClip = CreateHarmonicPad("Primordia_LevelUpFanfare", sr, new[] { 293.66f, 392.00f, 493.88f, 587.33f, 783.99f }, 0.78f);
+            _dashKnockbackClip = CreateLiquidPulse("Primordia_DashKnockback", sr, 0.24f, 240f, 54f, 0.84f);
+            _leviathanChargeClip = CreateLeviathanChargeClip("Primordia_LeviathanCharge", sr, 2.15f);
+            _leviathanDischargeClip = CreateCystBurstShower("Primordia_LeviathanDischarge", sr, 1.05f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -619,6 +655,28 @@ namespace Primordia.Audio
                 float env = Mathf.Sin(Mathf.Min(1f, u * 5f) * Mathf.PI * 0.5f) * Mathf.Exp(-Mathf.Max(0f, u - 0.4f) * 3.1f);
                 float wave = Mathf.Sin((float)p1) * 0.62f + Mathf.Sin((float)p2) * 0.28f;
                 data[i] = Mathf.Clamp(wave * env * 0.72f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateLeviathanChargeClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double pLow = 0.0;
+            double pMid = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float fLow = Mathf.Lerp(42f, 92f, u * u);
+                float fMid = Mathf.Lerp(96f, 224f, Mathf.Pow(u, 1.4f));
+                pLow += (2.0 * System.Math.PI * fLow) / sr;
+                pMid += (2.0 * System.Math.PI * fMid) / sr;
+                float env = Mathf.Pow(u, 0.75f) * Mathf.Clamp01((1f - u) / 0.08f);
+                float rumble = Mathf.Sin((float)pLow) * 0.62f + Mathf.Sin((float)pMid) * 0.26f;
+                data[i] = Mathf.Clamp(rumble * env * 0.82f, -0.94f, 0.94f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

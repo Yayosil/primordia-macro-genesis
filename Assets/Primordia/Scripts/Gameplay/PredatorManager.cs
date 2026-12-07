@@ -30,8 +30,8 @@ namespace Primordia.Gameplay
         public const float OrbLifetime = 8f;
         public const float VortexVulnerableSeconds = 4.2f;
 
-        public const float FirstLeviathanDelaySeconds = 180f;
-        public const float SecondLeviathanDelaySeconds = 420f;
+        public const float FirstLeviathanDelaySeconds = 80f;
+        public const float SecondLeviathanDelaySeconds = 240f;
         public const int MaxRegularPool = 5;
         public const int MaxLeviathans = 2;
 
@@ -57,9 +57,9 @@ namespace Primordia.Gameplay
                 forScaleIndex = 1,
                 codexId = "l1_metazoan_colossus",
                 displayName = "Coloso Metazoo",
-                baseScale = 4.0f,
-                cruiseSpeed = 2.75f,
-                contactRadius = 2.85f,
+                baseScale = 7.8f,
+                cruiseSpeed = 2.60f,
+                contactRadius = 4.65f,
                 isSegmentedArthropod = false
             },
             new LeviathanProfile
@@ -67,9 +67,9 @@ namespace Primordia.Gameplay
                 forScaleIndex = 2,
                 codexId = "l2_eurypterid_colossus",
                 displayName = "Coloso Eurípterido",
-                baseScale = 4.4f,
-                cruiseSpeed = 3.25f,
-                contactRadius = 3.0f,
+                baseScale = 8.4f,
+                cruiseSpeed = 3.05f,
+                contactRadius = 4.85f,
                 isSegmentedArthropod = true
             }
         };
@@ -106,6 +106,7 @@ namespace Primordia.Gameplay
             public float timer;
             public float attackCooldown;
             public float vulnerableTimer;
+            public float stunTimer;
             public float wakeTimer;
             public Vector3 patrolTarget;
             public Vector3 lungeDir;
@@ -136,8 +137,20 @@ namespace Primordia.Gameplay
             public readonly Transform[] antennae = new Transform[2];
             public readonly Transform[] plates = new Transform[8];
             public readonly Transform[] paddles = new Transform[12];
-            public readonly Vector3[] trailHistory = new Vector3[48];
+            public readonly Vector3[] trailHistory = new Vector3[72];
             public int historyHead;
+
+            // Campo bioelectrico organico de area (sin circulos/aros geometricos)
+            public GameObject areaFieldGo;
+            public Transform areaFieldTf;
+            public Material areaFieldMat;
+            public readonly LineRenderer[] bioTendrils = new LineRenderer[6];
+            public Material tendrilsMat;
+            public float areaCooldown;
+            public float areaChargeTimer;
+            public float areaDischargeTimer;
+            public bool areaDamageApplied;
+            public float areaRadius;
 
             public bool active;
             public float angle;
@@ -164,6 +177,7 @@ namespace Primordia.Gameplay
         [SerializeField] private Material predatorMaterial;
         [SerializeField] private Material amoebaMaterial;
         [SerializeField] private Material leviathanMaterial;
+        [SerializeField] private Material leviathanAreaMaterial;
         [SerializeField] private Material shadowMaterial;
 
         [SerializeField] private Mesh phageCapsidMesh;
@@ -263,7 +277,8 @@ namespace Primordia.Gameplay
             Mesh hydraB, Mesh flagM, Mesh sphM, Mesh dscM,
             Mesh levBell, Mesh levFin,
             Mesh euryHead, Mesh eurySeg, Mesh euryPad,
-            Material predMat, Material amoMat, Material levMat, Material shadMat)
+            Material predMat, Material amoMat, Material levMat, Material shadMat,
+            Material levAreaMat = null)
         {
             phageCapsidMesh = phageCap;
             phageSheathMesh = phageSh;
@@ -286,6 +301,7 @@ namespace Primordia.Gameplay
             amoebaMaterial = amoMat;
             leviathanMaterial = levMat;
             shadowMaterial = shadMat;
+            if (levAreaMat != null) leviathanAreaMaterial = levAreaMat;
         }
 
         private void EnsureInitialized()
@@ -358,6 +374,15 @@ namespace Primordia.Gameplay
                 leviathanMaterial.SetColor("_RimColor", PrimordiaPalette.Leviathan1Rib);
                 leviathanMaterial.SetColor("_CoreColor", PrimordiaPalette.Leviathan1Bell);
                 leviathanMaterial.SetFloat("_EmissionGain", 1.25f);
+            }
+            if (leviathanAreaMaterial == null)
+            {
+                Shader areaSh = Shader.Find("Primordia/LeviathanOrganicArea");
+                if (areaSh != null)
+                {
+                    leviathanAreaMaterial = new Material(areaSh);
+                    leviathanAreaMaterial.SetFloat("_MaxHdr", 1.65f);
+                }
             }
             if (shadowMaterial == null)
             {
@@ -597,6 +622,40 @@ namespace Primordia.Gameplay
             }
 
             root.SetActive(false);
+
+            // Campo bioelectrico organico independiente en espacio mundo (sin circulos/aros HUD)
+            var areaGo = new GameObject($"LeviathanOrganicArea_{idx}");
+            areaGo.transform.SetParent(_root, false);
+            areaGo.AddComponent<MeshFilter>().sharedMesh = discMesh;
+            var areaMr = areaGo.AddComponent<MeshRenderer>();
+            areaMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            areaMr.receiveShadows = false;
+            Material areaMat = leviathanAreaMaterial != null
+                ? new Material(leviathanAreaMaterial)
+                : CreateTransparentUnlit(new Color(0.95f, 0.35f, 0.85f, 0.35f));
+            areaMr.sharedMaterial = areaMat;
+            act.areaFieldGo = areaGo;
+            act.areaFieldTf = areaGo.transform;
+            act.areaFieldMat = areaMat;
+
+            act.tendrilsMat = CreateTransparentUnlit(new Color(0.45f, 0.95f, 1.0f, 0.58f));
+            for (int b = 0; b < act.bioTendrils.Length; b++)
+            {
+                var tGo = new GameObject($"BioTendril_{b}");
+                tGo.transform.SetParent(areaGo.transform, false);
+                var lr = tGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.positionCount = 28;
+                lr.startWidth = 0.16f;
+                lr.endWidth = 0.02f;
+                lr.numCapVertices = 4;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.sharedMaterial = act.tendrilsMat;
+                act.bioTendrils[b] = lr;
+            }
+            areaGo.SetActive(false);
+
             return act;
         }
 
@@ -647,6 +706,8 @@ namespace Primordia.Gameplay
             {
                 _leviathans[i].active = false;
                 _leviathans[i].root.SetActive(false);
+                if (_leviathans[i].areaFieldGo != null)
+                    _leviathans[i].areaFieldGo.SetActive(false);
             }
 
             int eraMax = MaxPredatorsForScale;
@@ -722,6 +783,7 @@ namespace Primordia.Gameplay
             p.timer = 0f;
             p.attackCooldown = UnityEngine.Random.Range(1.0f, 2.5f);
             p.vulnerableTimer = 0f;
+            p.stunTimer = 0f;
             p.wakeTimer = 0f;
             p.velocity = Vector3.zero;
             p.vortexPull = Vector3.zero;
@@ -794,6 +856,48 @@ namespace Primordia.Gameplay
             }
         }
 
+        public void GetActiveLeviathanPushZones(List<Vector4> buffer)
+        {
+            if (buffer == null) return;
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                LeviathanActor act = _leviathans[i];
+                if (!act.active || act.tf == null) continue;
+                Vector3 wp = act.tf.position;
+                float r = act.profile != null ? act.profile.contactRadius * 1.65f : 7.5f;
+                float weight = 1.8f;
+                if (act.areaChargeTimer > 0f || act.areaDischargeTimer > 0f)
+                {
+                    r = Mathf.Max(r, act.areaRadius * 0.92f);
+                    weight = act.areaDischargeTimer > 0f ? 2.6f : 1.9f;
+                }
+                buffer.Add(new Vector4(wp.x, wp.z, r, weight));
+            }
+        }
+
+        public bool TriggerLeviathanAreaNowDebug()
+        {
+            if (_leviathans.Count == 0) return false;
+            LeviathanActor target = null;
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                if (_leviathans[i].active) { target = _leviathans[i]; break; }
+            }
+            if (target == null)
+            {
+                SpawnLeviathanDebug();
+                target = _leviathans[0];
+            }
+            if (target == null || !target.active) return false;
+
+            target.areaCooldown = 0f;
+            target.areaChargeTimer = 2.4f;
+            target.areaDischargeTimer = 0f;
+            target.areaDamageApplied = false;
+            PrimordiaAudio.Instance?.PlayLeviathanCharge();
+            return true;
+        }
+
         private bool ActivateLeviathan(LeviathanActor act, float startAngle)
         {
             if (act == null || _cfg == null) return false;
@@ -801,8 +905,14 @@ namespace Primordia.Gameplay
             act.profile = prof;
             act.active = true;
             act.angle = startAngle;
-            act.angularSpeed = prof.cruiseSpeed / Mathf.Max(8f, (_cfg.zone1Radius + OuterRadius) * 0.5f);
+            act.angularSpeed = prof.cruiseSpeed / Mathf.Max(10f, (_cfg.zone1Radius + OuterRadius) * 0.52f);
             act.wakeTimer = 0f;
+            act.areaRadius = prof.isSegmentedArthropod ? 15.8f : 14.2f;
+            act.areaCooldown = UnityEngine.Random.Range(12f, 16f);
+            act.areaChargeTimer = 0f;
+            act.areaDischargeTimer = 0f;
+            act.areaDamageApplied = false;
+            if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
 
             act.medusaRig.SetActive(!prof.isSegmentedArthropod);
             act.arthropodRig.SetActive(prof.isSegmentedArthropod);
@@ -924,6 +1034,7 @@ namespace Primordia.Gameplay
 
             if (p.vulnerableTimer > 0f) p.vulnerableTimer = Mathf.Max(0f, p.vulnerableTimer - dt);
             if (p.attackCooldown > 0f) p.attackCooldown = Mathf.Max(0f, p.attackCooldown - dt);
+            if (p.stunTimer > 0f) p.stunTimer = Mathf.Max(0f, p.stunTimer - dt);
             bool vulnerable = apex || p.vulnerableTimer > 0f;
 
             Vector3 toPlayer = playerPos - p.tf.position;
@@ -942,8 +1053,24 @@ namespace Primordia.Gameplay
                 }
             }
 
+            // Impulso Flagelar Nivel 7..10: arrolla y empuja depredadores regulares sin recibir dano
+            if (!vulnerable && player != null && player.IsDashKnockbackActive && p.stunTimer <= 0f && distPlayer < ContactHitRadius + 0.72f)
+            {
+                Vector3 pushDir = distPlayer > 0.01f ? -toPlayer / distPlayer : player.transform.forward;
+                pushDir.y = 0f;
+                pushDir.Normalize();
+                p.velocity = pushDir * player.DashKnockbackStrength;
+                p.stunTimer = 0.75f;
+                p.state = PredState.Recover;
+                p.timer = Mathf.Max(p.timer, 0.95f);
+                p.attackCooldown = 1.65f;
+                p.warnLine.gameObject.SetActive(false);
+                ShockwavePulseEffect.Instance?.SpawnDashImpactWave(p.tf.position, pushDir, PrimordiaPalette.Hex("#FFD166"));
+                PrimordiaAudio.Instance?.PlayDashKnockbackImpact();
+                PopupRequested?.Invoke("¡EMPUJE!", p.tf.position + Vector3.up * 1.45f, PrimordiaPalette.Hex("#FFD166"));
+            }
             // Dano real por contacto directo con CUALQUIER depredador regular no-vulnerable
-            if (!vulnerable && player != null && !player.IsInvulnerable && !playerInSanctuary && distPlayer < ContactHitRadius)
+            else if (!vulnerable && p.stunTimer <= 0f && player != null && !player.IsInvulnerable && !playerInSanctuary && distPlayer < ContactHitRadius)
             {
                 p.lungeDir = distPlayer > 0.01f ? toPlayer / distPlayer : p.tf.forward;
                 ApplyHitToPlayer(p.tf.position, p.lungeDir, player, playerPos, isLeviathan: false);
@@ -1046,7 +1173,9 @@ namespace Primordia.Gameplay
                 }
             }
 
-            if (p.state == PredState.Lunge && !vulnerable)
+            if (p.stunTimer > 0f)
+                p.velocity *= Mathf.Exp(-3.0f * dt);
+            else if (p.state == PredState.Lunge && !vulnerable)
                 p.velocity = desiredVel;
             else
                 p.velocity = Vector3.Lerp(p.velocity, desiredVel, 1f - Mathf.Exp(-5.0f * dt));
@@ -1229,8 +1358,17 @@ namespace Primordia.Gameplay
             }
             else if (p.state == PredState.Recover)
             {
-                tint = Color.Lerp(baseCol, PrimordiaPalette.Hex("#5A1A2A"), 0.35f);
-                boost = 0.35f;
+                tint = p.stunTimer > 0f
+                    ? Color.Lerp(baseCol, PrimordiaPalette.Hex("#FFD166"), 0.45f)
+                    : Color.Lerp(baseCol, PrimordiaPalette.Hex("#5A1A2A"), 0.35f);
+                boost = p.stunTimer > 0f ? 0.90f : 0.35f;
+            }
+
+            if (p.stunTimer > 0f)
+            {
+                float shake = Mathf.Sin(Time.time * 48f + p.phase) * 0.14f;
+                p.tf.localScale *= (1f + shake * 0.5f);
+                p.tf.Rotate(Vector3.up, Mathf.Sin(Time.time * 42f) * 8f, Space.World);
             }
 
             p.mpb.SetColor("_InstanceTint", tint);
@@ -1243,12 +1381,12 @@ namespace Primordia.Gameplay
 
         private Vector3 EvaluateLeviathanPath(LeviathanActor act, float ang)
         {
-            // Trayectoria amplia fluida que rodea sin bloquear el centro de aparicion
-            float minR = Mathf.Max(7.2f, _cfg.zone1Radius * 0.72f);
-            float maxR = Mathf.Max(minR + 4f, OuterRadius - 2.2f);
+            // Trayectoria amplia fluida para colosos 2x rodeando sin bloquear el centro
+            float minR = Mathf.Max(_scaleIndex >= 2 ? 13.5f : 11.5f, _cfg.zone1Radius * 1.04f);
+            float maxR = Mathf.Max(minR + 5.5f, OuterRadius - 2.0f);
             float rMod = 0.5f + 0.5f * Mathf.Sin(ang * 2.0f + act.phase);
             float r = Mathf.Lerp(minR, maxR, rMod);
-            float y = PlaneY + 0.42f + Mathf.Sin(Time.time * 1.1f + act.phase) * 0.14f;
+            float y = PlaneY + 0.58f + Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f;
             return new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
         }
 
@@ -1256,7 +1394,11 @@ namespace Primordia.Gameplay
         {
             if (!act.active || act.profile == null) return;
 
-            act.angle += act.angularSpeed * dt;
+            bool charging = act.areaChargeTimer > 0f;
+            bool discharging = act.areaDischargeTimer > 0f;
+            float speedScale = charging ? 0.38f : (discharging ? 0.55f : 1.0f);
+
+            act.angle += act.angularSpeed * speedScale * dt;
             Vector3 prevPos = act.tf.position;
             Vector3 targetPos = EvaluateLeviathanPath(act, act.angle);
             Vector3 moveDelta = targetPos - prevPos;
@@ -1328,7 +1470,7 @@ namespace Primordia.Gameplay
                 {
                     Transform pl = act.plates[p];
                     if (pl == null) continue;
-                    int histIdx = (act.historyHead - (p + 1) * 4 + act.trailHistory.Length) % act.trailHistory.Length;
+                    int histIdx = (act.historyHead - (p + 1) * 7 + act.trailHistory.Length) % act.trailHistory.Length;
                     Vector3 segPos = act.trailHistory[histIdx];
                     Vector3 fwd = p == 0 ? (act.tf.position - segPos) : (act.plates[p - 1].position - segPos);
                     fwd.y = 0f;
@@ -1367,14 +1509,16 @@ namespace Primordia.Gameplay
                 mr.SetPropertyBlock(act.mpb);
             }
 
-            // Estela pesada de particulas
+            // Estela pesada de particulas + Habilidad de Area 100% Organica (cada 18-22s)
             act.wakeTimer -= dt;
             if (act.wakeTimer <= 0f)
             {
-                act.wakeTimer = 0.09f;
+                act.wakeTimer = 0.085f;
                 Vector3 backDir = -act.tf.forward;
-                EmitWakeParticle(act.tf.position + backDir * 1.4f + Vector3.up * 0.1f, backDir, cRib, 0.38f);
+                EmitWakeParticle(act.tf.position + backDir * 2.6f + Vector3.up * 0.15f, backDir, cRib, 0.58f);
             }
+
+            UpdateLeviathanOrganicArea(act, dt, cRib, cTrim, player, playerPos, playerInSanctuary);
 
             // Dano por contacto a lo largo de la silueta del Leviatan (no es devorable)
             if (player != null && !player.IsInvulnerable && !playerInSanctuary)
@@ -1395,6 +1539,154 @@ namespace Primordia.Gameplay
                     Vector3 push = playerPos - act.tf.position;
                     push.y = 0f;
                     ApplyHitToPlayer(act.tf.position, push.sqrMagnitude > 0.01f ? push.normalized : act.tf.right, player, playerPos, isLeviathan: true);
+                }
+            }
+        }
+
+        private void UpdateLeviathanOrganicArea(
+            LeviathanActor act,
+            float dt,
+            Color cCore,
+            Color cVein,
+            PlayerOrganismController player,
+            Vector3 playerPos,
+            bool playerInSanctuary)
+        {
+            Vector3 wp = act.tf.position;
+            if (act.areaChargeTimer <= 0f && act.areaDischargeTimer <= 0f)
+            {
+                act.areaCooldown -= dt;
+                if (act.areaCooldown <= 0f)
+                {
+                    act.areaChargeTimer = 2.6f;
+                    act.areaDamageApplied = false;
+                    PrimordiaAudio.Instance?.PlayLeviathanCharge();
+                    ToastRequested?.Invoke($"¡CAMPO ORGÁNICO DE {act.profile.displayName.ToUpperInvariant()}!", cCore);
+                }
+                else
+                {
+                    if (act.areaFieldGo != null && act.areaFieldGo.activeSelf)
+                        act.areaFieldGo.SetActive(false);
+                    return;
+                }
+            }
+
+            if (act.areaFieldGo != null)
+            {
+                if (!act.areaFieldGo.activeSelf) act.areaFieldGo.SetActive(true);
+                act.areaFieldTf.position = new Vector3(wp.x, PlaneY + 0.06f, wp.z);
+                act.areaFieldTf.rotation = Quaternion.identity;
+                act.areaFieldTf.localScale = new Vector3(act.areaRadius, 1f, act.areaRadius);
+            }
+
+            float charge01 = 0f;
+            float flash01 = 0f;
+            float alpha = 0f;
+
+            if (act.areaChargeTimer > 0f)
+            {
+                act.areaChargeTimer = Mathf.Max(0f, act.areaChargeTimer - dt);
+                charge01 = 1f - (act.areaChargeTimer / 2.6f);
+                alpha = Mathf.Lerp(0.22f, 0.80f, Mathf.Sqrt(charge01));
+
+                if (UnityEngine.Random.value < dt * 11f)
+                {
+                    ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                        new Vector3(wp.x, PlaneY + 0.14f, wp.z),
+                        act.areaRadius * 0.85f,
+                        cCore,
+                        cVein,
+                        4,
+                        -2.6f,
+                        -0.6f);
+                }
+
+                if (act.areaChargeTimer <= 0f)
+                {
+                    act.areaDischargeTimer = 1.1f;
+                    act.areaDamageApplied = false;
+                    PrimordiaAudio.Instance?.PlayLeviathanDischarge();
+                    ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                        new Vector3(wp.x, PlaneY + 0.22f, wp.z),
+                        act.areaRadius * 0.55f,
+                        cVein,
+                        cCore,
+                        46,
+                        3.5f,
+                        10.5f);
+                }
+            }
+            else if (act.areaDischargeTimer > 0f)
+            {
+                act.areaDischargeTimer = Mathf.Max(0f, act.areaDischargeTimer - dt);
+                float u = act.areaDischargeTimer / 1.1f;
+                charge01 = 1f;
+                flash01 = Mathf.Pow(u, 0.7f);
+                alpha = Mathf.Clamp01(u * 1.1f);
+
+                if (!act.areaDamageApplied && player != null && !player.IsInvulnerable && !playerInSanctuary)
+                {
+                    float dist = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(wp.x, wp.z));
+                    if (dist <= act.areaRadius * 0.90f)
+                    {
+                        act.areaDamageApplied = true;
+                        Vector3 push = playerPos - wp;
+                        push.y = 0f;
+                        ApplyHitToPlayer(wp, push.sqrMagnitude > 0.01f ? push.normalized : act.tf.right, player, playerPos, isLeviathan: true);
+                    }
+                }
+
+                if (act.areaDischargeTimer <= 0f)
+                {
+                    act.areaCooldown = UnityEngine.Random.Range(18f, 22f);
+                    if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
+                }
+            }
+
+            if (act.areaFieldMat != null)
+            {
+                if (act.areaFieldMat.HasProperty("_ChargeProgress"))
+                {
+                    act.areaFieldMat.SetColor("_CoreColor", cCore);
+                    act.areaFieldMat.SetColor("_VeinColor", cVein);
+                    act.areaFieldMat.SetFloat("_ChargeProgress", charge01);
+                    act.areaFieldMat.SetFloat("_DetonateFlash", flash01);
+                    act.areaFieldMat.SetFloat("_Alpha", alpha);
+                    act.areaFieldMat.SetFloat("_Seed", act.phase);
+                }
+                else
+                {
+                    Color c = Color.Lerp(cCore, cVein, flash01 * 0.6f);
+                    c.a = alpha * 0.55f;
+                    act.areaFieldMat.SetColor("_BaseColor", c);
+                }
+            }
+
+            // 6 zarcillos bioelectricos sinuosos animando fluidos hacia afuera (cero circulos geometricos)
+            float t = Time.time * (2.2f + charge01 * 3.8f) + act.phase;
+            if (act.tendrilsMat != null)
+            {
+                Color tc = Color.Lerp(cCore, cVein, 0.5f + flash01 * 0.5f);
+                tc.a = Mathf.Clamp01(alpha * 0.68f);
+                act.tendrilsMat.SetColor("_BaseColor", tc);
+            }
+            for (int b = 0; b < act.bioTendrils.Length; b++)
+            {
+                LineRenderer lr = act.bioTendrils[b];
+                if (lr == null) continue;
+                float baseAng = (b / (float)act.bioTendrils.Length) * Mathf.PI * 2f + act.phase + Mathf.Sin(t * 0.35f + b) * 0.25f;
+                float reach = act.areaRadius * (0.45f + 0.52f * Mathf.Clamp01(charge01 + flash01 * 0.4f));
+                for (int n = 0; n < lr.positionCount; n++)
+                {
+                    float frac = n / (float)(lr.positionCount - 1);
+                    float meander = Mathf.Sin(frac * 4.5f - t + b * 1.4f) * (0.18f + frac * 0.42f);
+                    float ang = baseAng + meander;
+                    float dist = frac * reach * (0.85f + 0.15f * Mathf.Cos(b * 2.1f + frac * 3f));
+                    Vector3 pt = new Vector3(
+                        wp.x + Mathf.Cos(ang) * dist,
+                        PlaneY + 0.14f + Mathf.Sin(frac * 4f + t) * 0.06f,
+                        wp.z + Mathf.Sin(ang) * dist);
+                    lr.SetPosition(n, pt);
                 }
             }
         }

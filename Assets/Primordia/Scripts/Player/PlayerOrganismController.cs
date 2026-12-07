@@ -45,6 +45,8 @@ namespace Primordia.Player
         [SerializeField] private TrailRenderer outerLiquidTrail;
         [SerializeField] private ParticleSystem flowOverchargeParticles;
         [SerializeField] private ParticleSystem dashBurstParticles;
+        [SerializeField] private Transform dashProwCrest;
+        [SerializeField] private MeshRenderer dashProwRenderer;
 
         [Header("Aura Organica de Absorcion")]
         [SerializeField] private Transform absorptionAuraTransform;
@@ -82,6 +84,8 @@ namespace Primordia.Player
         private float _invulnTimer;
         private Vector3 _knockbackVelocity;
         private MaterialPropertyBlock _haloMpb;
+        private MaterialPropertyBlock _prowMpb;
+        private float _dashBowSparkTimer;
 
         private MaterialPropertyBlock _auraMpb;
         private MaterialPropertyBlock _cuticleMpb;
@@ -95,6 +99,9 @@ namespace Primordia.Player
         public bool IsInToxicZone { get; private set; }
         public float CurrentSpeed { get; private set; }
         public bool IsDashing => _dashActiveTimer > 0f;
+        public bool IsDashKnockbackActive => IsDashing && DashLevel >= 7;
+        public float DashKnockbackStrength => IsDashKnockbackActive ? Mathf.Lerp(14f, 22f, (DashLevel - 7) / 3f) : 0f;
+        public int DashAbilityLevel => DashLevel;
         public bool IsSlipstreaming => _slipstreamTimer > 0f || _dashActiveTimer > 0f;
         public bool IsInvulnerable => _invulnTimer > 0f;
         public int ActiveScale => _activeScale;
@@ -128,6 +135,7 @@ namespace Primordia.Player
             _cuticleMpb = new MaterialPropertyBlock();
             _accentMpb = new MaterialPropertyBlock();
             _haloMpb = new MaterialPropertyBlock();
+            _prowMpb = new MaterialPropertyBlock();
         }
 
         public void BindBaseHalo(MeshRenderer haloRenderer)
@@ -138,6 +146,12 @@ namespace Primordia.Player
         public void BindOuterTrail(TrailRenderer tr)
         {
             outerLiquidTrail = tr;
+        }
+
+        public void BindDashProw(Transform crestTf, MeshRenderer crestMr)
+        {
+            dashProwCrest = crestTf;
+            dashProwRenderer = crestMr;
         }
 
         /// <summary>
@@ -296,6 +310,7 @@ namespace Primordia.Player
             if (_dashActiveTimer > 0f)
             {
                 _dashActiveTimer = Mathf.Max(0f, _dashActiveTimer - dt);
+                EmitDashBowSparks(dt);
                 if (_dashActiveTimer <= 0f)
                     _dashReboundTimer = 0.18f;
             }
@@ -447,6 +462,36 @@ namespace Primordia.Player
             }
         }
 
+        private void EmitDashBowSparks(float dt)
+        {
+            if (dashBurstParticles == null || _dashChargeTimer > 0f) return;
+            _dashBowSparkTimer -= dt;
+            if (_dashBowSparkTimer > 0f) return;
+            _dashBowSparkTimer = DashLevel >= 7 ? 0.032f : 0.055f;
+
+            Vector3 fwd = _dashDirection.sqrMagnitude > 0.001f ? _dashDirection : transform.forward;
+            Vector3 side = new Vector3(-fwd.z, 0f, fwd.x);
+            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            Color accent = DashLevel >= 7
+                ? PrimordiaPalette.Hex("#FFD166")
+                : PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 spawnPos = transform.position + fwd * 0.65f + side * (s * 0.34f) + Vector3.up * 0.14f;
+                Vector3 vel = (-fwd * 2.4f) + (side * (s * 3.1f)) + Vector3.up * Random.Range(0.2f, 0.9f);
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = spawnPos,
+                    velocity = vel,
+                    startSize = DashLevel >= 7 ? 0.22f : 0.15f,
+                    startLifetime = 0.28f,
+                    startColor = new Color(accent.r, accent.g, accent.b, 0.85f)
+                };
+                dashBurstParticles.Emit(ep, 1);
+            }
+        }
+
         private void HandleDashInput()
         {
             Keyboard kb = Keyboard.current;
@@ -582,17 +627,21 @@ namespace Primordia.Player
 
             float squashZ = 1f;
             float squashXY = 1f;
+            float forwardSurgeZ = 0f;
             float dashLvlT = (DashLevel - 1) / 9f;
             if (_dashChargeTimer > 0f)
             {
                 // Compresion elastica breve de carga antes de disparar el impulso
                 squashZ = 0.78f;
                 squashXY = 1.24f;
+                forwardSurgeZ = -0.14f;
             }
             else if (_dashActiveTimer > 0f)
             {
                 squashZ = Mathf.Lerp(1.24f, 1.52f, dashLvlT);
                 squashXY = Mathf.Lerp(0.86f, 0.73f, dashLvlT);
+                float activeFrac = Mathf.Clamp01(_dashActiveTimer / Mathf.Max(0.05f, EffectiveDashDuration));
+                forwardSurgeZ = Mathf.Lerp(0.18f, 0.42f, dashLvlT) * Mathf.Sin(activeFrac * Mathf.PI);
             }
             else if (_dashReboundTimer > 0f)
             {
@@ -616,10 +665,39 @@ namespace Primordia.Player
             }
 
             if (visualRoot != null)
+            {
                 visualRoot.localScale = new Vector3(bodyScale * squashXY, bodyScale * squashXY, bodyScale * squashZ);
+                visualRoot.localPosition = new Vector3(0f, 0f, forwardSurgeZ);
+            }
 
             Color speciesPrimary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
             Color speciesAccent = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+
+            // Arco / Proa hidrodinamica frontal iluminada durante el Dash
+            if (dashProwCrest != null)
+            {
+                bool showProw = _dashActiveTimer > 0f && _dashChargeTimer <= 0f;
+                if (dashProwCrest.gameObject.activeSelf != showProw)
+                    dashProwCrest.gameObject.SetActive(showProw);
+
+                if (showProw)
+                {
+                    float activeFrac = Mathf.Clamp01(_dashActiveTimer / Mathf.Max(0.05f, EffectiveDashDuration));
+                    float prowScale = bodyScale * Mathf.Lerp(0.95f, 1.48f, dashLvlT);
+                    dashProwCrest.localScale = new Vector3(prowScale * (1.0f + activeFrac * 0.18f), prowScale, prowScale * 1.15f);
+                    dashProwCrest.localPosition = new Vector3(0f, 0.04f, bodyScale * 0.62f + forwardSurgeZ * 0.5f);
+
+                    if (dashProwRenderer != null && _prowMpb != null)
+                    {
+                        Color prowCol = DashLevel >= 7
+                            ? Color.Lerp(speciesAccent, PrimordiaPalette.Hex("#FFD166"), 0.55f)
+                            : Color.Lerp(speciesPrimary, speciesAccent, 0.65f);
+                        prowCol.a = Mathf.Lerp(0.45f, 0.85f, dashLvlT) * Mathf.Clamp01(activeFrac * 1.45f);
+                        _prowMpb.SetColor("_BaseColor", prowCol);
+                        dashProwRenderer.SetPropertyBlock(_prowMpb);
+                    }
+                }
+            }
 
             // Halo base de contraste bajo el protagonista (separa la silueta del lecho abisal)
             if (playerBaseHaloRenderer != null && _haloMpb != null)

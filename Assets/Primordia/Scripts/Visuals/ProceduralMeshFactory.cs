@@ -1859,6 +1859,56 @@ namespace Primordia.Visuals
             return mesh;
         }
 
+        public static Mesh CreateDashProwArcMesh(float radius = 1.05f, float arcDeg = 128f, float length = 1.25f)
+        {
+            var mesh = new Mesh { name = "Proc_DashProwArc" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            const int across = 20;
+            const int along = 6;
+            float halfRad = arcDeg * 0.5f * Mathf.Deg2Rad;
+
+            for (int r = 0; r <= along; r++)
+            {
+                float v = r / (float)along; // 0 = flanco trasero, 1 = proa delantera
+                float sweepAngle = Mathf.Lerp(halfRad, 0f, Mathf.Pow(v, 0.85f));
+                for (int c = 0; c <= across; c++)
+                {
+                    float u = c / (float)across;
+                    float theta = Mathf.Lerp(-sweepAngle, sweepAngle, u);
+                    float arch = Mathf.Cos(theta / Mathf.Max(0.25f, halfRad) * Mathf.PI * 0.5f);
+                    float x = Mathf.Sin(theta) * radius * (1.0f - v * 0.42f);
+                    float z = Mathf.Cos(theta) * length * 0.48f + v * length * 0.58f;
+                    float y = arch * Mathf.Lerp(0.10f, 0.24f, v) - (1f - arch) * 0.08f;
+                    verts.Add(new Vector3(x, y, z));
+                    uvs.Add(new Vector2(u, v));
+                }
+            }
+
+            int stride = across + 1;
+            for (int r = 0; r < along; r++)
+            {
+                int r0 = r * stride;
+                int r1 = (r + 1) * stride;
+                for (int c = 0; c < across; c++)
+                {
+                    tris.Add(r0 + c); tris.Add(r1 + c); tris.Add(r1 + c + 1);
+                    tris.Add(r0 + c); tris.Add(r1 + c + 1); tris.Add(r0 + c + 1);
+                    tris.Add(r0 + c); tris.Add(r1 + c + 1); tris.Add(r1 + c);
+                    tris.Add(r0 + c); tris.Add(r0 + c + 1); tris.Add(r1 + c + 1);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private static void AddLatheTriangles(List<int> tris, int stacks, int slices)
         {
             int stride = slices + 1;

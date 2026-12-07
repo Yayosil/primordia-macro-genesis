@@ -15,12 +15,13 @@ namespace Primordia.Core
         Title = 0,
         Playing = 1,
         Paused = 2,
-        Bichopedia = 3
+        Bichopedia = 3,
+        LevelUpChoice = 4
     }
 
     /// <summary>
     /// Controlador principal 100% PC de PRIMORDIA: Macro-Genesis.
-    /// Gestiona estados, carga de autoguardado local, pausa [ESC], evolucion por maestria y atajos de Director ([1]/[2]/F6/F7/F8/F9).
+    /// Gestiona estados, progresion XP por nivel con pausa de cartas pasivas, autoguardado local, pausa [ESC], Ascension en Nvl 45 y atajos de Director ([1]/[2]/F5/F6/F7/F8/F9/F10).
     /// </summary>
     [DefaultExecutionOrder(-90)]
     public class PrimordiaGameController : MonoBehaviour
@@ -39,6 +40,8 @@ namespace Primordia.Core
 
         private void OnDestroy()
         {
+            if (EconomyManager.Instance != null)
+                EconomyManager.Instance.LevelUpTriggered -= OnLevelUpTriggered;
             if (Instance == this)
                 Instance = null;
         }
@@ -54,7 +57,9 @@ namespace Primordia.Core
                 EconomyManager.Instance?.ApplyLoadedState(
                     save.biomass, save.totalBiomass, save.playTimeSeconds,
                     save.scale1Levels, save.scale2Levels,
-                    save.dashAbilityLevel, save.vortexAbilityLevel);
+                    save.dashAbilityLevel, save.vortexAbilityLevel,
+                    save.scale1EraLevel, save.scale1LevelXp, save.scale1SkillPoints,
+                    save.scale2EraLevel, save.scale2LevelXp, save.scale2SkillPoints);
                 if (PrimordiaAudio.Instance != null)
                 {
                     PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
@@ -63,7 +68,36 @@ namespace Primordia.Core
                 }
             }
 
+            if (EconomyManager.Instance != null)
+            {
+                EconomyManager.Instance.LevelUpTriggered -= OnLevelUpTriggered;
+                EconomyManager.Instance.LevelUpTriggered += OnLevelUpTriggered;
+            }
+
             ScaleSpaceManager.Instance?.InitializeScaleState(startScale);
+        }
+
+        private void OnLevelUpTriggered(int newLevel)
+        {
+            if (Mode != PrimordiaMode.Playing && Mode != PrimordiaMode.LevelUpChoice) return;
+            PrimordiaAudio.Instance?.PlayLevelUpFanfare();
+            Mode = PrimordiaMode.LevelUpChoice;
+            Time.timeScale = 0f;
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void CompleteLevelUpChoice()
+        {
+            if (EconomyManager.Instance != null && EconomyManager.Instance.HasPendingSkillPoints)
+            {
+                Mode = PrimordiaMode.LevelUpChoice;
+                Time.timeScale = 0f;
+                ModeChanged?.Invoke(Mode);
+                return;
+            }
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            ModeChanged?.Invoke(Mode);
         }
 
         private void Update()
@@ -193,6 +227,17 @@ namespace Primordia.Core
                 return;
             }
 
+            if (Mode == PrimordiaMode.LevelUpChoice)
+            {
+                if (kb.digit1Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectLevelUpCard(0);
+                else if (kb.digit2Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectLevelUpCard(1);
+                else if (kb.digit3Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectLevelUpCard(2);
+                return;
+            }
+
             if (Mode == PrimordiaMode.Playing)
             {
                 if (kb.digit1Key.wasPressedThisFrame)
@@ -214,9 +259,11 @@ namespace Primordia.Core
                 else if (kb.f8Key.wasPressedThisFrame)
                     EcosystemEventManager.Instance?.TriggerSporeCurrentEvent();
                 else if (kb.f9Key.wasPressedThisFrame)
+                    EconomyManager.Instance?.GrantDebugLevelUp(1, openCardModal: true, autoDistributePassives: false);
+                else if (kb.f10Key.wasPressedThisFrame)
                 {
-                    EconomyManager.Instance?.GrantDebugBiomass();
-                    PrimordiaAudio.Instance?.PlayUiClick();
+                    EconomyManager.Instance?.GrantDebugLevelUp(10, openCardModal: false, autoDistributePassives: true);
+                    PrimordiaAudio.Instance?.PlayLevelUpFanfare();
                 }
             }
         }

@@ -55,7 +55,7 @@ namespace Primordia.Gameplay
 
         private readonly Vector3[] _schoolCenters = new Vector3[SchoolCount];
         private readonly List<Vector3> _allyBuffer = new List<Vector3>(16);
-        private readonly List<Vector3> _leviathanBuffer = new List<Vector3>(12);
+        private readonly List<Vector4> _leviathanPushZones = new List<Vector4>(8);
         private Transform _floraRoot;
         private ScaleConfig _cfg;
         private int _scaleIndex = 1;
@@ -65,6 +65,15 @@ namespace Primordia.Gameplay
         {
             Instance = this;
             _planktonMpb = new MaterialPropertyBlock();
+            EnsureInitialized();
+        }
+
+        private void EnsureInitialized()
+        {
+            if (planktonMaterial != null)
+                planktonMaterial.enableInstancing = true;
+            if (filamentMesh != null && planktonMesh != null && floraMaterial != null && planktonMaterial != null)
+                _initialized = true;
         }
 
         private void OnDestroy()
@@ -96,6 +105,7 @@ namespace Primordia.Gameplay
         {
             _scaleIndex = Mathf.Clamp(scaleIndex, 1, 2);
             _cfg = cfg;
+            EnsureInitialized();
             if (!_initialized || _cfg == null) return;
 
             RebuildBenthicFlora();
@@ -163,7 +173,7 @@ namespace Primordia.Gameplay
             for (int s = 0; s < SchoolCount; s++)
             {
                 float ang = (s / (float)SchoolCount) * Mathf.PI * 2f;
-                float dist = Mathf.Lerp(4f, maxR, (s % 2 == 0) ? 0.45f : 0.82f);
+                float dist = (s == 0 || s == 3) ? UnityEngine.Random.Range(3.8f, 6.4f) : Mathf.Lerp(5.5f, maxR, (s % 2 == 0) ? 0.45f : 0.82f);
                 _schoolCenters[s] = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight + 0.18f, Mathf.Sin(ang) * dist);
             }
 
@@ -207,8 +217,8 @@ namespace Primordia.Gameplay
 
             _allyBuffer.Clear();
             ResourceNodeManager.Instance?.GetActiveAllyPositions(_allyBuffer);
-            _leviathanBuffer.Clear();
-            PredatorManager.Instance?.GetActiveLeviathanPositions(_leviathanBuffer);
+            _leviathanPushZones.Clear();
+            PredatorManager.Instance?.GetActiveLeviathanPushZones(_leviathanPushZones);
 
             UpdateBenthicFlora(dt, playerPos);
             UpdateAndDrawPlankton(dt, playerPos);
@@ -227,8 +237,11 @@ namespace Primordia.Gameplay
                 Vector2 push = ComputeSwimmerPush(u.basePos, playerPos, pushRadius, 1.0f);
                 for (int a = 0; a < _allyBuffer.Count; a++)
                     push += ComputeSwimmerPush(u.basePos, _allyBuffer[a], 2.2f, 0.55f);
-                for (int l = 0; l < _leviathanBuffer.Count; l++)
-                    push += ComputeSwimmerPush(u.basePos, _leviathanBuffer[l], 6.8f, 1.65f);
+                for (int l = 0; l < _leviathanPushZones.Count; l++)
+                {
+                    Vector4 pz = _leviathanPushZones[l];
+                    push += ComputeSwimmerPush(u.basePos, new Vector3(pz.x, u.basePos.y, pz.y), pz.z, pz.w);
+                }
 
                 // Muelle-amortiguador elastico suave
                 Vector2 target = Vector2.ClampMagnitude(push, 1.0f);
@@ -266,11 +279,15 @@ namespace Primordia.Gameplay
             for (int s = 0; s < SchoolCount; s++)
             {
                 float ang = (s / (float)SchoolCount) * Mathf.PI * 2f + t * (0.09f + (s % 2) * 0.04f);
-                float r = orbitR * (0.42f + 0.45f * Mathf.Sin(t * 0.25f + s));
+                float r = (s == 0 || s == 3)
+                    ? Mathf.Lerp(3.8f, 6.5f, 0.5f + 0.5f * Mathf.Sin(t * 0.35f + s))
+                    : orbitR * (0.42f + 0.45f * Mathf.Sin(t * 0.25f + s));
                 _schoolCenters[s] = new Vector3(Mathf.Cos(ang) * r, _cfg.playPlaneHeight + 0.16f, Mathf.Sin(ang) * r);
+                if (Vector2.Distance(new Vector2(_schoolCenters[s].x, _schoolCenters[s].z), new Vector2(playerPos.x, playerPos.z)) <= 6.0f)
+                    BiologicalCodex.Discover("a_plankton");
             }
 
-            const float scatterR = 3.8f;
+            const float scatterR = 5.0f;
             for (int i = 0; i < PlanktonCount; i++)
             {
                 PlanktonSwimmer p = _plankton[i];

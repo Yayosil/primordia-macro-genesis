@@ -119,7 +119,7 @@ namespace Primordia.Visuals
                 targetCamera.backgroundColor = bg;
             }
 
-            float masteryRatio = EconomyManager.Instance != null ? EconomyManager.Instance.MasteredBranchCount / 6f : 0f;
+            float masteryRatio = EconomyManager.Instance != null ? EconomyManager.Instance.MasteryProgressNormalized : 0f;
             if (_bloom != null)
             {
                 _bloom.active = true;

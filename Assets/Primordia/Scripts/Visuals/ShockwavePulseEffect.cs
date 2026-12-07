@@ -231,6 +231,61 @@ namespace Primordia.Visuals
             }
         }
 
+        /// <summary>
+        /// Onda expansiva y destello de impacto al arrollar y empujar depredadores con Impulso Flagelar (Nivel 7+).
+        /// </summary>
+        public void SpawnDashImpactWave(Vector3 worldPos, Vector3 dir, Color tint)
+        {
+            Vector3 d = new Vector3(dir.x, 0f, dir.z);
+            if (d.sqrMagnitude < 0.0001f) d = Vector3.forward;
+            d.Normalize();
+
+            SpawnEtherealWave(worldPos + d * 0.2f, 3.8f, 0.36f, tint, 1.9f);
+            SpawnCavitationRing(worldPos + Vector3.up * 0.18f, d, 2.5f, 0.32f, Color.Lerp(tint, Color.white, 0.25f), 0f);
+
+            if (_burstParticles == null) return;
+            Vector3 side = new Vector3(-d.z, 0f, d.x);
+            for (int i = 0; i < 16; i++)
+            {
+                float spread = Random.Range(-1f, 1f);
+                Vector3 vel = (d * Random.Range(3.2f, 7.2f)) + (side * spread * 4.5f) + Vector3.up * Random.Range(0.5f, 2.2f);
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.16f,
+                    velocity = vel,
+                    startSize = Random.Range(0.14f, 0.28f),
+                    startLifetime = Random.Range(0.24f, 0.45f),
+                    startColor = i % 2 == 0 ? tint : PrimordiaPalette.Hex("#FFD166")
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
+        /// <summary>
+        /// Emite esporas circulares incandescentes dentro del campo organico de descarga de un Leviatan.
+        /// </summary>
+        public void EmitOrganicAreaSpores(Vector3 center, float radius, Color primary, Color secondary, int count, float minSpeed, float maxSpeed)
+        {
+            if (_burstParticles == null || count <= 0) return;
+            for (int i = 0; i < count; i++)
+            {
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                float rr = Mathf.Sqrt(Random.Range(0.05f, 0.95f)) * radius;
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 pos = center + dir * rr + Vector3.up * Random.Range(0.08f, 0.45f);
+                Vector3 vel = dir * Random.Range(minSpeed, maxSpeed) + Vector3.up * Random.Range(0.6f, 2.4f);
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = pos,
+                    velocity = vel,
+                    startSize = Random.Range(0.22f, 0.56f),
+                    startLifetime = Random.Range(0.42f, 0.95f),
+                    startColor = Color.Lerp(primary, secondary, Random.value)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
         private void SpawnCavitationRing(Vector3 worldPos, Vector3 dir, float maxScale, float duration, Color color, float delay)
         {
             ActiveCavitation c = AcquireCavitation();
