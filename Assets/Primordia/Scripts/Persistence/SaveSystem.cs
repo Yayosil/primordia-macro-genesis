@@ -12,13 +12,15 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 6;
+        public int saveVersion = 7;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
         public float playTimeSeconds;
         public int[] scale1Levels = new int[EconomyManager.TotalBranches];
         public int[] scale2Levels = new int[EconomyManager.TotalBranches];
+        public int[] scale1Overflow = new int[EconomyManager.TotalOverflowBonuses];
+        public int[] scale2Overflow = new int[EconomyManager.TotalOverflowBonuses];
         public int scale1EraLevel = 1;
         public double scale1LevelXp;
         public int scale1SkillPoints;
@@ -101,16 +103,20 @@ namespace Primordia.Persistence
                 out int s1Points,
                 out int s2Level,
                 out double s2Xp,
-                out int s2Points);
+                out int s2Points,
+                out int[] s1Over,
+                out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 6,
+                saveVersion = 7,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
                 playTimeSeconds = eco.TotalPlayTimeSeconds,
                 scale1Levels = s1,
                 scale2Levels = s2,
+                scale1Overflow = s1Over,
+                scale2Overflow = s2Over,
                 scale1EraLevel = s1Level,
                 scale1LevelXp = s1Xp,
                 scale1SkillPoints = s1Points,

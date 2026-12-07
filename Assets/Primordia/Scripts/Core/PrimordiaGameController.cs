@@ -59,7 +59,8 @@ namespace Primordia.Core
                     save.scale1Levels, save.scale2Levels,
                     save.dashAbilityLevel, save.vortexAbilityLevel,
                     save.scale1EraLevel, save.scale1LevelXp, save.scale1SkillPoints,
-                    save.scale2EraLevel, save.scale2LevelXp, save.scale2SkillPoints);
+                    save.scale2EraLevel, save.scale2LevelXp, save.scale2SkillPoints,
+                    save.scale1Overflow, save.scale2Overflow);
                 if (PrimordiaAudio.Instance != null)
                 {
                     PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
@@ -261,10 +262,7 @@ namespace Primordia.Core
                 else if (kb.f9Key.wasPressedThisFrame)
                     EconomyManager.Instance?.GrantDebugLevelUp(1, openCardModal: true, autoDistributePassives: false);
                 else if (kb.f10Key.wasPressedThisFrame)
-                {
-                    EconomyManager.Instance?.GrantDebugLevelUp(10, openCardModal: false, autoDistributePassives: true);
-                    PrimordiaAudio.Instance?.PlayLevelUpFanfare();
-                }
+                    EconomyManager.Instance?.GrantDebugLevelUp(10, openCardModal: true, autoDistributePassives: false);
             }
         }
     }

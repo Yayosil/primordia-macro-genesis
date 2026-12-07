@@ -58,6 +58,9 @@ namespace Primordia.Audio
         private AudioClip _dashKnockbackClip;
         private AudioClip _leviathanChargeClip;
         private AudioClip _leviathanDischargeClip;
+        private AudioClip _lethalWarningClip;
+        private AudioClip _lethalLysisClip;
+        private AudioClip _abilityGlintClip;
         private float _lastPopTime;
         private float _lastAllyPopTime;
 
@@ -314,6 +317,28 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_leviathanDischargeClip, 0.94f * sfxVolume);
         }
 
+        public void PlayLethalWarningTick(float danger01)
+        {
+            if (_muted || _sfxSource == null || _lethalWarningClip == null) return;
+            float d = Mathf.Clamp01(danger01);
+            _sfxSource.pitch = Mathf.Lerp(0.84f, 1.38f, d);
+            _sfxSource.PlayOneShot(_lethalWarningClip, Mathf.Lerp(0.32f, 0.72f, d) * sfxVolume);
+        }
+
+        public void PlayLethalLysis()
+        {
+            if (_muted || _sfxSource == null || _lethalLysisClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_lethalLysisClip, 0.92f * sfxVolume);
+        }
+
+        public void PlayAbilityReadyGlint()
+        {
+            if (_muted || _sfxSource == null || _abilityGlintClip == null) return;
+            _sfxSource.pitch = Random.Range(0.98f, 1.04f);
+            _sfxSource.PlayOneShot(_abilityGlintClip, 0.34f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -349,6 +374,9 @@ namespace Primordia.Audio
             _dashKnockbackClip = CreateLiquidPulse("Primordia_DashKnockback", sr, 0.24f, 240f, 54f, 0.84f);
             _leviathanChargeClip = CreateLeviathanChargeClip("Primordia_LeviathanCharge", sr, 2.15f);
             _leviathanDischargeClip = CreateCystBurstShower("Primordia_LeviathanDischarge", sr, 1.05f);
+            _lethalWarningClip = CreateLethalWarningClip("Primordia_LethalWarn", sr, 0.24f);
+            _lethalLysisClip = CreateLethalLysisClip("Primordia_LethalLysis", sr, 0.72f);
+            _abilityGlintClip = CreatePentatonicDroplet("Primordia_AbilityGlint", sr, 783.99f, 0.16f, warm: false);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -677,6 +705,51 @@ namespace Primordia.Audio
                 float env = Mathf.Pow(u, 0.75f) * Mathf.Clamp01((1f - u) / 0.08f);
                 float rumble = Mathf.Sin((float)pLow) * 0.62f + Mathf.Sin((float)pMid) * 0.26f;
                 data[i] = Mathf.Clamp(rumble * env * 0.82f, -0.94f, 0.94f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateLethalWarningClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x517CC1B7u;
+            float lp = 0f;
+            double pLow = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float env = Mathf.Clamp01(u / 0.12f) * Mathf.Exp(-u * 5.2f);
+                pLow += (2.0 * System.Math.PI * Mathf.Lerp(95f, 62f, u)) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.18f);
+                data[i] = Mathf.Clamp((Mathf.Sin((float)pLow) * 0.52f + lp * 0.44f) * env, -0.9f, 0.9f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateLethalLysisClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0xA24BAED4u;
+            float lp = 0f;
+            double pSub = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float env = Mathf.Clamp01(u / 0.04f) * Mathf.Pow(1f - u, 1.85f);
+                float fSub = Mathf.Lerp(135f, 34f, Mathf.Sqrt(u));
+                pSub += (2.0 * System.Math.PI * fSub) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, Mathf.Lerp(0.28f, 0.05f, u));
+                data[i] = Mathf.Clamp((Mathf.Sin((float)pSub) * 0.65f + lp * 0.55f) * env, -0.94f, 0.94f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

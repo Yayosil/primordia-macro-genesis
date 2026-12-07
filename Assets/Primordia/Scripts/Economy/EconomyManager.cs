@@ -6,11 +6,30 @@ using Primordia.Core;
 
 namespace Primordia.Economy
 {
+    public enum OverflowBonusId
+    {
+        MetabolicOverdrive = 0,
+        CellularAgility = 1,
+        ChemotacticResonance = 2
+    }
+
+    public sealed class LevelUpOffer
+    {
+        public bool IsOverflow;
+        public UpgradeBranchDefinition Branch;
+        public OverflowBonusId OverflowId;
+        public string Title;
+        public string Description;
+        public string LevelTag;
+        public string EffectSummary;
+        public Color AccentColor;
+    }
+
     /// <summary>
-    /// Economia incremental estilo Vampire Survivors calibrada para ~50-60 minutos por Era (Niveles 1 -> 45):
+    /// Economia incremental estilo Vampire Survivors calibrada para ~50-60 minutos por Era:
     /// - Toda Biomasa recolectada actua directamente como XP de Era (sin produccion pasiva descontrolada)
-    /// - Subir de nivel otorga +1 Punto de Habilidad (selector de 3 cartas pasivas + franja opcional activa)
-    /// - Alcanzar el Nivel 45 desbloquea la Ascension a Era II sin exigir maximizar las 6 ramas
+    /// - Subir de nivel otorga +1 Punto de Habilidad acumulado en cola secuencial (sin auto-gasto ni tope rigido visible)
+    /// - Al alcanzar el umbral evolutivo de Era I (Nvl 45 interno) se habilita la Ascension a Era II sin spoiler previo
     /// </summary>
     [DefaultExecutionOrder(-80)]
     public class EconomyManager : MonoBehaviour
@@ -18,6 +37,7 @@ namespace Primordia.Economy
         public static EconomyManager Instance { get; private set; }
 
         public const int TotalBranches = 6;
+        public const int TotalOverflowBonuses = 3;
         public const int MaxAbilityLevel = 10;
         public const int AscensionTargetLevel = 45;
         private const float RateWindowSeconds = 5.0f;
@@ -28,6 +48,8 @@ namespace Primordia.Economy
 
         private readonly int[] _scale1Levels = new int[TotalBranches];
         private readonly int[] _scale2Levels = new int[TotalBranches];
+        private readonly int[] _scale1Overflow = new int[TotalOverflowBonuses];
+        private readonly int[] _scale2Overflow = new int[TotalOverflowBonuses];
         private readonly Queue<(float time, double amount)> _recentCollections = new Queue<(float, double)>();
         private double _windowSum;
         private float _flowCharge;
@@ -95,10 +117,28 @@ namespace Primordia.Economy
 
         public int EraLevel => CurrentScaleIndex >= 2 ? _scale2EraLevel : _scale1EraLevel;
         public double CurrentLevelXp => CurrentScaleIndex >= 2 ? _scale2LevelXp : _scale1LevelXp;
-        public double CurrentLevelXpRequired => EraLevel >= AscensionTargetLevel ? 1.0 : GetXpRequiredForNextLevel(CurrentScaleIndex, EraLevel);
-        public float CurrentLevelXpNormalized => EraLevel >= AscensionTargetLevel ? 1f : Mathf.Clamp01((float)(CurrentLevelXp / Math.Max(1.0, CurrentLevelXpRequired)));
+        public double CurrentLevelXpRequired => GetXpRequiredForNextLevel(CurrentScaleIndex, EraLevel);
+        public float CurrentLevelXpNormalized => Mathf.Clamp01((float)(CurrentLevelXp / Math.Max(1.0, CurrentLevelXpRequired)));
         public int PendingSkillPoints => CurrentScaleIndex >= 2 ? _scale2SkillPoints : _scale1SkillPoints;
         public bool HasPendingSkillPoints => PendingSkillPoints > 0;
+
+        public int GetOverflowStacks(OverflowBonusId id)
+        {
+            int idx = (int)id;
+            if (idx < 0 || idx >= TotalOverflowBonuses) return 0;
+            return CurrentScaleIndex >= 2 ? _scale2Overflow[idx] : _scale1Overflow[idx];
+        }
+
+        public int TotalOverflowStacksInScale
+        {
+            get
+            {
+                int[] arr = CurrentScaleIndex >= 2 ? _scale2Overflow : _scale1Overflow;
+                int sum = 0;
+                for (int i = 0; i < TotalOverflowBonuses; i++) sum += arr[i];
+                return sum;
+            }
+        }
 
         public bool TryUpgradeDash() => TrySpendSkillPointOnDash();
 
@@ -141,9 +181,17 @@ namespace Primordia.Economy
         public int SymbioticColonyLevel => GetLevel(UpgradeBranchId.SymbioticColony);
 
         // Parametros fisicos reales aplicados al jugador y al escenario (Escala 2 recalibrada para ~45-60 min)
-        public float MoveSpeed => CurrentScaleIndex >= 2
-            ? 7.8f + MotilityLevel * 0.78f
-            : 6.0f + MotilityLevel * 0.58f;
+        public float MoveSpeed
+        {
+            get
+            {
+                float baseSp = CurrentScaleIndex >= 2
+                    ? 7.8f + MotilityLevel * 0.78f
+                    : 6.0f + MotilityLevel * 0.58f;
+                int agi = GetOverflowStacks(OverflowBonusId.CellularAgility);
+                return baseSp * (1f + agi * 0.04f);
+            }
+        }
 
         public float AbsorptionRadius
         {
@@ -154,13 +202,16 @@ namespace Primordia.Economy
                     : 2.4f + ChemotaxisLevel * 0.34f;
                 if (HasMilestoneFlowVortex && IsHighFlow)
                     baseRadius *= 1.20f;
-                return baseRadius;
+                int res = GetOverflowStacks(OverflowBonusId.ChemotacticResonance);
+                return baseRadius * (1f + res * 0.05f);
             }
         }
 
         public float MagnetPullSpeed => 8.5f + ChemotaxisLevel * 0.90f;
 
-        public double NodeYieldMultiplier => 1.0 + MetabolismLevel * 0.42 + MetabolismLevel * MetabolismLevel * 0.04;
+        public double NodeYieldMultiplier =>
+            (1.0 + MetabolismLevel * 0.42 + MetabolismLevel * MetabolismLevel * 0.04) *
+            (1.0 + GetOverflowStacks(OverflowBonusId.MetabolicOverdrive) * 0.06);
 
         public float ToxicSpeedMultiplier => Mathf.Lerp(0.38f, 1.0f, ResistanceLevel / 14f);
 
@@ -376,17 +427,9 @@ namespace Primordia.Economy
             int curLvl = CurrentScaleIndex >= 2 ? _scale2EraLevel : _scale1EraLevel;
             double curXp = CurrentScaleIndex >= 2 ? _scale2LevelXp : _scale1LevelXp;
 
-            if (curLvl >= AscensionTargetLevel)
-            {
-                double cap = GetXpRequiredForNextLevel(CurrentScaleIndex, AscensionTargetLevel - 1);
-                curXp = Math.Min(cap, curXp + xpGain);
-                SetScaleXpState(CurrentScaleIndex, AscensionTargetLevel, curXp, addSkillPoints: 0);
-                return;
-            }
-
             curXp += xpGain;
             int gainedLevels = 0;
-            while (curLvl < AscensionTargetLevel)
+            while (gainedLevels < 50)
             {
                 double req = GetXpRequiredForNextLevel(CurrentScaleIndex, curLvl);
                 if (curXp + 1e-6 < req) break;
@@ -394,9 +437,6 @@ namespace Primordia.Economy
                 curLvl++;
                 gainedLevels++;
             }
-
-            if (curLvl >= AscensionTargetLevel)
-                curXp = GetXpRequiredForNextLevel(CurrentScaleIndex, AscensionTargetLevel - 1);
 
             SetScaleXpState(CurrentScaleIndex, curLvl, curXp, gainedLevels);
 
@@ -411,7 +451,7 @@ namespace Primordia.Economy
 
         private void SetScaleXpState(int scaleIndex, int level, double levelXp, int addSkillPoints)
         {
-            int clampedLvl = Mathf.Clamp(level, 1, AscensionTargetLevel);
+            int clampedLvl = Mathf.Max(1, level);
             if (scaleIndex >= 2)
             {
                 _scale2EraLevel = clampedLvl;
@@ -428,6 +468,7 @@ namespace Primordia.Economy
 
         public static double GetTargetSecondsForLevel(int currentLevel)
         {
+            if (currentLevel >= AscensionTargetLevel) return 85.0;
             int lvl = Mathf.Clamp(currentLevel, 1, AscensionTargetLevel - 1);
             if (lvl <= 9) return 18.0 + (lvl - 1) * 3.0;
             if (lvl <= 20) return 46.0 + (lvl - 10) * 3.4;
@@ -498,6 +539,110 @@ namespace Primordia.Economy
             if (pool.Count > maxCount)
                 pool.RemoveRange(maxCount, pool.Count - maxCount);
             return pool;
+        }
+
+        public List<LevelUpOffer> RollLevelUpOffers(int maxCount = 3)
+        {
+            var offers = new List<LevelUpOffer>(maxCount);
+            List<UpgradeBranchDefinition> passives = RollPassiveUpgradeChoices(maxCount);
+
+            for (int i = 0; i < passives.Count; i++)
+            {
+                UpgradeBranchDefinition def = passives[i];
+                int curLvl = GetLevel(def.id);
+                offers.Add(new LevelUpOffer
+                {
+                    IsOverflow = false,
+                    Branch = def,
+                    Title = def.GetDisplayName(CurrentScaleIndex).ToUpperInvariant(),
+                    Description = def.GetDescription(CurrentScaleIndex),
+                    LevelTag = $"NVL {curLvl} → {curLvl + 1} / {def.maxLevel}",
+                    EffectSummary = GetUpgradeEffectSummary(def.id),
+                    AccentColor = def.GetAccentColor(CurrentScaleIndex)
+                });
+            }
+
+            if (offers.Count < maxCount)
+            {
+                var overflowIds = new List<OverflowBonusId>
+                {
+                    OverflowBonusId.MetabolicOverdrive,
+                    OverflowBonusId.CellularAgility,
+                    OverflowBonusId.ChemotacticResonance
+                };
+                for (int i = overflowIds.Count - 1; i > 0; i--)
+                {
+                    int j = UnityEngine.Random.Range(0, i + 1);
+                    (overflowIds[i], overflowIds[j]) = (overflowIds[j], overflowIds[i]);
+                }
+
+                for (int i = 0; i < overflowIds.Count && offers.Count < maxCount; i++)
+                    offers.Add(BuildOverflowOffer(overflowIds[i]));
+            }
+
+            return offers;
+        }
+
+        private LevelUpOffer BuildOverflowOffer(OverflowBonusId oid)
+        {
+            int cur = GetOverflowStacks(oid);
+            return oid switch
+            {
+                OverflowBonusId.MetabolicOverdrive => new LevelUpOffer
+                {
+                    IsOverflow = true,
+                    OverflowId = oid,
+                    Title = "SOBRECARGA METABÓLICA",
+                    Description = "Bono acumulable infinito: amplifica la asimilación energética de cada nutriente.",
+                    LevelTag = $"BONO +{cur} → +{cur + 1}",
+                    EffectSummary = $"Rendimiento global +{(cur + 1) * 6}%",
+                    AccentColor = PrimordiaPalette.Hex("#FFD166")
+                },
+                OverflowBonusId.CellularAgility => new LevelUpOffer
+                {
+                    IsOverflow = true,
+                    OverflowId = oid,
+                    Title = "AGILIDAD CELULAR",
+                    Description = "Bono acumulable infinito: optimiza el empuje hidrodinámico y la agilidad de desplazamiento.",
+                    LevelTag = $"BONO +{cur} → +{cur + 1}",
+                    EffectSummary = $"Velocidad base +{(cur + 1) * 4}%",
+                    AccentColor = PrimordiaPalette.UiAccentCyan
+                },
+                _ => new LevelUpOffer
+                {
+                    IsOverflow = true,
+                    OverflowId = oid,
+                    Title = "RESONANCIA QUIMIOTÁCTICA",
+                    Description = "Bono acumulable infinito: intensifica el campo de atracción sensorial hacia recursos.",
+                    LevelTag = $"BONO +{cur} → +{cur + 1}",
+                    EffectSummary = $"Radio de absorción +{(cur + 1) * 5}%",
+                    AccentColor = PrimordiaPalette.Hex("#C084FC")
+                }
+            };
+        }
+
+        public bool TrySpendSkillPointOnOffer(LevelUpOffer offer)
+        {
+            if (offer == null || PendingSkillPoints <= 0) return false;
+            if (!offer.IsOverflow)
+                return offer.Branch != null && TrySpendSkillPointOnPassive(offer.Branch.id);
+
+            ConsumeSkillPoint();
+            int idx = Mathf.Clamp((int)offer.OverflowId, 0, TotalOverflowBonuses - 1);
+            if (CurrentScaleIndex >= 2)
+                _scale2Overflow[idx]++;
+            else
+                _scale1Overflow[idx]++;
+            EconomyUpdated?.Invoke();
+            return true;
+        }
+
+        public void ResetFlowOnly()
+        {
+            _flowCharge = 0f;
+            _flowWindowRemaining = 0f;
+            CollectComboStep = 0;
+            EconomyUpdated?.Invoke();
         }
 
         public bool TrySpendSkillPointOnPassive(UpgradeBranchId id)
@@ -714,10 +859,10 @@ namespace Primordia.Economy
         {
             return milestoneIdx switch
             {
-                1 => ("ÓSMOSIS ACELERADA", "Nvl 12 · -25% enfriamiento, más velocidad y duración en Impulso [Shift] (y Vórtice en Era II)."),
-                2 => ("CATÁLISIS EN CADENA", "Nvl 23 · Absorber un Catalizador Tier 3 libera una onda de atracción extra."),
-                3 => ("VÓRTICE DE FLUJO", "Nvl 34 · Mantener Flujo x2.0+ expande tu Radio de Absorción en +20%."),
-                4 => ("RESONANCIA PRIMORDIAL", "Nvl 45 · Duplica la eficiencia colonial y habilita la Ascensión."),
+                1 => ("ÓSMOSIS ACELERADA", "-25% enfriamiento, más velocidad y duración en Impulso [Shift] (y Vórtice en Era II)."),
+                2 => ("CATÁLISIS EN CADENA", "Absorber un Catalizador Tier 3 libera una onda de atracción extra."),
+                3 => ("VÓRTICE DE FLUJO", "Mantener Flujo x2.0+ expande tu Radio de Absorción en +20%."),
+                4 => ("RESONANCIA PRIMORDIAL", "Duplica la eficiencia simbiótica colonial y despierta el aura superior."),
                 _ => (string.Empty, string.Empty)
             };
         }
@@ -775,7 +920,7 @@ namespace Primordia.Economy
         {
             if (levelsToAdd <= 0) return;
             int before = EraLevel;
-            int target = Mathf.Min(AscensionTargetLevel, before + levelsToAdd);
+            int target = before + levelsToAdd;
             int gained = target - before;
             if (gained <= 0)
             {
@@ -914,12 +1059,18 @@ namespace Primordia.Economy
             out int s1Points,
             out int s2Level,
             out double s2Xp,
-            out int s2Points)
+            out int s2Points,
+            out int[] s1Overflow,
+            out int[] s2Overflow)
         {
             s1 = new int[TotalBranches];
             s2 = new int[TotalBranches];
+            s1Overflow = new int[TotalOverflowBonuses];
+            s2Overflow = new int[TotalOverflowBonuses];
             Array.Copy(_scale1Levels, s1, TotalBranches);
             Array.Copy(_scale2Levels, s2, TotalBranches);
+            Array.Copy(_scale1Overflow, s1Overflow, TotalOverflowBonuses);
+            Array.Copy(_scale2Overflow, s2Overflow, TotalOverflowBonuses);
             s1Level = _scale1EraLevel;
             s1Xp = _scale1LevelXp;
             s1Points = _scale1SkillPoints;
@@ -941,7 +1092,9 @@ namespace Primordia.Economy
             int s1SkillPoints = 0,
             int s2EraLevel = 0,
             double s2LevelXp = 0.0,
-            int s2SkillPoints = 0)
+            int s2SkillPoints = 0,
+            int[] s1Overflow = null,
+            int[] s2Overflow = null)
         {
             Biomass = Math.Max(0.0, biomass);
             TotalBiomass = Math.Max(Biomass, totalBiomass);
@@ -959,25 +1112,35 @@ namespace Primordia.Economy
                 for (int i = 0; i < Math.Min(s2.Length, TotalBranches); i++)
                     _scale2Levels[i] = Mathf.Clamp(s2[i], 0, 14);
             }
+            if (s1Overflow != null)
+            {
+                for (int i = 0; i < Math.Min(s1Overflow.Length, TotalOverflowBonuses); i++)
+                    _scale1Overflow[i] = Mathf.Max(0, s1Overflow[i]);
+            }
+            if (s2Overflow != null)
+            {
+                for (int i = 0; i < Math.Min(s2Overflow.Length, TotalOverflowBonuses); i++)
+                    _scale2Overflow[i] = Mathf.Max(0, s2Overflow[i]);
+            }
 
             if (s1EraLevel <= 0)
             {
                 int sum1 = 0;
                 for (int i = 0; i < TotalBranches; i++) sum1 += _scale1Levels[i];
-                s1EraLevel = Mathf.Clamp(1 + sum1, 1, AscensionTargetLevel);
+                s1EraLevel = Mathf.Max(1, 1 + sum1);
             }
             if (s2EraLevel <= 0)
             {
                 int sum2 = 0;
                 for (int i = 0; i < TotalBranches; i++) sum2 += _scale2Levels[i];
-                s2EraLevel = Mathf.Clamp(1 + sum2, 1, AscensionTargetLevel);
+                s2EraLevel = Mathf.Max(1, 1 + sum2);
             }
 
-            _scale1EraLevel = Mathf.Clamp(s1EraLevel, 1, AscensionTargetLevel);
+            _scale1EraLevel = Mathf.Max(1, s1EraLevel);
             _scale1LevelXp = Math.Max(0.0, s1LevelXp);
             _scale1SkillPoints = Math.Max(0, s1SkillPoints);
 
-            _scale2EraLevel = Mathf.Clamp(s2EraLevel, 1, AscensionTargetLevel);
+            _scale2EraLevel = Mathf.Max(1, s2EraLevel);
             _scale2LevelXp = Math.Max(0.0, s2LevelXp);
             _scale2SkillPoints = Math.Max(0, s2SkillPoints);
 
@@ -1013,6 +1176,8 @@ namespace Primordia.Economy
             _scale2HighestTaxon = 0;
             Array.Clear(_scale1Levels, 0, TotalBranches);
             Array.Clear(_scale2Levels, 0, TotalBranches);
+            Array.Clear(_scale1Overflow, 0, TotalOverflowBonuses);
+            Array.Clear(_scale2Overflow, 0, TotalOverflowBonuses);
             _recentCollections.Clear();
             _windowSum = 0.0;
             EconomyUpdated?.Invoke();

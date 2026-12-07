@@ -445,6 +445,33 @@ namespace Primordia.Visuals
             return entry;
         }
 
+        public void SpawnLethalLysisBurst(Vector3 worldPos, Color tint)
+        {
+            SpawnEtherealWave(worldPos, 5.8f, 0.55f, tint, 2.2f);
+            if (_burstParticles == null) return;
+            for (int i = 0; i < 42; i++)
+            {
+                float ang = (i / 42f) * Mathf.PI * 2f + Random.Range(-0.12f, 0.12f);
+                Vector3 dir = new Vector3(Mathf.Cos(ang), Random.Range(0.08f, 0.45f), Mathf.Sin(ang)).normalized;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.20f,
+                    velocity = dir * Random.Range(2.8f, 7.2f),
+                    startSize = Random.Range(0.18f, 0.40f),
+                    startLifetime = Random.Range(0.38f, 0.78f),
+                    startColor = Color.Lerp(tint, PrimordiaPalette.Hex("#FFD166"), Random.value * 0.35f)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
+        public void SpawnRespawnBloom(Vector3 worldPos, Color tint)
+        {
+            SpawnEtherealWave(worldPos, 6.4f, 0.65f, tint, 2.4f);
+            SpawnEtherealWave(worldPos + Vector3.up * 0.04f, 4.2f, 0.48f, Color.white, 0f);
+            EmitOrganicAreaSpores(worldPos + Vector3.up * 0.18f, 1.2f, tint, Color.white, 24, 1.4f, 4.2f);
+        }
+
         public void SpawnMetamorphosisFlash(Vector3 worldPos, Color tint)
         {
             SpawnEtherealWave(worldPos, 7.2f, 0.82f, tint, 2.4f);

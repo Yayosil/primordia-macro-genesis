@@ -45,8 +45,14 @@ namespace Primordia.Player
         [SerializeField] private TrailRenderer outerLiquidTrail;
         [SerializeField] private ParticleSystem flowOverchargeParticles;
         [SerializeField] private ParticleSystem dashBurstParticles;
+        [Header("Proa del Impulso (Dash Prow) e Indicadores Diegeticos")]
         [SerializeField] private Transform dashProwCrest;
         [SerializeField] private MeshRenderer dashProwRenderer;
+        [SerializeField] private Transform dashDiegeticArcTf;
+        [SerializeField] private MeshRenderer dashDiegeticArcMr;
+        [SerializeField] private Transform vortexDiegeticArcTf;
+        [SerializeField] private MeshRenderer vortexDiegeticArcMr;
+        [SerializeField] private Transform[] vortexArcNodes = new Transform[3];
 
         [Header("Aura Organica de Absorcion")]
         [SerializeField] private Transform absorptionAuraTransform;
@@ -85,7 +91,18 @@ namespace Primordia.Player
         private Vector3 _knockbackVelocity;
         private MaterialPropertyBlock _haloMpb;
         private MaterialPropertyBlock _prowMpb;
+        private MaterialPropertyBlock _dashArcMpb;
+        private MaterialPropertyBlock _vortexArcMpb;
         private float _dashBowSparkTimer;
+        private float _dashGlintTimer;
+        private float _vortexGlintTimer;
+        private float _dashHintTimer;
+        private float _vortexHintTimer;
+        private float _prevDashReady = 1f;
+        private float _prevVortexReady = 1f;
+        private float _lethalExposureTimer;
+        private float _lethalWarnAudioTimer;
+        private float _lethalDamageParticleTimer;
 
         private MaterialPropertyBlock _auraMpb;
         private MaterialPropertyBlock _cuticleMpb;
@@ -97,6 +114,9 @@ namespace Primordia.Player
         private Vector3? _debugMoveTarget;
 
         public bool IsInToxicZone { get; private set; }
+        public bool IsInLethalZone { get; private set; }
+        public float LethalZoneProgress01 { get; private set; }
+        public bool IsRespawning { get; private set; }
         public float CurrentSpeed { get; private set; }
         public bool IsDashing => _dashActiveTimer > 0f;
         public bool IsDashKnockbackActive => IsDashing && DashLevel >= 7;
@@ -106,10 +126,17 @@ namespace Primordia.Player
         public bool IsInvulnerable => _invulnTimer > 0f;
         public int ActiveScale => _activeScale;
 
+        public float DashHintAlpha => Mathf.Clamp01(_dashHintTimer * 0.45f) * 0.68f;
+        public float VortexHintAlpha => IsVortexUnlocked ? Mathf.Clamp01(_vortexHintTimer * 0.45f) * 0.68f : 0f;
+        public Vector3 DashHintWorldPos => GetDiegeticAnchorWorldPos(222f);
+        public Vector3 VortexHintWorldPos => GetDiegeticAnchorWorldPos(318f, 1.15f);
+
         /// <summary>Era I solo dispone del Impulso Flagelar [Shift]; el Vortice [Espacio] se desbloquea en Era II.</summary>
         public bool IsVortexUnlocked => _activeScale >= 2;
 
         public event System.Action VortexLockedAttempted;
+        public event System.Action PlayerLethalDeathStarted;
+        public event System.Action PlayerRespawnedAtCenter;
 
         private bool HasOsmosisBuff => EconomyManager.Instance != null && EconomyManager.Instance.HasMilestoneOsmosis;
         private int DashLevel => EconomyManager.Instance != null ? EconomyManager.Instance.DashAbilityLevel : 1;
@@ -136,6 +163,8 @@ namespace Primordia.Player
             _accentMpb = new MaterialPropertyBlock();
             _haloMpb = new MaterialPropertyBlock();
             _prowMpb = new MaterialPropertyBlock();
+            _dashArcMpb = new MaterialPropertyBlock();
+            _vortexArcMpb = new MaterialPropertyBlock();
         }
 
         public void BindBaseHalo(MeshRenderer haloRenderer)
@@ -152,6 +181,20 @@ namespace Primordia.Player
         {
             dashProwCrest = crestTf;
             dashProwRenderer = crestMr;
+        }
+
+        public void BindDiegeticArcs(
+            Transform dashArcTf,
+            MeshRenderer dashArcMr,
+            Transform vortexArcTf,
+            MeshRenderer vortexArcMr,
+            Transform[] vortexNodes)
+        {
+            dashDiegeticArcTf = dashArcTf;
+            dashDiegeticArcMr = dashArcMr;
+            vortexDiegeticArcTf = vortexArcTf;
+            vortexDiegeticArcMr = vortexArcMr;
+            vortexArcNodes = vortexNodes;
         }
 
         /// <summary>
@@ -253,6 +296,15 @@ namespace Primordia.Player
             _invulnTimer = 0f;
             _knockbackVelocity = Vector3.zero;
             _debugMoveTarget = null;
+            IsInLethalZone = false;
+            LethalZoneProgress01 = 0f;
+            IsRespawning = false;
+            _lethalExposureTimer = 0f;
+            _dashHintTimer = _activeScale == 1 ? 5.5f : 0f;
+            _vortexHintTimer = _activeScale >= 2 ? 6.0f : 0f;
+            _prevDashReady = DashReadyNormalized;
+            _prevVortexReady = PulseReadyNormalized;
+            if (visualRoot != null) visualRoot.gameObject.SetActive(true);
 
             if (liquidTrail != null)
                 liquidTrail.Clear();
@@ -295,8 +347,12 @@ namespace Primordia.Player
                 ApplyProgressiveMorphology();
                 AnimateActiveSpecies(Time.unscaledDeltaTime);
                 UpdateAbsorptionAuraVisual();
+                UpdateDiegeticArcs(Time.unscaledDeltaTime);
                 return;
             }
+
+            if (IsRespawning)
+                return;
 
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
@@ -326,13 +382,24 @@ namespace Primordia.Player
                 _slipstreamTimer = Mathf.Max(0f, _slipstreamTimer - dt);
             if (_invulnTimer > 0f)
                 _invulnTimer = Mathf.Max(0f, _invulnTimer - dt);
+            if (_dashGlintTimer > 0f)
+                _dashGlintTimer = Mathf.Max(0f, _dashGlintTimer - dt);
+            if (_vortexGlintTimer > 0f)
+                _vortexGlintTimer = Mathf.Max(0f, _vortexGlintTimer - dt);
+            if (_dashHintTimer > 0f)
+                _dashHintTimer = Mathf.Max(0f, _dashHintTimer - dt);
+            if (_vortexHintTimer > 0f)
+                _vortexHintTimer = Mathf.Max(0f, _vortexHintTimer - dt);
 
             UpdateMovement(dt);
+            UpdateLethalOuterZone(dt);
+            if (IsRespawning) return;
             HandleDashInput();
             HandleAbsorptionPulseInput();
             ApplyProgressiveMorphology();
             AnimateActiveSpecies(dt);
             UpdateAbsorptionAuraVisual();
+            UpdateDiegeticArcs(dt);
         }
 
         private Vector3 SampleDesiredDirection()
@@ -406,8 +473,10 @@ namespace Primordia.Player
             float baseSpeed = eco != null ? eco.MoveSpeed : 6.0f;
 
             float zone2R = _activeConfig != null ? _activeConfig.zone2Radius : 18.5f;
+            float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 26f;
             float distFromCenter = new Vector2(transform.position.x, transform.position.z).magnitude;
             IsInToxicZone = distFromCenter > zone2R;
+            IsInLethalZone = distFromCenter > lethalRadius;
 
             if (_dashActiveTimer > 0f && _dashChargeTimer <= 0f)
             {
@@ -417,7 +486,8 @@ namespace Primordia.Player
             else
             {
                 float toxicMult = IsInToxicZone && eco != null ? eco.ToxicSpeedMultiplier : 1.0f;
-                float effectiveMaxSpeed = baseSpeed * toxicMult;
+                float lethalDrag = IsInLethalZone ? 0.86f : 1.0f;
+                float effectiveMaxSpeed = baseSpeed * toxicMult * lethalDrag;
                 Vector3 targetVel = desiredDir * effectiveMaxSpeed;
                 _velocity = Vector3.Lerp(_velocity, targetVel, 1f - Mathf.Exp(-10.5f * dt));
                 CurrentSpeed = _velocity.magnitude;
@@ -442,17 +512,24 @@ namespace Primordia.Player
                 }
             }
 
-            float maxPlayR = (_activeConfig != null ? _activeConfig.playableRadius : 26f) - 0.85f;
+            // Sin muros invisibles: el jugador cruza libremente a la Zona Letal Exterior (solo tope lejano de seguridad)
+            float hardHorizon = lethalRadius + 18.0f;
             Vector2 xz = new Vector2(nextPos.x, nextPos.z);
-            if (xz.magnitude > maxPlayR)
+            if (xz.magnitude > hardHorizon)
             {
-                xz = xz.normalized * maxPlayR;
+                xz = xz.normalized * hardHorizon;
                 nextPos.x = xz.x;
                 nextPos.z = xz.y;
             }
 
             float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : 0.35f;
             nextPos.y = planeY + Mathf.Sin(Time.time * 2.4f) * 0.05f;
+            if (IsInLethalZone && visualRoot != null)
+            {
+                float shudder = Mathf.Lerp(0.03f, 0.14f, LethalZoneProgress01);
+                nextPos.x += Mathf.Sin(Time.time * 54f) * shudder * dt * 12f;
+                nextPos.z += Mathf.Cos(Time.time * 47f) * shudder * dt * 12f;
+            }
             transform.position = nextPos;
 
             if (_velocity.sqrMagnitude > 0.08f)
@@ -460,6 +537,248 @@ namespace Primordia.Player
                 Quaternion targetRot = Quaternion.LookRotation(_velocity.normalized, Vector3.up);
                 transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-12f * dt));
             }
+        }
+
+        private Vector3 GetDiegeticAnchorWorldPos(float arcCenterDeg, float radScale = 1f)
+        {
+            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : transform.position.y;
+            float auraOuter = absorptionAuraTransform != null ? absorptionAuraTransform.localScale.x : (_activeScale >= 2 ? 2.8f : 2.1f);
+            float baseScale = (radScale > 1.05f
+                ? Mathf.Max(auraOuter * 1.48f, 4.55f)
+                : Mathf.Max(auraOuter * 1.44f, _activeScale >= 2 ? 4.35f : 3.35f));
+            float camYawRad = GetCameraHorizontalYawDeg() * Mathf.Deg2Rad;
+            // En CreateDiscMesh: local X = cos(ang), Z = sin(ang). Rotacion Y(camYaw) rota X->fwd/right
+            float angRad = arcCenterDeg * Mathf.Deg2Rad;
+            Vector3 localDir = new Vector3(Mathf.Cos(angRad), 0f, Mathf.Sin(angRad)) * (baseScale * 0.96f);
+            Vector3 worldOff = Quaternion.Euler(0f, camYawRad * Mathf.Rad2Deg, 0f) * localDir;
+            return new Vector3(transform.position.x + worldOff.x, planeY + 0.16f, transform.position.z + worldOff.z);
+        }
+
+        private float GetCameraHorizontalYawDeg()
+        {
+            if (_cam == null) return 0f;
+            Vector3 fwd = _cam.transform.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.001f) return 0f;
+            fwd.Normalize();
+            return Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
+        }
+
+        private void UpdateDiegeticArcs(float dt)
+        {
+            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : transform.position.y;
+            float camYaw = GetCameraHorizontalYawDeg();
+            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            Color spPrim = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
+            Color spAcc = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+
+            float dashReady = DashReadyNormalized;
+            if (_prevDashReady < 0.99f && dashReady >= 0.99f)
+            {
+                _dashGlintTimer = 0.70f;
+                _dashHintTimer = 2.6f;
+                PrimordiaAudio.Instance?.PlayAbilityReadyGlint();
+            }
+            _prevDashReady = dashReady;
+
+            if (dashDiegeticArcTf != null)
+            {
+                bool showDash = !IsRespawning && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode != PrimordiaMode.Title);
+                if (dashDiegeticArcTf.gameObject.activeSelf != showDash)
+                    dashDiegeticArcTf.gameObject.SetActive(showDash);
+
+                if (showDash)
+                {
+                    float auraOuter = absorptionAuraTransform != null ? absorptionAuraTransform.localScale.x : (_activeScale >= 2 ? 2.8f : 2.1f);
+                    float arcScale = Mathf.Max(auraOuter * 1.44f, _activeScale >= 2 ? 4.35f : 3.35f);
+                    dashDiegeticArcTf.position = new Vector3(transform.position.x, planeY + 0.16f, transform.position.z);
+                    dashDiegeticArcTf.rotation = Quaternion.Euler(0f, camYaw, 0f);
+                    dashDiegeticArcTf.localScale = new Vector3(arcScale, 1f, arcScale);
+
+                    if (dashDiegeticArcMr != null && _dashArcMpb != null)
+                    {
+                        float glint01 = Mathf.Clamp01(_dashGlintTimer / 0.70f);
+                        float alpha = (dashReady < 0.99f || IsDashing)
+                            ? 0.95f
+                            : Mathf.Lerp(0.48f, 0.96f, glint01);
+                        Color c = DashLevel >= 7
+                            ? Color.Lerp(spAcc, PrimordiaPalette.Hex("#FFD166"), 0.45f)
+                            : Color.Lerp(spPrim, spAcc, 0.55f);
+                        _dashArcMpb.SetColor("_Color", c);
+                        _dashArcMpb.SetColor("_TrackColor", new Color(c.r * 0.25f, c.g * 0.25f, c.b * 0.25f, 0.45f));
+                        _dashArcMpb.SetFloat("_FillAmount", dashReady);
+                        _dashArcMpb.SetFloat("_ArcCenterDeg", 222f);
+                        _dashArcMpb.SetFloat("_ArcHalfSpanDeg", 40f);
+                        _dashArcMpb.SetFloat("_InnerRadius", 0.78f);
+                        _dashArcMpb.SetFloat("_OuterRadius", 0.90f);
+                        _dashArcMpb.SetFloat("_ReadyGlint", glint01);
+                        _dashArcMpb.SetFloat("_Alpha", alpha);
+                        dashDiegeticArcMr.SetPropertyBlock(_dashArcMpb);
+                    }
+                }
+            }
+
+            float vortexReady = PulseReadyNormalized;
+            if (IsVortexUnlocked && _prevVortexReady < 0.99f && vortexReady >= 0.99f)
+            {
+                _vortexGlintTimer = 0.70f;
+                _vortexHintTimer = 2.6f;
+                PrimordiaAudio.Instance?.PlayAbilityReadyGlint();
+            }
+            _prevVortexReady = vortexReady;
+
+            if (vortexDiegeticArcTf != null)
+            {
+                bool showVortex = IsVortexUnlocked && !IsRespawning && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode != PrimordiaMode.Title);
+                if (vortexDiegeticArcTf.gameObject.activeSelf != showVortex)
+                    vortexDiegeticArcTf.gameObject.SetActive(showVortex);
+
+                if (showVortex)
+                {
+                    float auraOuter = absorptionAuraTransform != null ? absorptionAuraTransform.localScale.x : 2.8f;
+                    float vScale = Mathf.Max(auraOuter * 1.48f, 4.55f);
+                    vortexDiegeticArcTf.position = new Vector3(transform.position.x, planeY + 0.17f, transform.position.z);
+                    vortexDiegeticArcTf.rotation = Quaternion.Euler(0f, camYaw, 0f);
+                    vortexDiegeticArcTf.localScale = new Vector3(vScale, 1f, vScale);
+
+                    if (vortexDiegeticArcMr != null && _vortexArcMpb != null)
+                    {
+                        float glint01 = Mathf.Clamp01(_vortexGlintTimer / 0.70f);
+                        float alpha = vortexReady < 0.99f ? 0.95f : Mathf.Lerp(0.48f, 0.96f, glint01);
+                        Color vc = PrimordiaPalette.MedusaMagenta;
+                        _vortexArcMpb.SetColor("_Color", vc);
+                        _vortexArcMpb.SetColor("_TrackColor", new Color(vc.r * 0.25f, vc.g * 0.25f, vc.b * 0.25f, 0.45f));
+                        _vortexArcMpb.SetFloat("_FillAmount", vortexReady);
+                        _vortexArcMpb.SetFloat("_ArcCenterDeg", 318f);
+                        _vortexArcMpb.SetFloat("_ArcHalfSpanDeg", 40f);
+                        _vortexArcMpb.SetFloat("_InnerRadius", 0.79f);
+                        _vortexArcMpb.SetFloat("_OuterRadius", 0.90f);
+                        _vortexArcMpb.SetFloat("_ReadyGlint", glint01);
+                        _vortexArcMpb.SetFloat("_Alpha", alpha);
+                        vortexDiegeticArcMr.SetPropertyBlock(_vortexArcMpb);
+                    }
+
+                    if (vortexArcNodes != null)
+                    {
+                        for (int n = 0; n < vortexArcNodes.Length; n++)
+                        {
+                            Transform node = vortexArcNodes[n];
+                            if (node == null) continue;
+                            float nodeU = Mathf.Repeat(Time.unscaledTime * 0.22f + n / (float)vortexArcNodes.Length, 1f);
+                            float deg = Mathf.Lerp(318f - 34f, 318f + 34f, nodeU);
+                            float rad = deg * Mathf.Deg2Rad;
+                            node.localPosition = new Vector3(Mathf.Cos(rad) * 0.845f, 0.01f, Mathf.Sin(rad) * 0.845f);
+                            float ns = vortexReady >= 0.99f ? (0.042f + 0.01f * Mathf.Sin(Time.unscaledTime * 4f + n)) : 0.024f;
+                            node.localScale = Vector3.one * ns;
+                        }
+                    }
+                }
+            }
+        }
+
+        private void UpdateLethalOuterZone(float dt)
+        {
+            if (IsRespawning) return;
+            float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 26f;
+            float dist = new Vector2(transform.position.x, transform.position.z).magnitude;
+
+            if (dist <= lethalRadius)
+            {
+                _lethalExposureTimer = Mathf.Max(0f, _lethalExposureTimer - dt * 2.4f);
+                LethalZoneProgress01 = Mathf.Clamp01(_lethalExposureTimer / 2.2f);
+                return;
+            }
+
+            float extraDist = dist - lethalRadius;
+            _lethalExposureTimer += dt * (1.0f + extraDist * 0.14f);
+            LethalZoneProgress01 = Mathf.Clamp01(Mathf.Max(_lethalExposureTimer / 2.2f, extraDist / 11.5f));
+
+            _lethalWarnAudioTimer -= dt;
+            if (_lethalWarnAudioTimer <= 0f)
+            {
+                _lethalWarnAudioTimer = Mathf.Lerp(0.42f, 0.20f, LethalZoneProgress01);
+                PrimordiaAudio.Instance?.PlayLethalWarningTick(LethalZoneProgress01);
+            }
+
+            _lethalDamageParticleTimer -= dt;
+            if (_lethalDamageParticleTimer <= 0f && dashBurstParticles != null)
+            {
+                _lethalDamageParticleTimer = 0.07f;
+                Color dmgCol = _activeScale >= 2 ? PrimordiaPalette.Hex("#D92672") : PrimordiaPalette.Hex("#FF3B30");
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = transform.position + Random.insideUnitSphere * 0.45f,
+                    velocity = Vector3.up * Random.Range(0.8f, 2.2f) + Random.insideUnitSphere * 1.4f,
+                    startSize = Random.Range(0.16f, 0.34f),
+                    startLifetime = 0.42f,
+                    startColor = dmgCol
+                };
+                dashBurstParticles.Emit(ep, 2);
+            }
+
+            if (_lethalExposureTimer >= 2.2f || extraDist >= 11.5f)
+            {
+                StartCoroutine(LethalRespawnRoutine());
+            }
+        }
+
+        private System.Collections.IEnumerator LethalRespawnRoutine()
+        {
+            if (IsRespawning) yield break;
+            IsRespawning = true;
+            IsInLethalZone = false;
+            LethalZoneProgress01 = 1f;
+            _dashActiveTimer = 0f;
+            _dashChargeTimer = 0f;
+            _velocity = Vector3.zero;
+            _knockbackVelocity = Vector3.zero;
+            PlayerLethalDeathStarted?.Invoke();
+
+            Color burstCol = _activeScale >= 2 ? PrimordiaPalette.Hex("#D92672") : PrimordiaPalette.Hex("#FF3B30");
+            ShockwavePulseEffect.Instance?.SpawnLethalLysisBurst(transform.position, burstCol);
+            PrimordiaAudio.Instance?.PlayLethalLysis();
+            EconomyManager.Instance?.ResetFlowOnly();
+
+            if (visualRoot != null) visualRoot.gameObject.SetActive(false);
+            if (dashDiegeticArcTf != null) dashDiegeticArcTf.gameObject.SetActive(false);
+            if (vortexDiegeticArcTf != null) vortexDiegeticArcTf.gameObject.SetActive(false);
+            if (absorptionAuraTransform != null) absorptionAuraTransform.gameObject.SetActive(false);
+            if (playerBaseHaloRenderer != null) playerBaseHaloRenderer.gameObject.SetActive(false);
+
+            yield return new WaitForSeconds(0.16f);
+
+            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : 0.35f;
+            Vector3 fromPos = transform.position;
+            Vector3 centerPos = new Vector3(0f, planeY, 0f);
+            const float returnDur = 0.56f;
+            float elapsed = 0f;
+            while (elapsed < returnDur)
+            {
+                elapsed += Time.deltaTime;
+                float u = Mathf.Clamp01(elapsed / returnDur);
+                float smooth = u * u * (3f - 2f * u);
+                transform.position = Vector3.Lerp(fromPos, centerPos, smooth);
+                LethalZoneProgress01 = 1f - smooth;
+                yield return null;
+            }
+
+            transform.position = centerPos;
+            if (liquidTrail != null) liquidTrail.Clear();
+            if (outerLiquidTrail != null) outerLiquidTrail.Clear();
+
+            if (visualRoot != null) visualRoot.gameObject.SetActive(true);
+            if (absorptionAuraTransform != null) absorptionAuraTransform.gameObject.SetActive(true);
+            if (playerBaseHaloRenderer != null) playerBaseHaloRenderer.gameObject.SetActive(true);
+
+            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            Color spCol = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
+            ShockwavePulseEffect.Instance?.SpawnRespawnBloom(centerPos, spCol);
+
+            _invulnTimer = 2.5f;
+            _lethalExposureTimer = 0f;
+            LethalZoneProgress01 = 0f;
+            IsRespawning = false;
+            PlayerRespawnedAtCenter?.Invoke();
         }
 
         private void EmitDashBowSparks(float dt)

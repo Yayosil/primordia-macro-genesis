@@ -10,7 +10,8 @@ Shader "Primordia/ZoneArenaFloor"
         _ToxicAcid ("Zone 3 Corrosive Rust", Color) = (0.580, 0.235, 0.085, 1)
         _Zone1Radius ("Zone 1 Radius", Float) = 10.5
         _Zone2Radius ("Zone 2 Radius", Float) = 18.5
-        _MaxRadius ("Max Arena Radius", Float) = 28.5
+        _LethalRadius ("Lethal Outer Radius", Float) = 26.0
+        _MaxRadius ("Max Arena Radius", Float) = 62.0
         _ResistanceFactor ("Resistance Factor", Range(0, 1)) = 0.0
         _MasteryProgress ("Mastery Progress", Range(0, 1)) = 0.0
     }
@@ -70,6 +71,7 @@ Shader "Primordia/ZoneArenaFloor"
                 float4 _ToxicAcid;
                 float _Zone1Radius;
                 float _Zone2Radius;
+                float _LethalRadius;
                 float _MaxRadius;
                 float _ResistanceFactor;
                 float _MasteryProgress;
@@ -133,6 +135,7 @@ Shader "Primordia/ZoneArenaFloor"
 
                 float midBlend = smoothstep(_Zone1Radius - 2.6, _Zone1Radius + 2.8, rOrg);
                 float toxicBlend = smoothstep(_Zone2Radius - 2.8, _Zone2Radius + 3.4, rOrg);
+                float lethalBlend = smoothstep(_LethalRadius - 2.2, _LethalRadius + 4.8, rOrg);
 
                 // Causticas liquidas animadas sutiles en zona central y media
                 float2 cUv1 = wp * 0.26 + float2(t * 0.14, t * 0.09);
@@ -141,16 +144,20 @@ Shader "Primordia/ZoneArenaFloor"
                 float c2 = abs(cos(cUv2.x * 1.2 - fbmDetail * 2.6) * sin(cUv2.y + fbmWarp * 2.4));
                 float caustics = pow(saturate(1.0 - min(c1, c2)), 4.0) * (1.0 - toxicBlend * 0.85);
 
-                // Mancha toxica ambar borboteante en periferia
+                // Mancha toxica ambar borboteante en periferia + borde de desecacion / radiacion UV exterior
                 float bubbleField = fbm3(wp * 0.36 + float2(0.0, t * 0.18));
                 float bubbleHighlight = smoothstep(0.54, 0.88, bubbleField) * toxicBlend * (1.0 - _ResistanceFactor * 0.35);
                 float3 toxicBase = lerp(_ToxicAmber.rgb, _ToxicAcid.rgb, fbmDetail);
                 toxicBase = lerp(toxicBase, _MidColor.rgb * 0.9, _ResistanceFactor * 0.28);
 
+                float3 desiccationDry = lerp(float3(0.32, 0.06, 0.05), float3(0.58, 0.14, 0.08), fbmDetail);
+                float uvShimmer = smoothstep(0.48, 0.88, fbm3(wp * 0.42 - float2(t * 0.22, t * 0.16)));
+
                 float3 safeClear = lerp(_SafeColor.rgb, _SafeColor.rgb * float3(1.10, 1.32, 1.36), _MasteryProgress);
                 float3 midClear = lerp(_MidColor.rgb, _MidColor.rgb * float3(1.08, 1.30, 1.24), _MasteryProgress);
                 float3 zoneCol = lerp(safeClear, midClear, midBlend);
                 zoneCol = lerp(zoneCol, toxicBase, toxicBlend);
+                zoneCol = lerp(zoneCol, desiccationDry, lethalBlend);
 
                 float texShade = 0.72 + 0.56 * dot(tex.rgb, float3(0.33, 0.34, 0.33));
                 float3 col = zoneCol * texShade;
@@ -160,11 +167,12 @@ Shader "Primordia/ZoneArenaFloor"
                 col *= (0.76 + 0.30 * ndotl);
 
                 col += _CausticColor.rgb * (caustics * lerp(0.24, 0.36, _MasteryProgress));
-                col += _ToxicAcid.rgb * (bubbleHighlight * 0.36);
+                col += _ToxicAcid.rgb * (bubbleHighlight * 0.36 * (1.0 - lethalBlend * 0.5));
+                col += float3(0.86, 0.22, 0.12) * (uvShimmer * lethalBlend * 0.48);
 
-                // Transparencia equilibrada para ver capa de paralaje sumergida (Y = -2.5..-6.0)
-                float edgeFade = smoothstep(_MaxRadius + 0.4, _MaxRadius - 1.6, rBase);
-                float alpha = saturate(lerp(0.62, 0.82, saturate(midBlend * 0.45 + toxicBlend * 0.75)) * edgeFade);
+                // Transparencia equilibrada y degradado continuo exterior (cero corte de skybox)
+                float edgeFade = smoothstep(_MaxRadius + 0.5, _MaxRadius - 14.0, rBase);
+                float alpha = saturate(lerp(0.62, 0.88, saturate(midBlend * 0.40 + toxicBlend * 0.55 + lethalBlend * 0.85)) * edgeFade);
 
                 col = min(col, float3(1.38, 1.38, 1.38));
                 col = MixFog(col, IN.fogFactor);

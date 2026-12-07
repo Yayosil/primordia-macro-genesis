@@ -12,7 +12,8 @@ Shader "Primordia/PuddleWater"
         _Symbiosis ("Symbiosis Factor", Range(0, 2)) = 0.25
         _Zone1Radius ("Zone 1 Radius", Float) = 12.5
         _Zone2Radius ("Zone 2 Radius", Float) = 23.0
-        _MaxRadius ("Max Puddle Radius", Float) = 36.5
+        _LethalRadius ("Lethal Outer Radius", Float) = 33.5
+        _MaxRadius ("Max Puddle Radius", Float) = 74.0
         _ResistanceFactor ("Resistance Factor", Range(0, 1)) = 0.0
         _MasteryProgress ("Mastery Progress", Range(0, 1)) = 0.0
     }
@@ -71,6 +72,7 @@ Shader "Primordia/PuddleWater"
                 float _Symbiosis;
                 float _Zone1Radius;
                 float _Zone2Radius;
+                float _LethalRadius;
                 float _MaxRadius;
                 float _ResistanceFactor;
                 float _MasteryProgress;
@@ -173,6 +175,7 @@ Shader "Primordia/PuddleWater"
 
                 float midBlend = smoothstep(_Zone1Radius - 3.2, _Zone1Radius + 3.4, rOrg);
                 float toxicBlend = smoothstep(_Zone2Radius - 3.4, _Zone2Radius + 3.8, rOrg);
+                float lethalBlend = smoothstep(_LethalRadius - 2.6, _LethalRadius + 5.2, rOrg);
 
                 // Transformacion progresiva del agua segun Maestria (0 -> 1): turbio a turquesa cristalino
                 float clearFactor = saturate(_Purity * 0.45 + _MasteryProgress * 0.72);
@@ -188,8 +191,13 @@ Shader "Primordia/PuddleWater"
                 oilTint = lerp(oilTint, oilViolet, slickWave.z * 0.42);
                 float4 outerAmber = float4(lerp(oilTint, midCol.rgb, _ResistanceFactor * 0.25), 0.85);
 
+                // Zona anoxica / corrosion quimica letal exterior (rojo-violeta opresivo)
+                float4 anoxicSludge = float4(lerp(float3(0.22, 0.04, 0.12), float3(0.42, 0.08, 0.18), fbmDetail), 0.92);
+                float anoxicVein = smoothstep(0.52, 0.86, fbm3(wp * 0.34 - float2(t * 0.20, t * 0.15)));
+
                 float4 zoneWater = lerp(baseCenter, midCol, midBlend);
                 zoneWater = lerp(zoneWater, outerAmber, toxicBlend);
+                zoneWater = lerp(zoneWater, anoxicSludge, lethalBlend);
 
                 // Causticas acuaticas en el centro y corrientes algales en zona media
                 float c1 = abs(sin(wp.x * 0.24 + fbm3(wp * 0.19 + t * 0.14) * 3.0) * cos(wp.y * 0.24 - fbmDetail * 2.5));
@@ -198,17 +206,18 @@ Shader "Primordia/PuddleWater"
                 float algaeVeins = smoothstep(0.56, 0.90, fbmDetail) * midBlend * (1.0 - toxicBlend * 0.75);
                 float toxicBubble = smoothstep(0.56, 0.88, fbm3(wp * 0.30 + float2(0.0, t * 0.22))) * toxicBlend * (1.0 - _ResistanceFactor * 0.35);
 
-                float edgeAlpha = smoothstep(_MaxRadius + 1.8, _MaxRadius - 2.2, rBase + (fbmWarp - 0.5) * 2.2);
+                float edgeAlpha = smoothstep(_MaxRadius + 1.5, _MaxRadius - 16.0, rBase + (fbmWarp - 0.5) * 2.5);
 
                 float3 color = zoneWater.rgb * (0.68 + fresnel * 0.58);
                 color += _CausticColor.rgb * (caustics * lerp(0.22, 0.36, _MasteryProgress));
                 color += _CausticColor.rgb * (dripGlow * 0.34);
                 color += _AlgaeGlowColor.rgb * (algaeVeins * (0.28 + _Symbiosis * 0.15 + _MasteryProgress * 0.16));
-                color += oilTint * (toxicBubble * 0.42);
+                color += oilTint * (toxicBubble * 0.42 * (1.0 - lethalBlend * 0.5));
+                color += float3(0.68, 0.11, 0.26) * (anoxicVein * lethalBlend * 0.55);
                 color += mainLight.color * spec;
 
                 color = min(color, float3(1.40, 1.40, 1.40));
-                float alpha = saturate(zoneWater.a * edgeAlpha + fresnel * 0.18 + dripGlow * 0.08);
+                float alpha = saturate((zoneWater.a + fresnel * 0.18 + dripGlow * 0.08) * edgeAlpha);
                 color = MixFog(color, IN.fogFactor);
                 return half4(color, alpha);
             }

@@ -68,8 +68,8 @@ namespace Primordia.Editor
             Texture2D texRust = SaveTextureAsset(ProceduralTextureFactory.CreateRustMetalTexture(256), "Tex_RustMetal");
             Texture2D texSoftGlow = SaveTextureAsset(ProceduralTextureFactory.CreateSoftGlowCircleTexture(128), "Tex_SoftGlowCircle");
 
-            Mesh petriArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(28.5f, 72), "Mesh_PetriArenaFloor");
-            Mesh abyssalBedMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(52.0f, 56), "Mesh_AbyssalBed");
+            Mesh petriArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(64.0f, 72), "Mesh_PetriArenaFloor");
+            Mesh abyssalBedMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(115.0f, 64), "Mesh_AbyssalBed");
             Mesh dropletMeniscusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(27.8f, 4.2f, 22, 56), "Mesh_BioDropletMeniscus");
             Mesh bacillusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBacillusBodyMesh(0.24f, 0.42f, 18, 20), "Mesh_BacillusBody");
             Mesh flagellumMesh = SaveMeshAsset(ProceduralMeshFactory.CreateTaperedFlagellumMesh(1.35f, 0.072f, 14, 8), "Mesh_Flagellum");
@@ -84,8 +84,8 @@ namespace Primordia.Editor
                 SaveMeshAsset(ProceduralMeshFactory.CreateOrganicFiberMesh(6.5f, 0.20f, 4.3f), "Mesh_OrganicFiber_2")
             };
 
-            Mesh puddleArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(42.0f, 72), "Mesh_PuddleArenaWater");
-            Mesh shorelineMesh = SaveMeshAsset(ProceduralMeshFactory.CreateIrregularShorelineRingMesh(35.8f, 85.0f, 1.45f, 96), "Mesh_PuddleIrregularShoreline");
+            Mesh puddleArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(76.0f, 72), "Mesh_PuddleArenaWater");
+            Mesh shorelineMesh = SaveMeshAsset(ProceduralMeshFactory.CreateIrregularShorelineRingMesh(42.0f, 108.0f, 1.45f, 96), "Mesh_PuddleIrregularShoreline");
             Mesh pipeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateFlangedCorrodedPipeMesh(7.2f, 0.45f, 0.48f), "Mesh_FlangedPipe");
             Mesh algaeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAlgaeClusterMesh(5), "Mesh_AlgaeCluster");
             Mesh centerPetriBaseMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(4.35f, 48), "Mesh_CenterPetriBase");
@@ -140,7 +140,8 @@ namespace Primordia.Editor
                 m.SetColor("_ToxicAcid", new Color(0.580f, 0.235f, 0.085f, 1f));
                 m.SetFloat("_Zone1Radius", scale1Cfg.zone1Radius);
                 m.SetFloat("_Zone2Radius", scale1Cfg.zone2Radius);
-                m.SetFloat("_MaxRadius", 28.5f);
+                m.SetFloat("_LethalRadius", scale1Cfg.playableRadius);
+                m.SetFloat("_MaxRadius", 62.0f);
                 m.SetFloat("_ResistanceFactor", 0f);
                 m.SetFloat("_MasteryProgress", 0f);
             });
@@ -283,7 +284,8 @@ namespace Primordia.Editor
                 m.SetColor("_CausticColor", new Color(0.11f, 0.72f, 0.80f, 1f));
                 m.SetFloat("_Zone1Radius", scale2Cfg.zone1Radius);
                 m.SetFloat("_Zone2Radius", scale2Cfg.zone2Radius);
-                m.SetFloat("_MaxRadius", 41.5f);
+                m.SetFloat("_LethalRadius", scale2Cfg.playableRadius);
+                m.SetFloat("_MaxRadius", 74.0f);
                 m.SetFloat("_Purity", 0.35f);
                 m.SetFloat("_Symbiosis", 0.25f);
                 m.SetFloat("_ResistanceFactor", 0f);
@@ -380,6 +382,41 @@ namespace Primordia.Editor
                 m.renderQueue = 3015;
             });
 
+            Shader diegeticArcShader = Shader.Find("Primordia/DiegeticAbilityArc");
+            Material matDiegeticDashArc = CreateOrUpdateMaterial("Mat_DiegeticDashArc", diegeticArcShader != null ? diegeticArcShader : urpUnlit, m =>
+            {
+                if (diegeticArcShader != null)
+                {
+                    m.SetColor("_Color", PrimordiaPalette.S1BioEmerald);
+                    m.SetColor("_TrackColor", new Color(0.06f, 0.22f, 0.22f, 0.45f));
+                    m.SetFloat("_FillAmount", 1f);
+                    m.SetFloat("_ArcCenterDeg", 222f);
+                    m.SetFloat("_ArcHalfSpanDeg", 40f);
+                    m.SetFloat("_InnerRadius", 0.78f);
+                    m.SetFloat("_OuterRadius", 0.90f);
+                    m.SetFloat("_ReadyGlint", 0f);
+                    m.SetFloat("_Alpha", 0.32f);
+                    m.SetFloat("_MaxHdr", 1.45f);
+                }
+            });
+
+            Material matDiegeticVortexArc = CreateOrUpdateMaterial("Mat_DiegeticVortexArc", diegeticArcShader != null ? diegeticArcShader : urpUnlit, m =>
+            {
+                if (diegeticArcShader != null)
+                {
+                    m.SetColor("_Color", PrimordiaPalette.MedusaMagenta);
+                    m.SetColor("_TrackColor", new Color(0.24f, 0.06f, 0.24f, 0.45f));
+                    m.SetFloat("_FillAmount", 1f);
+                    m.SetFloat("_ArcCenterDeg", 318f);
+                    m.SetFloat("_ArcHalfSpanDeg", 40f);
+                    m.SetFloat("_InnerRadius", 0.79f);
+                    m.SetFloat("_OuterRadius", 0.90f);
+                    m.SetFloat("_ReadyGlint", 0f);
+                    m.SetFloat("_Alpha", 0.32f);
+                    m.SetFloat("_MaxHdr", 1.45f);
+                }
+            });
+
             Material matLeviathanShadow = CreateOrUpdateMaterial("Mat_LeviathanShadow", softPartShader, m =>
             {
                 m.SetTexture("_BaseMap", texSoftGlow);
@@ -469,7 +506,8 @@ namespace Primordia.Editor
             // Jugador evolutivo (8 Formas Taxonomicas en Eras I y II)
             BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, crystalMesh, auraDiscMesh,
                 diatomMesh, jellyBellMesh, nudiBodyMesh, nudiCerataMesh, anomBodyMesh, anomFinMesh, anomAppMesh,
-                dashProwMesh, matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle, matPlayerBaseHalo, matDashProw);
+                dashProwMesh, matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle,
+                matPlayerBaseHalo, matDashProw, matDiegeticDashArc, matDiegeticVortexArc);
 
             // Managers
             var managersGo = new GameObject("PrimordiaManagers");
@@ -541,7 +579,9 @@ namespace Primordia.Editor
             Material matTrail,
             Material matBioParticle,
             Material matPlayerBaseHalo,
-            Material matDashProw)
+            Material matDashProw,
+            Material matDiegeticDashArc,
+            Material matDiegeticVortexArc)
         {
             var playerGo = new GameObject("PlayerOrganism");
             playerGo.transform.position = new Vector3(0f, 0.35f, 0f);
@@ -797,6 +837,41 @@ namespace Primordia.Editor
             ctrl.BindBaseHalo(baseHaloMr);
             ctrl.BindOuterTrail(outerTrail);
             ctrl.BindDashProw(prowGo.transform, prowMr);
+
+            // Arcos diegeticos mundo-espacio alineados a camara (Shift siempre; Vórtice solo Era II)
+            var dashArcGo = new GameObject("DashDiegeticArc");
+            dashArcGo.transform.SetParent(playerGo.transform, false);
+            dashArcGo.AddComponent<MeshFilter>().sharedMesh = auraDiscMesh;
+            var dashArcMr = dashArcGo.AddComponent<MeshRenderer>();
+            dashArcMr.sharedMaterial = matDiegeticDashArc;
+            dashArcMr.shadowCastingMode = ShadowCastingMode.Off;
+            dashArcMr.receiveShadows = false;
+            dashArcGo.SetActive(false);
+
+            var vortexArcGo = new GameObject("VortexDiegeticArc");
+            vortexArcGo.transform.SetParent(playerGo.transform, false);
+            vortexArcGo.AddComponent<MeshFilter>().sharedMesh = auraDiscMesh;
+            var vortexArcMr = vortexArcGo.AddComponent<MeshRenderer>();
+            vortexArcMr.sharedMaterial = matDiegeticVortexArc;
+            vortexArcMr.shadowCastingMode = ShadowCastingMode.Off;
+            vortexArcMr.receiveShadows = false;
+
+            var vortexNodes = new Transform[3];
+            for (int n = 0; n < vortexNodes.Length; n++)
+            {
+                var nodeGo = new GameObject($"VortexArcNode_{n}");
+                nodeGo.transform.SetParent(vortexArcGo.transform, false);
+                nodeGo.transform.localScale = Vector3.one * 0.036f;
+                nodeGo.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
+                var nmr = nodeGo.AddComponent<MeshRenderer>();
+                nmr.sharedMaterial = matOrganism;
+                nmr.shadowCastingMode = ShadowCastingMode.Off;
+                nmr.receiveShadows = false;
+                vortexNodes[n] = nodeGo.transform;
+            }
+            vortexArcGo.SetActive(false);
+
+            ctrl.BindDiegeticArcs(dashArcGo.transform, dashArcMr, vortexArcGo.transform, vortexArcMr, vortexNodes);
             return ctrl;
         }
 
@@ -968,6 +1043,9 @@ namespace Primordia.Editor
                 22f, 22.0f, 4.4f, 0.28f, 0.60f, PrimordiaPalette.S1ToxinAmber, PrimordiaPalette.S1ToxinAcid, 0.22f, 1.1f);
             var bioPs = CreateRingParticleLayer(go.transform, "BioMoteParticles", matBioParticle,
                 14f, 14.0f, 8.0f, 0.14f, 0.30f, PrimordiaPalette.S1BioCyan, PrimordiaPalette.S1BioEmerald, 0.28f, 1.1f);
+            CreateRingParticleLayer(go.transform, "DesiccationOuterParticles", matToxinParticle,
+                22f, 33.5f, 8.0f, 0.24f, 0.54f,
+                new Color(0.92f, 0.24f, 0.14f, 0.58f), new Color(0.96f, 0.56f, 0.18f, 0.58f), 0.34f, 1.15f);
 
             rig.SetConfig(cfg, null);
             rig.BindRuntimeAssets(floorMr, dropMr, parallaxRoot.transform, toxinPs, bioPs, deepParallaxPs, rimColonies);
@@ -1025,7 +1103,7 @@ namespace Primordia.Editor
             for (int m = 0; m < 14; m++)
             {
                 float ang = (m / 14f) * Mathf.PI * 2f + 0.21f;
-                float dist = 34.5f + (m % 3) * 2.1f;
+                float dist = 42.0f + (m % 3) * 2.2f;
                 Mesh sMossMesh = SaveMeshAsset(
                     ProceduralMeshFactory.CreateMossPatchMesh(2.2f + (m % 3) * 0.65f, m + 9.4f),
                     $"Mesh_ShoreMoss_{m}");
@@ -1155,6 +1233,9 @@ namespace Primordia.Editor
 
             var mistPs = CreateRingParticleLayer(go.transform, "PuddleBioSpores", matBioParticle,
                 14f, 18.0f, 10.0f, 0.20f, 0.42f, PrimordiaPalette.S2AlgaeBio, PrimordiaPalette.S2WaterPure, 0.30f, 1.1f);
+            CreateRingParticleLayer(go.transform, "AnoxicOuterParticles", matBioParticle,
+                22f, 40.5f, 8.5f, 0.24f, 0.52f,
+                new Color(0.68f, 0.10f, 0.42f, 0.56f), new Color(0.92f, 0.18f, 0.32f, 0.56f), 0.32f, 1.15f);
 
             rig.SetConfig(cfg, obstacles);
             rig.BindRuntimeAssets(waterMr, parallaxBedRoot.transform, algaeRoots, mistPs, bubblesPs, mossRoots);
