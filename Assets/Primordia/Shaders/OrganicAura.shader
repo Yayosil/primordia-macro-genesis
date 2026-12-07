@@ -82,9 +82,9 @@ Shader "Primordia/OrganicAura"
                 float outerFade = smoothstep(edgeR + 0.075, edgeR - 0.015, r);
                 float rimBand = exp(-pow((r - edgeR + 0.02) * 16.0, 2.0));
 
-                // Ondas concentricas muy tenues propagadas hacia fuera
+                // Ondas concentricas muy tenues propagadas hacia fuera (baja opacidad interior para no opacar al protagonista)
                 float rippleWave = sin(r * 22.0 - t * 4.2) * 0.5 + 0.5;
-                float rippleMask = rippleWave * smoothstep(edgeR, 0.20, r) * (0.14 + _FlowBoost * 0.16);
+                float rippleMask = rippleWave * smoothstep(edgeR, 0.28, r) * (0.09 + _FlowBoost * 0.12);
 
                 // Filamentos radiales mas veloces y destellos al superar Flujo x2.0
                 float ciliaSpeed = lerp(3.0, 7.2, _FlowBoost);
@@ -96,7 +96,7 @@ Shader "Primordia/OrganicAura"
                 float3 tint = lerp(resonanceTint, _ToxicColor.rgb, saturate(toxHeartbeat));
                 tint *= (0.95 + _FlowBoost * 0.42 + _AscensionGlow * 0.20);
 
-                float alpha = saturate((0.035 + rippleMask * 0.28 + rimBand * (0.34 + _FlowBoost * 0.18) + cilia * (0.26 + _FlowBoost * 0.16)) * outerFade);
+                float alpha = saturate((0.015 + rippleMask * 0.16 + rimBand * (0.36 + _FlowBoost * 0.18) + cilia * (0.28 + _FlowBoost * 0.16)) * outerFade);
                 float3 rgb = min(tint * (0.85 + rimBand * 0.60) + float3(0.30, 0.95, 0.72) * overchargeSparks * 0.45, float3(_MaxHdr, _MaxHdr, _MaxHdr));
                 return half4(rgb, alpha);
             }

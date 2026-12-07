@@ -2,9 +2,11 @@ Shader "Primordia/DiatomCrystal"
 {
     Properties
     {
-        _BaseCrystal ("Crystal Aqua Body", Color) = (0.08, 0.24, 0.30, 0.78)
-        _RimCyan ("Primary Cyan Rim", Color) = (0.14, 0.95, 0.88, 1.0)
-        _IridescenceTint ("Pearl Magenta Shift", Color) = (0.72, 0.48, 0.98, 1.0)
+        _BaseCrystal ("Crystal Aqua Body", Color) = (0.26, 0.72, 0.80, 0.86)
+        _CoreAqua ("Core Aqua Luminescence", Color) = (0.32, 1.0, 0.96, 1.0)
+        _RimCyan ("Primary Cyan Rim", Color) = (0.32, 1.0, 0.94, 1.0)
+        _IridescenceTint ("Pearl Magenta Shift", Color) = (1.0, 0.47, 0.90, 1.0)
+        _GoldShift ("Pearl Gold Shift", Color) = (1.0, 0.88, 0.45, 1.0)
         _MaxHdr ("Max HDR Cap", Float) = 1.65
     }
 
@@ -47,18 +49,22 @@ Shader "Primordia/DiatomCrystal"
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS   : TEXCOORD1;
                 float  fogFactor  : TEXCOORD2;
+                float3 localPos   : TEXCOORD3;
             };
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseCrystal;
+                float4 _CoreAqua;
                 float4 _RimCyan;
                 float4 _IridescenceTint;
+                float4 _GoldShift;
                 float _MaxHdr;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
+                OUT.localPos = IN.positionOS.xyz;
                 OUT.positionWS = TransformObjectToWorld(IN.positionOS.xyz);
                 OUT.positionCS = TransformWorldToHClip(OUT.positionWS);
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
@@ -76,17 +82,23 @@ Shader "Primordia/DiatomCrystal"
                 Light mainLight = GetMainLight();
                 float3 L = normalize(mainLight.direction);
                 float3 H = normalize(L + V);
-                float spec = pow(saturate(dot(N, H)), 96.0) * 0.85;
+                float spec = pow(saturate(dot(N, H)), 96.0) * 0.75;
 
-                float3 prismWave = sin(fresnel * 7.0 + _Time.y * 1.6 + float3(0.0, 2.1, 4.2)) * 0.5 + 0.5;
+                // Nucleo nacarado vibrante para que el centro no luzca grisaceo/apagado
+                float coreDist = length(IN.localPos * float3(1.6, 2.2, 1.6));
+                float coreMask = exp(-coreDist * coreDist * 2.8);
+
+                float3 prismWave = sin(fresnel * 7.5 + _Time.y * 1.8 + float3(0.0, 2.1, 4.2)) * 0.5 + 0.5;
                 float3 irid = lerp(_RimCyan.rgb, _IridescenceTint.rgb, prismWave.z * 0.65);
+                irid = lerp(irid, _GoldShift.rgb, prismWave.x * 0.42);
 
-                float3 color = _BaseCrystal.rgb * (0.65 + 0.45 * ndotv);
-                color += irid * (fresnel * 0.95);
-                color += mainLight.color * spec;
+                float3 color = _BaseCrystal.rgb * (0.78 + 0.48 * ndotv);
+                color += _CoreAqua.rgb * coreMask * 0.68;
+                color += irid * (fresnel * 1.05);
+                color += lerp(mainLight.color, _GoldShift.rgb, 0.35) * spec;
                 color = min(color, float3(_MaxHdr, _MaxHdr, _MaxHdr));
 
-                float alpha = saturate(_BaseCrystal.a + fresnel * 0.35 + spec * 0.25);
+                float alpha = saturate(_BaseCrystal.a + coreMask * 0.14 + fresnel * 0.32 + spec * 0.22);
                 color = MixFog(color, IN.fogFactor);
                 return half4(color, alpha);
             }

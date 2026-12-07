@@ -164,6 +164,7 @@ namespace Primordia.Economy
 
         // 4 Formas Taxonomicas por Era (0%, 20%, 45%, 75%)
         public int CurrentTaxonomicStage => ComputeTaxonStageForRatio(MasteryProgressNormalized);
+        public bool IsApexFormInCurrentEra => CurrentTaxonomicStage >= 3;
 
         public string CurrentSpeciesName => GetSpeciesName(CurrentScaleIndex, CurrentTaxonomicStage);
 
@@ -510,7 +511,7 @@ namespace Primordia.Economy
         {
             return milestoneIdx switch
             {
-                1 => ("ÓSMOSIS ACELERADA", "-25% enfriamiento en Impulso [Shift] y Pulso [Espacio]."),
+                1 => ("ÓSMOSIS ACELERADA", "-25% enfriamiento, más velocidad y duración en Impulso [Shift] (y Vórtice en Era II)."),
                 2 => ("CATÁLISIS EN CADENA", "Absorber un Catalizador Tier 3 libera una onda de atracción extra."),
                 3 => ("VÓRTICE DE FLUJO", "Mantener Flujo x2.0+ expande tu Radio de Absorción en +20%."),
                 4 => ("RESONANCIA PRIMORDIAL", "Duplica la eficiencia colonial y activa el aura de Ascensión."),
@@ -524,6 +525,44 @@ namespace Primordia.Economy
             Biomass = Math.Max(0.0, Biomass - AscensionBiomassRequired);
             EconomyUpdated?.Invoke();
             return true;
+        }
+
+        public double ApplyPredatorHitPenalty(float ratio, out double recoverableTotal)
+        {
+            double clampedRatio = Mathf.Clamp(ratio, 0.005f, 0.15f);
+            double loss = Math.Min(Biomass, Math.Max(1.0, Biomass * clampedRatio));
+            if (Biomass <= 0.0)
+                loss = 0.0;
+
+            Biomass = Math.Max(0.0, Biomass - loss);
+            recoverableTotal = loss * 0.50;
+            EconomyUpdated?.Invoke();
+            return loss;
+        }
+
+        public void RefundRecoveredOrb(double amount)
+        {
+            if (amount <= 0.0) return;
+            Biomass += amount;
+            _flowWindowRemaining = Mathf.Max(_flowWindowRemaining, 2.2f);
+            EconomyUpdated?.Invoke();
+        }
+
+        public double GrantPredatorHuntBonus(double bonusAmount, float flowBoost = 0.35f)
+        {
+            double reward = Math.Max(1.0, bonusAmount);
+            Biomass += reward;
+            TotalBiomass += reward;
+            _flowCharge = Mathf.Clamp01(_flowCharge + flowBoost);
+            _flowWindowRemaining = FlowWindowSeconds;
+
+            float now = Time.unscaledTime;
+            _recentCollections.Enqueue((now, reward));
+            _windowSum += reward;
+            PruneRateWindow();
+
+            EconomyUpdated?.Invoke();
+            return reward;
         }
 
         public void GrantDebugBiomass()

@@ -207,6 +207,20 @@ namespace Primordia.UI
                 ResourceNodeManager.Instance.ResourcePopupRequested -= SpawnFloatingPopup;
                 ResourceNodeManager.Instance.ResourcePopupRequested += SpawnFloatingPopup;
             }
+            if (PredatorManager.Instance != null)
+            {
+                PredatorManager.Instance.PopupRequested -= SpawnTextPopup;
+                PredatorManager.Instance.PopupRequested += SpawnTextPopup;
+                PredatorManager.Instance.PredatorDiscovered -= OnPredatorDiscovered;
+                PredatorManager.Instance.PredatorDiscovered += OnPredatorDiscovered;
+                PredatorManager.Instance.ToastRequested -= OnPredatorToast;
+                PredatorManager.Instance.ToastRequested += OnPredatorToast;
+            }
+            if (PlayerOrganismController.Instance != null)
+            {
+                PlayerOrganismController.Instance.VortexLockedAttempted -= OnVortexLockedAttempted;
+                PlayerOrganismController.Instance.VortexLockedAttempted += OnVortexLockedAttempted;
+            }
             if (EcosystemEventManager.Instance != null)
             {
                 EcosystemEventManager.Instance.EventStarted -= OnEcosystemEventStarted;
@@ -234,6 +248,14 @@ namespace Primordia.UI
             }
             if (ResourceNodeManager.Instance != null)
                 ResourceNodeManager.Instance.ResourcePopupRequested -= SpawnFloatingPopup;
+            if (PredatorManager.Instance != null)
+            {
+                PredatorManager.Instance.PopupRequested -= SpawnTextPopup;
+                PredatorManager.Instance.PredatorDiscovered -= OnPredatorDiscovered;
+                PredatorManager.Instance.ToastRequested -= OnPredatorToast;
+            }
+            if (PlayerOrganismController.Instance != null)
+                PlayerOrganismController.Instance.VortexLockedAttempted -= OnVortexLockedAttempted;
             if (EcosystemEventManager.Instance != null)
                 EcosystemEventManager.Instance.EventStarted -= OnEcosystemEventStarted;
             BiologicalCodex.CodexUpdated -= RefreshCodexUI;
@@ -300,41 +322,51 @@ namespace Primordia.UI
             PlayerOrganismController player = PlayerOrganismController.Instance;
             if (player == null) return;
 
+            bool eraOne = player.ActiveScale < 2;
+
             if (_dashFillBar != null)
                 _dashFillBar.fillAmount = player.DashReadyNormalized;
 
             if (_dashStatusText != null)
             {
-                if (player.IsDashing)
+                if (player.IsDashing || player.IsSlipstreaming)
                 {
-                    _dashStatusText.text = "IMPULSO [SHIFT] · ACTIVO";
+                    _dashStatusText.text = "IMPULSO FLAGELAR [SHIFT] · ESTELA";
                     _dashStatusText.color = PrimordiaPalette.Hex("#FFD166");
                 }
                 else if (player.DashCooldownRemaining <= 0.05f)
                 {
-                    _dashStatusText.text = "IMPULSO [SHIFT] · LISTO";
+                    _dashStatusText.text = "IMPULSO FLAGELAR [SHIFT] · LISTO";
                     _dashStatusText.color = PrimordiaPalette.UiAccentEmerald;
                 }
                 else
                 {
-                    _dashStatusText.text = $"IMPULSO · {player.DashCooldownRemaining:0.1}s";
+                    _dashStatusText.text = $"IMPULSO FLAGELAR · {player.DashCooldownRemaining:0.1}s";
                     _dashStatusText.color = PrimordiaPalette.UiTextSecondary;
                 }
             }
 
             if (_pulseFillBar != null)
-                _pulseFillBar.fillAmount = player.PulseReadyNormalized;
+                _pulseFillBar.fillAmount = eraOne ? 0f : player.PulseReadyNormalized;
 
             if (_pulseStatusText != null)
             {
-                if (player.PulseCooldownRemaining <= 0.05f)
+                if (eraOne)
                 {
-                    _pulseStatusText.text = "PULSO [ESPACIO] · LISTO";
-                    _pulseStatusText.color = PrimordiaPalette.UiAccentCyan;
+                    _pulseStatusText.text = "VÓRTICE [ESPACIO] · SE DESBLOQUEA EN ERA II";
+                    _pulseStatusText.fontSize = 12f;
+                    _pulseStatusText.color = new Color(PrimordiaPalette.UiTextSecondary.r, PrimordiaPalette.UiTextSecondary.g, PrimordiaPalette.UiTextSecondary.b, 0.55f);
+                }
+                else if (player.PulseCooldownRemaining <= 0.05f)
+                {
+                    _pulseStatusText.text = "VÓRTICE [ESPACIO] · LISTO";
+                    _pulseStatusText.fontSize = 14f;
+                    _pulseStatusText.color = PrimordiaPalette.MedusaMagenta;
                 }
                 else
                 {
-                    _pulseStatusText.text = $"PULSO · {player.PulseCooldownRemaining:0.1}s";
+                    _pulseStatusText.text = $"VÓRTICE · {player.PulseCooldownRemaining:0.1}s";
+                    _pulseStatusText.fontSize = 14f;
                     _pulseStatusText.color = PrimordiaPalette.UiTextSecondary;
                 }
             }
@@ -610,6 +642,66 @@ namespace Primordia.UI
             p.text.gameObject.SetActive(true);
         }
 
+        private void OnPredatorDiscovered(string title, string fact)
+        {
+            ShowCelebrationToast($"CÓDICE · NUEVO DEPREDADOR: {title.ToUpperInvariant()}", fact, PrimordiaPalette.PredatorCrimson);
+        }
+
+        private void OnPredatorToast(string text, Color color)
+        {
+            PlayerOrganismController player = PlayerOrganismController.Instance;
+            if (player == null) return;
+            SpawnTextPopup(text, player.transform.position + Vector3.up * 2.6f, color, 1.7f, 18f);
+        }
+
+        private float _lastVortexHintTime = -10f;
+        private int _lastSeenScale;
+
+        private void OnVortexLockedAttempted()
+        {
+            if (Time.unscaledTime - _lastVortexHintTime < 1.4f) return;
+            _lastVortexHintTime = Time.unscaledTime;
+            PlayerOrganismController player = PlayerOrganismController.Instance;
+            if (player == null) return;
+            SpawnTextPopup("VÓRTICE · SE DESBLOQUEA EN ERA II", player.transform.position + Vector3.up * 2.2f, PrimordiaPalette.UiTextSecondary, 1.3f, 16f);
+            PrimordiaAudio.Instance?.PlayUiClick();
+        }
+
+        private void SpawnTextPopup(string text, Vector3 worldPos, Color color) => SpawnTextPopup(text, worldPos, color, 1.1f, 20f);
+
+        private void SpawnTextPopup(string text, Vector3 worldPos, Color color, float duration, float fontSize)
+        {
+            if (_popupLayer == null || _cam == null || _popups.Count == 0) return;
+
+            FloatingPopup p = null;
+            float oldestAge = -1f;
+            for (int i = 0; i < _popups.Count; i++)
+            {
+                if (!_popups[i].active) { p = _popups[i]; break; }
+                float ageRatio = _popups[i].age / Mathf.Max(0.01f, _popups[i].duration);
+                if (ageRatio > oldestAge) { oldestAge = ageRatio; p = _popups[i]; }
+            }
+            if (p == null) return;
+
+            int activeNearby = 0;
+            for (int i = 0; i < _popups.Count; i++)
+            {
+                if (_popups[i].active && _popups[i].age < 0.45f)
+                    activeNearby++;
+            }
+
+            p.active = true;
+            p.age = 0f;
+            p.duration = duration;
+            p.worldOrigin = worldPos + Vector3.up * (activeNearby * 0.55f);
+            p.baseColor = color;
+            p.text.text = text;
+            p.text.fontSize = fontSize;
+            p.text.color = color;
+            p.text.rectTransform.localScale = Vector3.one * 1.30f;
+            p.text.gameObject.SetActive(true);
+        }
+
         private void UpdateFloatingPopups()
         {
             if (_cam == null) return;
@@ -773,7 +865,7 @@ namespace Primordia.UI
             });
 
             CreateText("ControlsHint", _titleScreen.transform,
-                "WASD / Clic Izq: Mover   ·   Shift: Impulso   ·   Espacio / Clic Der: Pulso   ·   Q/E: Rotar   ·   Rueda: Zoom",
+                "WASD / Clic Izq: Mover   ·   Shift: Impulso   ·   Espacio / Clic Der: Vórtice (Era II)   ·   Q/E: Rotar   ·   Rueda: Zoom",
                 15f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                 new Vector2(0f, 40f), new Vector2(1260f, 28f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
@@ -1011,7 +1103,7 @@ namespace Primordia.UI
             _expandScaleButton.gameObject.SetActive(false);
 
             var dashPanel = CreateSciFiPanel("DashCooldownPanel", _hudScreen.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-140f, 64f), new Vector2(260f, 42f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-160f, 64f), new Vector2(300f, 42f),
                 out Image dashBorder, pivot: new Vector2(0.5f, 0f));
             dashBorder.color = PrimordiaPalette.UiAccentEmerald;
             _dashFillBar = CreateRectImage("DashFill", dashPanel.transform,
@@ -1020,12 +1112,12 @@ namespace Primordia.UI
             _dashFillBar.type = Image.Type.Filled;
             _dashFillBar.fillMethod = Image.FillMethod.Horizontal;
             _dashFillBar.fillAmount = 1f;
-            _dashStatusText = CreateText("DashText", dashPanel.transform, "IMPULSO [SHIFT] · LISTO",
+            _dashStatusText = CreateText("DashText", dashPanel.transform, "IMPULSO FLAGELAR [SHIFT] · LISTO",
                 14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
 
             var pulsePanel = CreateSciFiPanel("PulseCooldownPanel", _hudScreen.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(145f, 64f), new Vector2(280f, 42f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(180f, 64f), new Vector2(340f, 42f),
                 out _, pivot: new Vector2(0.5f, 0f));
             _pulseFillBar = CreateRectImage("PulseFill", pulsePanel.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -1033,12 +1125,12 @@ namespace Primordia.UI
             _pulseFillBar.type = Image.Type.Filled;
             _pulseFillBar.fillMethod = Image.FillMethod.Horizontal;
             _pulseFillBar.fillAmount = 1f;
-            _pulseStatusText = CreateText("PulseText", pulsePanel.transform, "PULSO [ESPACIO] · LISTO",
+            _pulseStatusText = CreateText("PulseText", pulsePanel.transform, "VÓRTICE [ESPACIO] · SE DESBLOQUEA EN ERA II",
                 14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
 
             CreateText("ControlFooter", _hudScreen.transform,
-                "WASD / Clic Izq: Mover   ·   Shift: Impulso   ·   Espacio / Clic Der: Pulso   ·   Q/E: Rotar   ·   Rueda: Zoom",
+                "WASD / Clic Izq: Mover   ·   Shift: Impulso   ·   Espacio / Clic Der: Vórtice (Era II)   ·   Q/E: Rotar   ·   Rueda: Zoom",
                 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(0f, 26f), new Vector2(880f, 24f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
@@ -1136,7 +1228,7 @@ namespace Primordia.UI
                 PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.SfxVolume : 0.80f,
                 v => PrimordiaAudio.Instance?.SetSfxVolume(v));
 
-            var codexBtn = CreateSciFiButton("CodexBtn", _pauseNormalGroup.transform, "CÓDICE BIOLÓGICO (1/12)", 15f,
+            var codexBtn = CreateSciFiButton("CodexBtn", _pauseNormalGroup.transform, "CÓDICE BIOLÓGICO (1/14)", 15f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(310f, 46f),
                 out Image codexBorder, out _codexBtnLabel);
             codexBorder.color = PrimordiaPalette.UiAccentEmerald;
@@ -1209,7 +1301,7 @@ namespace Primordia.UI
             _pauseCodexGroup.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             codexBorder.color = PrimordiaPalette.UiAccentEmerald;
 
-            _codexHeaderText = CreateText("CodexHeader", _pauseCodexGroup.transform, "CÓDICE BIOLÓGICO · 1 / 12 DESCUBIERTOS",
+            _codexHeaderText = CreateText("CodexHeader", _pauseCodexGroup.transform, "CÓDICE BIOLÓGICO · 1 / 14 DESCUBIERTOS",
                 21f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(0f, -20f), new Vector2(780f, 32f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
@@ -1495,7 +1587,18 @@ namespace Primordia.UI
             RefreshAllData();
         }
 
-        private void OnScaleChanged(int scaleIdx) => RefreshAllData();
+        private void OnScaleChanged(int scaleIdx)
+        {
+            if (scaleIdx >= 2 && _lastSeenScale == 1)
+            {
+                ShowCelebrationToast(
+                    "¡VÓRTICE DE ABSORCIÓN DESBLOQUEADO! [ESPACIO]",
+                    "Era II · Implosiona nodos en espiral y deja vulnerables a los Quetognatos cercanos para devorarlos.",
+                    PrimordiaPalette.MedusaMagenta);
+            }
+            _lastSeenScale = scaleIdx;
+            RefreshAllData();
+        }
 
         private void OnTransitionChanged(bool transitioning)
         {

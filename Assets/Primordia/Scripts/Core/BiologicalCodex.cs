@@ -25,7 +25,7 @@ namespace Primordia.Core
 
     /// <summary>
     /// Registro biologico educativo de PRIMORDIA: Macro-Genesis (Eras I y II).
-    /// Almacena 12 especies y conceptos reales desbloqueados al evolucionar y alcanzar hitos.
+    /// Almacena 14 especies, depredadores y conceptos reales desbloqueados al evolucionar y alcanzar hitos.
     /// </summary>
     public static class BiologicalCodex
     {
@@ -83,7 +83,17 @@ namespace Primordia.Core
             new CodexEntry(
                 "m_resonance", "Simbiogénesis", "EVOLUCIÓN", "CONCEPTO",
                 "La cooperación simbiótica multiplica la eficiencia metabólica mucho más allá de organismos solitarios.",
-                "[??? — Concepto aún no descubierto]")
+                "[??? — Concepto aún no descubierto]"),
+
+            // Depredadores biologicos (2 entradas)
+            new CodexEntry(
+                "p1_phage", "Bacteriófago T-Primordial", "ERA I", "DEPREDADOR",
+                "Virus líticos nanométricos con cápside icosaédrica que inyectan material genético para secuestrar células.",
+                "[??? — Depredador aún no encontrado]"),
+            new CodexEntry(
+                "p2_chaetognath", "Quetognato Depredador", "ERA II", "DEPREDADOR",
+                "Gusanos flecha pelágicos con espinas quitinosas retráctiles capaces de emboscar metazoos en fracciones de segundo.",
+                "[??? — Depredador aún no encontrado]")
         };
 
         private static readonly HashSet<string> DiscoveredIds = new HashSet<string> { "s1_coacervate" };

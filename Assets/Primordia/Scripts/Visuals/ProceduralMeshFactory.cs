@@ -1327,6 +1327,168 @@ namespace Primordia.Visuals
             return mesh;
         }
 
+        /// <summary>
+        /// Depredador Era I: Bacteriofago icosaedrico con vaina helicoidal y 6 fibras caudales articuladas.
+        /// </summary>
+        public static Mesh CreateBacteriophageMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_Bacteriophage" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            void AddLimbSegment(Vector3 a, Vector3 b, float r0, float r1, int sides)
+            {
+                Vector3 axis = b - a;
+                float len = axis.magnitude;
+                if (len < 0.0001f) return;
+                axis /= len;
+                Vector3 up = Mathf.Abs(Vector3.Dot(axis, Vector3.up)) < 0.9f ? Vector3.up : Vector3.right;
+                Vector3 t1 = Vector3.Cross(axis, up).normalized;
+                Vector3 t2 = Vector3.Cross(axis, t1).normalized;
+
+                int baseIdx = verts.Count;
+                for (int s = 0; s <= sides; s++)
+                {
+                    float phi = (s / (float)sides) * Mathf.PI * 2f;
+                    Vector3 radial = t1 * Mathf.Cos(phi) + t2 * Mathf.Sin(phi);
+                    verts.Add(a + radial * r0);
+                    verts.Add(b + radial * r1);
+                }
+                for (int s = 0; s < sides; s++)
+                {
+                    int k = baseIdx + s * 2;
+                    tris.Add(k); tris.Add(k + 2); tris.Add(k + 3);
+                    tris.Add(k); tris.Add(k + 3); tris.Add(k + 1);
+                }
+            }
+
+            // 1. Cabeza capside poliedrica elevada (eje Z adelante ligeramente inclinado)
+            int stacks = 6;
+            int slices = 6;
+            int capStart = verts.Count;
+            Vector3 headCenter = new Vector3(0f, 0.42f * scale, 0.14f * scale);
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float theta = v * Mathf.PI;
+                float y = Mathf.Cos(theta) * 0.36f * scale;
+                float r = Mathf.Sin(theta) * 0.28f * scale;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    float facet = 1f + 0.08f * Mathf.Cos(phi * 6f);
+                    verts.Add(headCenter + new Vector3(Mathf.Cos(phi) * r * facet, y, Mathf.Sin(phi) * r * facet));
+                }
+            }
+            int stride = slices + 1;
+            for (int st = 0; st < stacks; st++)
+            {
+                int r0 = capStart + st * stride;
+                int r1 = capStart + (st + 1) * stride;
+                for (int sl = 0; sl < slices; sl++)
+                {
+                    tris.Add(r0 + sl); tris.Add(r0 + sl + 1); tris.Add(r1 + sl + 1);
+                    tris.Add(r0 + sl); tris.Add(r1 + sl + 1); tris.Add(r1 + sl);
+                }
+            }
+
+            // 2. Collar + vaina cilindrica
+            AddLimbSegment(new Vector3(0f, 0.12f * scale, 0.06f * scale), new Vector3(0f, -0.22f * scale, -0.08f * scale), 0.10f * scale, 0.12f * scale, 8);
+            AddLimbSegment(new Vector3(0f, -0.20f * scale, -0.07f * scale), new Vector3(0f, -0.32f * scale, -0.10f * scale), 0.16f * scale, 0.08f * scale, 6);
+
+            // 3. 6 patas/fibras caudales en abanico agresivo hacia adelante y lados
+            for (int l = 0; l < 6; l++)
+            {
+                float ang = (l / 6f) * Mathf.PI * 2f + 0.52f;
+                Vector3 root = new Vector3(0f, -0.24f * scale, -0.08f * scale);
+                Vector3 knee = root + new Vector3(Mathf.Cos(ang) * 0.34f * scale, 0.16f * scale, Mathf.Sin(ang) * 0.34f * scale + 0.10f * scale);
+                Vector3 tip = root + new Vector3(Mathf.Cos(ang) * 0.52f * scale, -0.22f * scale, Mathf.Sin(ang) * 0.52f * scale + 0.18f * scale);
+                AddLimbSegment(root, knee, 0.042f * scale, 0.032f * scale, 5);
+                AddLimbSegment(knee, tip, 0.032f * scale, 0.015f * scale, 5);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Depredador Era II: Quetognato (gusano flecha) con mandibulas cefalicas en garfio y aletas estabilizadoras.
+        /// </summary>
+        public static Mesh CreateChaetognathMesh(float scale = 1.0f)
+        {
+            var mesh = new Mesh { name = "Proc_Chaetognath" };
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+
+            // Cuerpo torpedo elongado a lo largo de Z
+            const int stacks = 18;
+            const int slices = 12;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks; // 0 = cola (-Z), 1 = cabeza (+Z)
+                float z = (v - 0.5f) * 1.95f * scale;
+                float profile = Mathf.Sin(Mathf.Pow(v, 0.85f) * Mathf.PI);
+                if (v > 0.78f)
+                {
+                    float headBulge = Mathf.Sin(((v - 0.78f) / 0.22f) * Mathf.PI) * 0.35f;
+                    profile = Mathf.Max(profile, headBulge + 0.16f * (1f - v) * 4f);
+                }
+                float rx = (0.04f + 0.22f * profile) * scale;
+                float ry = (0.03f + 0.15f * profile) * scale;
+
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float phi = (sl / (float)slices) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(phi) * rx, Mathf.Sin(phi) * ry, z));
+                }
+            }
+            AddLatheTriangles(tris, stacks, slices);
+
+            // Aletas laterales par + aleta caudal en flecha
+            void AddFinBlade(float zStart, float zEnd, float xInner, float xOuter, float yOffset)
+            {
+                int b = verts.Count;
+                float zMid = (zStart + zEnd) * 0.5f;
+                verts.Add(new Vector3(xInner, yOffset, zStart));
+                verts.Add(new Vector3(xOuter, yOffset, zMid - 0.08f * scale));
+                verts.Add(new Vector3(xInner, yOffset, zEnd));
+                verts.Add(new Vector3(-xInner, yOffset, zStart));
+                verts.Add(new Vector3(-xOuter, yOffset, zMid - 0.08f * scale));
+                verts.Add(new Vector3(-xInner, yOffset, zEnd));
+
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+                tris.Add(b + 3); tris.Add(b + 5); tris.Add(b + 4);
+                tris.Add(b + 3); tris.Add(b + 4); tris.Add(b + 5);
+            }
+
+            AddFinBlade(-0.88f * scale, -0.35f * scale, 0.06f * scale, 0.42f * scale, 0f);
+            AddFinBlade(-0.18f * scale, 0.32f * scale, 0.12f * scale, 0.36f * scale, 0f);
+
+            // Pinzas cefalicas / colmillos anteriores
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int b = verts.Count;
+                verts.Add(new Vector3(side * 0.11f * scale, 0.02f * scale, 0.82f * scale));
+                verts.Add(new Vector3(side * 0.24f * scale, 0.05f * scale, 1.05f * scale));
+                verts.Add(new Vector3(side * 0.06f * scale, -0.02f * scale, 1.14f * scale));
+                verts.Add(new Vector3(side * 0.14f * scale, -0.03f * scale, 0.85f * scale));
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
+                tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+                tris.Add(b); tris.Add(b + 3); tris.Add(b + 2);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private static void AddLatheTriangles(List<int> tris, int stacks, int slices)
         {
             int stride = slices + 1;

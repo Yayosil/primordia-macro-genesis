@@ -25,17 +25,39 @@ namespace Primordia.Visuals
             public Color baseColor;
         }
 
+        private class ActiveVortex
+        {
+            public GameObject go;
+            public Material mat;
+            public Light coreLight;
+            public Transform follow;
+            public Vector3 anchor;
+            public float age;
+            public float delay;
+            public float duration;
+            public float radius;
+            public float nextSpiralEmit;
+            public Color primary;
+            public Color secondary;
+        }
+
         private readonly List<ActiveWave> _pool = new List<ActiveWave>();
+        private readonly List<ActiveVortex> _vortexPool = new List<ActiveVortex>();
         private Mesh _discMesh;
         private Shader _pulseShader;
+        private Shader _vortexShader;
         private Shader _fallbackShader;
         private ParticleSystem _burstParticles;
+
+        public const float VortexWavePhaseSeconds = 0.25f;
+        public const float VortexImplosionEndSeconds = 1.10f;
 
         private void Awake()
         {
             Instance = this;
             _discMesh = ProceduralMeshFactory.CreateDiscMesh(1.0f, 64);
             _pulseShader = Shader.Find("Primordia/ShockwavePulse");
+            _vortexShader = Shader.Find("Primordia/VortexSwirl");
             _fallbackShader = Shader.Find("Universal Render Pipeline/Unlit");
             BuildParticleBurst();
         }
@@ -130,6 +152,150 @@ namespace Primordia.Visuals
             }
         }
 
+        /// <summary>
+        /// Impulso Flagelar [Shift]: destello direccional + chorro de micro-burbujas tenidas por especie.
+        /// </summary>
+        public void SpawnDashFlash(Vector3 worldPos, Vector3 dir, Color tint)
+        {
+            Vector3 d = new Vector3(dir.x, 0f, dir.z);
+            if (d.sqrMagnitude < 0.0001f) d = Vector3.forward;
+            d.Normalize();
+
+            SpawnEtherealWave(worldPos - d * 0.25f, 2.6f, 0.30f, tint, 1.2f);
+
+            if (_burstParticles == null) return;
+            Vector3 side = new Vector3(-d.z, 0f, d.x);
+            const int bubbles = 26;
+            for (int i = 0; i < bubbles; i++)
+            {
+                float spread = Random.Range(-1f, 1f);
+                Vector3 vel = (-d * Random.Range(1.8f, 4.6f)) + side * spread * Random.Range(0.8f, 2.2f) + Vector3.up * Random.Range(0.1f, 0.6f);
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.14f + side * spread * 0.22f,
+                    velocity = vel,
+                    startSize = Random.Range(0.10f, 0.26f),
+                    startLifetime = Random.Range(0.32f, 0.62f),
+                    startColor = new Color(tint.r, tint.g, tint.b, 0.78f)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+
+            // Destello frontal: chispas cortas en la direccion del impulso
+            for (int i = 0; i < 8; i++)
+            {
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.16f + d * 0.35f,
+                    velocity = d * Random.Range(3.5f, 6.0f) + side * Random.Range(-1.2f, 1.2f),
+                    startSize = Random.Range(0.12f, 0.20f),
+                    startLifetime = Random.Range(0.18f, 0.30f),
+                    startColor = new Color(1f, 1f, 1f, 0.70f) * 0.5f + new Color(tint.r, tint.g, tint.b, 0.70f) * 0.5f
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
+        /// <summary>
+        /// Vortice de Absorcion [Espacio] (Era II): fase 1 onda prismatica fina (0-0.35s) +
+        /// fase 2 espiral giratoria que implosiona hacia el avatar (0.35-1.1s) con particulas en espiral.
+        /// </summary>
+        public void SpawnVortexImplosion(Transform follow, Vector3 worldPos, float radius, Color primary, Color secondary)
+        {
+            float r = Mathf.Max(2.5f, radius);
+            SpawnEtherealWave(worldPos, r * 1.05f, VortexWavePhaseSeconds + 0.12f, secondary, 1.6f);
+            SpawnEtherealWave(worldPos + Vector3.up * 0.03f, r * 0.82f, VortexWavePhaseSeconds, primary, 0f);
+
+            ActiveVortex v = AcquireVortex();
+            v.follow = follow;
+            v.anchor = worldPos;
+            v.age = 0f;
+            v.delay = VortexWavePhaseSeconds;
+            v.duration = VortexImplosionEndSeconds - VortexWavePhaseSeconds;
+            v.radius = r;
+            v.primary = primary;
+            v.secondary = secondary;
+            v.nextSpiralEmit = 0f;
+            v.go.SetActive(true);
+            v.go.transform.position = worldPos + Vector3.up * 0.22f;
+            v.go.transform.localScale = new Vector3(r, 1f, r);
+            if (v.mat != null)
+            {
+                v.mat.SetColor("_PrimaryColor", primary);
+                v.mat.SetColor("_SecondaryColor", secondary);
+                v.mat.SetFloat("_Progress", 0f);
+            }
+            if (v.coreLight != null)
+            {
+                v.coreLight.color = Color.Lerp(primary, secondary, 0.4f);
+                v.coreLight.intensity = 0f;
+                v.coreLight.range = Mathf.Clamp(r * 1.2f, 4f, 14f);
+            }
+        }
+
+        private void EmitInwardSpiral(ActiveVortex v, Vector3 center, float u)
+        {
+            if (_burstParticles == null) return;
+            const int perBurst = 10;
+            for (int i = 0; i < perBurst; i++)
+            {
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                float startR = v.radius * Random.Range(0.55f, 1.0f) * (1f - u * 0.45f);
+                Vector3 radial = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 tangent = new Vector3(-radial.z, 0f, radial.x);
+                float life = Random.Range(0.32f, 0.48f);
+                Vector3 vel = (-radial * (startR / life) * 0.85f) + tangent * (startR / life) * 0.55f;
+                Color c = Random.value > 0.5f ? v.primary : v.secondary;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = center + Vector3.up * 0.15f + radial * startR,
+                    velocity = vel,
+                    startSize = Random.Range(0.14f, 0.28f),
+                    startLifetime = life,
+                    startColor = new Color(c.r, c.g, c.b, 0.80f)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
+        private ActiveVortex AcquireVortex()
+        {
+            for (int i = 0; i < _vortexPool.Count; i++)
+            {
+                if (!_vortexPool[i].go.activeSelf)
+                    return _vortexPool[i];
+            }
+
+            var go = new GameObject($"VortexSwirl_{_vortexPool.Count}");
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = _discMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+
+            Material mat = null;
+            if (_vortexShader != null)
+            {
+                mat = new Material(_vortexShader);
+                mat.SetFloat("_Opacity", 0.85f);
+            }
+            else if (_fallbackShader != null)
+            {
+                mat = new Material(_fallbackShader);
+            }
+            mr.sharedMaterial = mat;
+
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.intensity = 0f;
+            light.shadows = LightShadows.None;
+
+            var entry = new ActiveVortex { go = go, mat = mat, coreLight = light };
+            go.SetActive(false);
+            _vortexPool.Add(entry);
+            return entry;
+        }
+
         public void SpawnMetamorphosisFlash(Vector3 worldPos, Color tint)
         {
             SpawnEtherealWave(worldPos, 7.2f, 0.82f, tint, 2.4f);
@@ -213,6 +379,43 @@ namespace Primordia.Visuals
 
                 if (r.flashLight != null && r.flashLight.enabled)
                     r.flashLight.intensity = (1f - u) * r.peakLightIntensity;
+            }
+
+            for (int i = 0; i < _vortexPool.Count; i++)
+            {
+                ActiveVortex v = _vortexPool[i];
+                if (!v.go.activeSelf) continue;
+
+                v.age += Time.deltaTime;
+                Vector3 center = v.follow != null ? v.follow.position : v.anchor;
+                v.go.transform.position = new Vector3(center.x, center.y + 0.22f, center.z);
+
+                float local = v.age - v.delay;
+                if (local < 0f)
+                {
+                    // Fase 1: la espiral aun no es visible (solo la onda prismatica fina)
+                    if (v.mat != null) v.mat.SetFloat("_Progress", 0f);
+                    continue;
+                }
+
+                float u = Mathf.Clamp01(local / Mathf.Max(0.1f, v.duration));
+                if (u >= 1f)
+                {
+                    v.go.SetActive(false);
+                    continue;
+                }
+
+                float shrink = Mathf.Lerp(1f, 0.35f, u * u);
+                v.go.transform.localScale = new Vector3(v.radius * shrink, 1f, v.radius * shrink);
+                v.go.transform.Rotate(Vector3.up, -420f * Time.deltaTime, Space.World);
+                if (v.mat != null) v.mat.SetFloat("_Progress", u);
+                if (v.coreLight != null) v.coreLight.intensity = Mathf.Sin(u * Mathf.PI) * 1.8f;
+
+                if (v.age >= v.nextSpiralEmit)
+                {
+                    v.nextSpiralEmit = v.age + 0.06f;
+                    EmitInwardSpiral(v, center, u);
+                }
             }
         }
 

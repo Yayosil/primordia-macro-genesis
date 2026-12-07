@@ -20,11 +20,13 @@
 2. **Diorama Escala 2 (Charco en Ruinas) y Transformación Viva por Maestría (`0/6` $\rightarrow$ `6/6`):**
    - **Orilla irregular de hormigón húmedo (`360°`):** rompe la silueta de plato circular con entrantes/salientes naturales y textura agrietada visible (`#829098` / `#788892`), acompañada por losas arquitectónicas alargadas con varillas expuestas, tuberías oxidadas con bridas y la **Placa de Petri partida en 3 arcos cristalinos (`PetriGlassLandmark.shader`)** en el centro.
    - El plano líquido es translúcido (`Queue = Transparent-100`, `ZWrite Off`) revelando un lecho profundo sumergido (`Y = -2.5` a `-6.5`). Al subir la Maestría, el agua se vuelve turquesa cristalino, el musgo en grietas se ilumina y brotan micro-colonias y frondas algales.
-3. **Evolución Taxonómica Radical (8 Especies), Pulso Etéreo y Flora Reactiva:**
-   - **I. Era Procariota:** *Coacervado* (`0%`) $\rightarrow$ *Arquea Flagelada* (`20%`, 6 látigos luminosos) $\rightarrow$ *Eucariota Endosimbiótico* (`45%`, núcleo cristalino + 5 mitocondrias orbitales) $\rightarrow$ *Diatomea Cristalina* (`75%`, frustula iridiscente `DiatomCrystal.shader`).
-   - **II. Era Metazoa:** *Colonia Volvox* (`0%`) $\rightarrow$ *Medusa Cnidaria* (`20%`, campana pulsante + 8 tentáculos) $\rightarrow$ *Nudibranquio Abisal* (`45%`, 10 cerata cian/magenta/esmeralda) $\rightarrow$ *Anomalocaris Primordial* (`75%`, 5 pares de lóbulos nadadores + apéndices frontales).
-   - **Onda del Pulso (`ShockwavePulse.shader`):** Borde fino etéreo y translúcido acompañado de partículas gaussianas suaves; **flora bentónica y micro-plancton reactivos** en toda la arena.
-   - Popups biológicos legibles (`+ATP`, `+ARN`, `+PLÁSMIDO`) con contorno oscuro SDF, **filamentos luminosos de succión** y **Impulso Hidrodinámico (`Shift`)**.
+3. **Evolución Taxonómica Radical (8 Especies de Alto Contraste), Habilidades por Era y Depredadores:**
+   - **I. Era Procariota:** *Coacervado* (`#E8FFFF` perlado + núcleo turquesa) $\rightarrow$ *Arquea Flagelada* (`#1FFFD5` + `#A3FF3C` lima, 6 látigos) $\rightarrow$ *Eucariota Endosimbiótico* (`#6B6BFF` índigo + 5 mitocondrias `#FFD24C` doradas) $\rightarrow$ *Diatomea Cristalina* (`DiatomCrystal.shader`, núcleo nacarado aguamarina + iridiscencia magenta/oro + centro dorado).
+   - **II. Era Metazoa:** *Colonia Volvox* (`#4DFFF0` + sub-esferas `#2CFF9E`/`#FFD84F`) $\rightarrow$ *Medusa Cnidaria* (`#FF4AD8` magenta + `#FFA8F2`/`#52FFFF` en 8 tentáculos) $\rightarrow$ *Nudibranquio Abisal* (`#36D1FF` azul eléctrico + 10 cerata `#FF6E4A`/`#FF59B4`/`#FFCA3A`) $\rightarrow$ *Anomalocaris Primordial* (`#9E4DFF` púrpura real + 10 lóbulos dorado/magenta + ojos `#3CFFFF`).
+   - **`PlayerBaseHalo` + `OrganicAura.shader`:** halo blando teñido por especie que recorta la silueta sobre el lecho oscuro y opacidad interior reducida del aura sensorial.
+   - **Vórtice de Absorción (`VortexSwirl.shader`, Era II) vs Impulso Flagelar (`Shift`, Era I):** En Era I solo existe el Impulso Flagelar con destello y burbujas por especie; al ascender a Era II se desbloquea el Vórtice en espiral logarítmica implosiva de 4 brazos.
+   - **Depredadores Biológicos (`PredatorManager`):** *Bacteriófago* (`#FF2B4D`) y *Quetognato* (`#FF6A1A`) con telegrafía carmesí, orbes dorados recuperables (`#FFCA3A`) y estado vulnerable cian (`#4CFFFC`) al ser impactados por el Vórtice o frente a formas apex.
+   - Popups biológicos legibles (`+ATP`, `+ARN`, `+PLÁSMIDO`) con contorno oscuro SDF, **filamentos luminosos de succión** y **flora bentónica/micro-plancton reactivos** en toda la arena.
 4. **Flujo Metabólico, Hitos Evolutivos y Brújula de Micro-Eventos:**
    - **4 Hitos Evolutivos Pasivos** por escala (`25%` *Ósmosis Acelerada*, `50%` *Catálisis en Cadena*, `75%` *Vórtice de Flujo*, `100%` *Resonancia Primordial*).
    - **Quiste Nutritivo / Nódulo Algal** y **Corriente de Esporas:** acompañados por pulso de borde en HUD y **brújula direccional pulsante fuera de cámara** (`QUISTE/NÓDULO/ESPORAS · XXm`) proyectada en zona despejada de HUD.
@@ -33,6 +35,6 @@
 
 ## 3. Reglas Estrictas de Bloom, Iluminación y Partículas (PC URP)
 
-- **Bloom Contenido (`SampleSceneProfile` + `VolumeAtmosphereController`):** `ACES` Tonemapping, `Bloom.threshold = 1.25`, `Bloom.intensity = 0.35–0.52`, `Bloom.clamp = 3.2`, y tope RGB explícito en shaders (`BioDroplet`, `PuddleWater`, `ZoneArenaFloor`, `OrganicAura`, `PetriGlassLandmark`, `DiatomCrystal`, `ShockwavePulse`, `MicrobeOrganism`, `SoftParticle`).
+- **Bloom Contenido (`SampleSceneProfile` + `VolumeAtmosphereController`):** `ACES` Tonemapping, `Bloom.threshold = 1.25`, `Bloom.intensity = 0.35–0.52`, `Bloom.clamp = 3.2`, y tope RGB explícito en shaders (`BioDroplet`, `PuddleWater`, `ZoneArenaFloor`, `OrganicAura`, `PetriGlassLandmark`, `DiatomCrystal`, `ShockwavePulse`, `VortexSwirl`, `MicrobeOrganism`, `SoftParticle`).
 - **Partículas Suaves (`SoftParticle.shader` + `Tex_SoftGlowCircle`):** Textura procedural gaussiana hacia alfa `0` + máscara analítica en shader; prohibidos quads duros.
 - **Shaders y UI (16:9 PC):** Shaders HLSL puros en código (prohibido editar `.shadergraph`). Paneles HUD `#0B1218` al 80% con acentos por escala/rama y centro de pantalla despejado.

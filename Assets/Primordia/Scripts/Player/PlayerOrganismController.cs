@@ -14,7 +14,8 @@ namespace Primordia.Player
     /// Controlador de organismo jugador 100% PC con 8 Formas Taxonomicas Radicales (4 por Era):
     /// - Era I (Procariota): Coacervado (0%) -> Arquea Flagelada (20%) -> Eucariota Endosimbiotico (45%) -> Diatomea Cristalina (75%)
     /// - Era II (Metazoa): Colonia Volvox (0%) -> Medusa Cnidaria (20%) -> Nudibranquio Abisal (45%) -> Anomalocaris Primordial (75%)
-    /// - Impulso Hidrodinamico [Shift], Pulso de Absorcion [Espacio] y sobrealimentacion visual al superar Flujo x2.0
+    /// - Era I: solo Impulso Flagelar [Shift] con estela de succion; Era II: desbloquea Vortice de Absorcion [Espacio]
+    /// - Invulnerabilidad parpadeante tras golpe de depredador y halo base de contraste por especie
     /// </summary>
     public class PlayerOrganismController : MonoBehaviour
     {
@@ -54,6 +55,10 @@ namespace Primordia.Player
         [SerializeField] private float dashCooldownSeconds = 4.5f;
         [SerializeField] private float dashDurationSeconds = 0.36f;
         [SerializeField] private float dashSpeedMultiplier = 2.65f;
+        [SerializeField] private float slipstreamSeconds = 0.60f;
+
+        [Header("Halo Base de Contraste")]
+        [SerializeField] private MeshRenderer playerBaseHaloRenderer;
 
         private Camera _cam;
         private ScaleConfig _activeConfig;
@@ -70,6 +75,10 @@ namespace Primordia.Player
         private float _squashTimer;
         private float _absorbFlashTimer;
         private float _metamorphosisTimer;
+        private float _slipstreamTimer;
+        private float _invulnTimer;
+        private Vector3 _knockbackVelocity;
+        private MaterialPropertyBlock _haloMpb;
 
         private MaterialPropertyBlock _auraMpb;
         private MaterialPropertyBlock _cuticleMpb;
@@ -83,6 +92,18 @@ namespace Primordia.Player
         public bool IsInToxicZone { get; private set; }
         public float CurrentSpeed { get; private set; }
         public bool IsDashing => _dashActiveTimer > 0f;
+        public bool IsSlipstreaming => _slipstreamTimer > 0f || _dashActiveTimer > 0f;
+        public bool IsInvulnerable => _invulnTimer > 0f;
+        public int ActiveScale => _activeScale;
+
+        /// <summary>Era I solo dispone del Impulso Flagelar [Shift]; el Vortice [Espacio] se desbloquea en Era II.</summary>
+        public bool IsVortexUnlocked => _activeScale >= 2;
+
+        public event System.Action VortexLockedAttempted;
+
+        private bool HasOsmosisBuff => EconomyManager.Instance != null && EconomyManager.Instance.HasMilestoneOsmosis;
+        private float EffectiveDashDuration => dashDurationSeconds * (HasOsmosisBuff ? 1.25f : 1.0f);
+        private float EffectiveDashSpeedMultiplier => dashSpeedMultiplier * (HasOsmosisBuff ? 1.15f : 1.0f);
 
         private float CooldownScale => EconomyManager.Instance != null ? EconomyManager.Instance.AbilityCooldownMultiplier : 1.0f;
         public float PulseCooldownRemaining => _pulseCooldownRemaining;
@@ -100,6 +121,25 @@ namespace Primordia.Player
             _auraMpb = new MaterialPropertyBlock();
             _cuticleMpb = new MaterialPropertyBlock();
             _accentMpb = new MaterialPropertyBlock();
+            _haloMpb = new MaterialPropertyBlock();
+        }
+
+        public void BindBaseHalo(MeshRenderer haloRenderer)
+        {
+            playerBaseHaloRenderer = haloRenderer;
+        }
+
+        /// <summary>
+        /// Golpe de depredador: 2.5s de invulnerabilidad parpadeante + empuje de retroceso.
+        /// </summary>
+        public void TriggerHitInvulnerability(float seconds, Vector3 knockDir)
+        {
+            _invulnTimer = Mathf.Max(_invulnTimer, seconds);
+            Vector3 k = new Vector3(knockDir.x, 0f, knockDir.z);
+            if (k.sqrMagnitude < 0.0001f) k = -transform.forward;
+            _knockbackVelocity = k.normalized * (_activeScale >= 2 ? 13.5f : 10.5f);
+            _dashActiveTimer = 0f;
+            _squashTimer = 0.24f;
         }
 
         private void OnEnable()
@@ -182,6 +222,9 @@ namespace Primordia.Player
             transform.position = new Vector3(0f, y, 0f);
             _velocity = Vector3.zero;
             _dashActiveTimer = 0f;
+            _slipstreamTimer = 0f;
+            _invulnTimer = 0f;
+            _knockbackVelocity = Vector3.zero;
             _debugMoveTarget = null;
 
             if (liquidTrail != null)
@@ -241,6 +284,10 @@ namespace Primordia.Player
                 _absorbFlashTimer = Mathf.Max(0f, _absorbFlashTimer - dt);
             if (_metamorphosisTimer > 0f)
                 _metamorphosisTimer = Mathf.Max(0f, _metamorphosisTimer - dt);
+            if (_slipstreamTimer > 0f)
+                _slipstreamTimer = Mathf.Max(0f, _slipstreamTimer - dt);
+            if (_invulnTimer > 0f)
+                _invulnTimer = Mathf.Max(0f, _invulnTimer - dt);
 
             UpdateMovement(dt);
             HandleDashInput();
@@ -326,7 +373,7 @@ namespace Primordia.Player
 
             if (_dashActiveTimer > 0f)
             {
-                _velocity = _dashDirection * (baseSpeed * dashSpeedMultiplier);
+                _velocity = _dashDirection * (baseSpeed * EffectiveDashSpeedMultiplier);
                 CurrentSpeed = _velocity.magnitude;
             }
             else
@@ -338,7 +385,9 @@ namespace Primordia.Player
                 CurrentSpeed = _velocity.magnitude;
             }
 
-            Vector3 nextPos = transform.position + _velocity * dt;
+            Vector3 nextPos = transform.position + (_velocity + _knockbackVelocity) * dt;
+            _knockbackVelocity *= Mathf.Exp(-7.5f * dt);
+            if (_knockbackVelocity.sqrMagnitude < 0.01f) _knockbackVelocity = Vector3.zero;
 
             float playerRadius = _activeScale >= 2 ? 0.95f : 0.65f;
             for (int i = 0; i < _obstacles.Count; i++)
@@ -388,7 +437,8 @@ namespace Primordia.Player
                 return false;
 
             _dashCooldownRemaining = DashCooldownDuration;
-            _dashActiveTimer = dashDurationSeconds;
+            _dashActiveTimer = EffectiveDashDuration;
+            _slipstreamTimer = EffectiveDashDuration + slipstreamSeconds;
 
             Vector3 dir = SampleDesiredDirection();
             if (dir.sqrMagnitude < 0.01f) dir = new Vector3(transform.forward.x, 0f, transform.forward.z);
@@ -398,10 +448,12 @@ namespace Primordia.Player
             if (dashBurstParticles != null)
             {
                 dashBurstParticles.transform.position = transform.position;
-                dashBurstParticles.Emit(16);
+                dashBurstParticles.Emit(22);
             }
 
-            ShockwavePulseEffect.Instance?.SpawnCollectPop(transform.position, PrimordiaPalette.S1BioEmerald);
+            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            Color tint = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+            ShockwavePulseEffect.Instance?.SpawnDashFlash(transform.position, _dashDirection, tint);
             PrimordiaAudio.Instance?.PlayDashWhoosh();
             return true;
         }
@@ -437,16 +489,29 @@ namespace Primordia.Player
 
         public bool TriggerAbsorptionPulse()
         {
+            // Era I: el Vortice esta bloqueado (solo Impulso Flagelar [Shift])
+            if (!IsVortexUnlocked)
+            {
+                VortexLockedAttempted?.Invoke();
+                return false;
+            }
+
             if (_pulseCooldownRemaining > 0.01f)
                 return false;
 
             _pulseCooldownRemaining = PulseCooldownDuration;
-            float baseAbsRadius = EconomyManager.Instance != null ? EconomyManager.Instance.AbsorptionRadius : 2.4f;
-            float pulseRadius = baseAbsRadius * 2.15f;
+            float baseAbsRadius = EconomyManager.Instance != null ? EconomyManager.Instance.AbsorptionRadius : 3.1f;
+            float vortexRadius = baseAbsRadius * 2.6f;
 
-            ShockwavePulseEffect.Instance?.SpawnPulse(transform.position, pulseRadius);
-            ResourceNodeManager.Instance?.TriggerAbsorptionPulse(transform.position, pulseRadius);
-            PrimordiaAudio.Instance?.PlayAbsorptionPulse();
+            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            Color primary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
+            Color secondary = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+
+            ShockwavePulseEffect.Instance?.SpawnVortexImplosion(transform, transform.position, vortexRadius, primary, secondary);
+            ResourceNodeManager.Instance?.TriggerVortexPulse(transform.position, vortexRadius);
+            PredatorManager.Instance?.TriggerVortexVulnerability(transform.position, vortexRadius);
+            PrimordiaAudio.Instance?.PlayVortexImplosion();
+            _squashTimer = 0.24f;
             return true;
         }
 
@@ -473,6 +538,7 @@ namespace Primordia.Player
                     for (int i = 0; i < era2Forms.Length; i++)
                         if (era2Forms[i] != null) era2Forms[i].gameObject.SetActive(_activeScale >= 2 && i == stage);
                 }
+                ApplyActiveFormRuntimeTints(stage);
             }
 
             // Escala global con Metabolismo + rebote de Metamorfosis / Dash / Squash
@@ -498,8 +564,30 @@ namespace Primordia.Player
                 squashZ = 1f + wave * 0.22f;
                 squashXY = 1f - wave * 0.10f;
             }
+            // Parpadeo de invulnerabilidad tras golpe de depredador (14 Hz)
+            if (_invulnTimer > 0f)
+            {
+                bool blinkOff = Mathf.Repeat(_invulnTimer * 14f, 1f) < 0.5f;
+                if (blinkOff) bodyScale *= 0.58f;
+            }
+
             if (visualRoot != null)
                 visualRoot.localScale = new Vector3(bodyScale * squashXY, bodyScale * squashXY, bodyScale * squashZ);
+
+            Color speciesPrimary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
+            Color speciesAccent = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+
+            // Halo base de contraste bajo el protagonista (separa la silueta del lecho abisal)
+            if (playerBaseHaloRenderer != null && _haloMpb != null)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.2f);
+                float haloAlpha = 0.30f + pulse * 0.08f + (IsSlipstreaming ? 0.12f : 0f);
+                if (_invulnTimer > 0f) haloAlpha = 0.20f;
+                Color haloCol = Color.Lerp(speciesPrimary, speciesAccent, 0.25f);
+                haloCol.a = haloAlpha;
+                _haloMpb.SetColor("_BaseColor", haloCol);
+                playerBaseHaloRenderer.SetPropertyBlock(_haloMpb);
+            }
 
             // Cuticula Fresnel externa (Resistencia Nvl 1+)
             if (cuticleShellRenderer != null)
@@ -527,21 +615,96 @@ namespace Primordia.Player
                 liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (highFlow ? 1.25f : 1f);
                 liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.64f : 0.48f) * widthBonus;
 
-                bool isDiatomDash = _activeScale == 1 && stage == 3 && IsDashing;
-                Color trailStart = isDiatomDash
-                    ? new Color(0.82f, 0.58f, 1.0f, 0.78f)
-                    : (IsDashing
-                        ? new Color(PrimordiaPalette.Hex("#FFD166").r, PrimordiaPalette.Hex("#FFD166").g, PrimordiaPalette.Hex("#FFD166").b, 0.74f)
-                        : (highFlow
-                            ? new Color(PrimordiaPalette.S1BioEmerald.r, PrimordiaPalette.S1BioEmerald.g, PrimordiaPalette.S1BioEmerald.b, 0.68f)
-                            : new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.42f)));
+                // Estela tenida por especie: acento vivo durante Impulso/estela de succion, primario en crucero
+                Color trailStart = IsSlipstreaming
+                    ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.82f)
+                    : (highFlow
+                        ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.62f)
+                        : new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.46f));
                 liquidTrail.startColor = trailStart;
+                liquidTrail.endColor = new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0f);
             }
 
             if (flowOverchargeParticles != null)
             {
                 var em = flowOverchargeParticles.emission;
-                em.rateOverTime = (highFlow || IsDashing) ? 22f : 0f;
+                em.rateOverTime = IsSlipstreaming ? 34f : (highFlow ? 22f : 0f);
+            }
+        }
+
+        /// <summary>
+        /// Aplica en runtime la paleta de alto contraste de la forma activa mediante MaterialPropertyBlock
+        /// (los MPB creados en modo Edicion no se serializan en escenas de Unity).
+        /// </summary>
+        private void ApplyActiveFormRuntimeTints(int stage)
+        {
+            Transform activeForm = _activeScale >= 2
+                ? (era2Forms != null && stage < era2Forms.Length ? era2Forms[stage] : null)
+                : (era1Forms != null && stage < era1Forms.Length ? era1Forms[stage] : null);
+            if (activeForm == null || _accentMpb == null) return;
+
+            MeshRenderer[] renderers = activeForm.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer r = renderers[i];
+                if (r == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty("_MembraneColor"))
+                    continue;
+
+                ResolveChildTint(_activeScale, stage, r.gameObject.name, i, out Color tint, out float boost);
+                _accentMpb.Clear();
+                _accentMpb.SetColor("_InstanceTint", tint);
+                _accentMpb.SetFloat("_InstanceBoost", boost);
+                r.SetPropertyBlock(_accentMpb);
+            }
+        }
+
+        private static void ResolveChildTint(int scale, int stage, string childName, int idx, out Color tint, out float boost)
+        {
+            if (scale >= 2)
+            {
+                switch (stage)
+                {
+                    case 0: // Colonia Volvox
+                        if (childName.StartsWith("VolvoxOuter")) { tint = PrimordiaPalette.VolvoxAqua; boost = 0.45f; return; }
+                        tint = (idx % 2 == 0) ? PrimordiaPalette.VolvoxEmeraldGold : PrimordiaPalette.VolvoxGold;
+                        boost = 0.88f; return;
+                    case 1: // Medusa Cnidaria
+                        if (childName.StartsWith("CnidarianBell")) { tint = PrimordiaPalette.MedusaMagenta; boost = 0.85f; return; }
+                        tint = (idx % 2 == 0) ? PrimordiaPalette.MedusaPink : PrimordiaPalette.DiatomAqua;
+                        boost = 0.88f; return;
+                    case 2: // Nudibranquio Abisal
+                        if (childName.StartsWith("NudibranchBody")) { tint = PrimordiaPalette.NudibranchBlue; boost = 0.82f; return; }
+                        Color[] cPal = { PrimordiaPalette.NudibranchCoral, PrimordiaPalette.NudibranchFuchsia, PrimordiaPalette.AnomalocarisGold };
+                        tint = cPal[(idx / 2) % cPal.Length];
+                        boost = 0.95f; return;
+                    default: // Anomalocaris Primordial
+                        if (childName.StartsWith("AnomalocarisCarapace")) { tint = PrimordiaPalette.AnomalocarisPurple; boost = 0.86f; return; }
+                        if (childName.StartsWith("CompoundEye")) { tint = PrimordiaPalette.AnomalocarisEye; boost = 1.0f; return; }
+                        if (childName.StartsWith("FrontalAppendage")) { tint = PrimordiaPalette.AnomalocarisGold; boost = 0.95f; return; }
+                        tint = ((idx / 2) % 2 == 0) ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.MedusaMagenta;
+                        boost = 0.88f; return;
+                }
+            }
+
+            switch (stage)
+            {
+                case 0: // Coacervado
+                    if (childName.StartsWith("OuterDroplet")) { tint = PrimordiaPalette.CoacervatePearl; boost = 0.55f; return; }
+                    tint = PrimordiaPalette.ArchaeaTurquoise; boost = 0.95f; return;
+                case 1: // Arquea Flagelada
+                    if (childName.StartsWith("ArchaeaBody")) { tint = PrimordiaPalette.ArchaeaTurquoise; boost = 0.78f; return; }
+                    tint = (idx % 2 == 0) ? PrimordiaPalette.ArchaeaLime : PrimordiaPalette.CoacervatePearl;
+                    boost = 0.88f; return;
+                case 2: // Eucariota Endosimbiotico
+                    if (childName.StartsWith("EukMembrane") || childName.StartsWith("FacetedNucleus"))
+                    {
+                        tint = PrimordiaPalette.EukaryoteIndigo;
+                        boost = childName.StartsWith("FacetedNucleus") ? 0.95f : 0.45f;
+                        return;
+                    }
+                    tint = PrimordiaPalette.EukaryoteGold; boost = 0.95f; return;
+                default: // Diatomea Cristalina
+                    tint = PrimordiaPalette.DiatomGold; boost = 0.95f; return;
             }
         }
 

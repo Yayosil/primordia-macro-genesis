@@ -124,17 +124,21 @@ Shader "Primordia/MicrobeOrganism"
                 float radialDist = length(IN.localPos * float3(2.2, 2.2, 1.0));
                 float coreMask = exp(-radialDist * radialDist * 6.5);
 
-                float3 coreCol = _CoreColor.rgb * instTint.rgb;
+                // Tinte dominante por especie para alto contraste sobre el lecho abisal
+                float3 tintedMembrane = _MembraneColor.rgb * instTint.rgb * 0.45 + instTint.rgb * 0.88;
+                float3 bodyTint = lerp(_MembraneColor.rgb, tintedMembrane, 0.92);
+                float3 coreCol = lerp(_CoreColor.rgb, instTint.rgb, 0.72);
                 float hdrGain = (_EmissionGain * 0.85) + boost * 0.45;
 
-                float3 color = _MembraneColor.rgb * (0.55 + 0.55 * ndotv);
-                color += _RimColor.rgb * instTint.rgb * fresnel * (0.85 + boost * 0.25);
+                float3 color = bodyTint * (0.58 + 0.56 * ndotv);
+                color += lerp(_RimColor.rgb, instTint.rgb, 0.82) * fresnel * (0.95 + boost * 0.30);
                 color += coreCol * coreMask * hdrGain;
 
-                // Tope HDR estricto para preservar tono cian/esmeralda/dorado sin quemar a blanco
-                color = min(color, float3(1.85, 1.85, 1.85));
+                // Tope HDR estricto para preservar tono vibrante sin quemar a blanco
+                color = min(color, float3(1.75, 1.75, 1.75));
 
-                float alpha = saturate(_MembraneColor.a * 0.88 + fresnel * 0.42 + coreMask * 0.30);
+                float coreOpacity = saturate(dot(_CoreColor.rgb, float3(1.0, 1.0, 1.0)));
+                float alpha = saturate(_MembraneColor.a * 0.88 + fresnel * 0.42 + coreMask * 0.30 * coreOpacity);
                 color = MixFog(color, IN.fogFactor);
                 return half4(color, alpha);
             }

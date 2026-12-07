@@ -104,6 +104,8 @@ namespace Primordia.Editor
             Mesh rnaHelixMesh = SaveMeshAsset(ProceduralMeshFactory.CreateRnaHelixRibbonMesh(0.66f, 0.18f), "Mesh_RnaHelix");
             Mesh benthicFilamentMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBenthicFilamentMesh(1.15f, 0.14f, 1.3f), "Mesh_BenthicFilament");
             Mesh seaAnemoneMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSeaAnemoneMesh(0.45f, 0.68f), "Mesh_SeaAnemone");
+            Mesh phageMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBacteriophageMesh(1.0f), "Mesh_Bacteriophage");
+            Mesh chaetognathMesh = SaveMeshAsset(ProceduralMeshFactory.CreateChaetognathMesh(1.0f), "Mesh_Chaetognath");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Mesh sphereMesh = tmpSphere.GetComponent<MeshFilter>().sharedMesh;
@@ -144,18 +146,19 @@ namespace Primordia.Editor
             Material matOrganism = CreateOrUpdateMaterial("Mat_MicrobeHero", Shader.Find("Primordia/MicrobeOrganism"), m =>
             {
                 m.enableInstancing = true;
-                m.SetColor("_MembraneColor", new Color(0.055f, 0.22f, 0.27f, 0.88f));
-                m.SetColor("_RimColor", PrimordiaPalette.S1BioCyan);
-                m.SetColor("_CoreColor", PrimordiaPalette.S1BioEmerald);
+                m.SetColor("_MembraneColor", new Color(0.32f, 0.38f, 0.42f, 0.92f));
+                m.SetColor("_RimColor", new Color(0.75f, 0.92f, 0.98f, 1f));
+                m.SetColor("_CoreColor", new Color(0.88f, 0.98f, 1.0f, 1f));
                 m.SetFloat("_EmissionGain", 1.15f);
             });
 
             Material matCuticle = CreateOrUpdateMaterial("Mat_PlayerCuticle", Shader.Find("Primordia/MicrobeOrganism"), m =>
             {
-                m.SetColor("_MembraneColor", new Color(0.09f, 0.30f, 0.42f, 0.28f));
+                m.enableInstancing = true;
+                m.SetColor("_MembraneColor", new Color(0.09f, 0.30f, 0.42f, 0.08f));
                 m.SetColor("_RimColor", PrimordiaPalette.Hex("#7DD3FC"));
                 m.SetColor("_CoreColor", new Color(0f, 0f, 0f, 0f));
-                m.SetFloat("_EmissionGain", 0.65f);
+                m.SetFloat("_EmissionGain", 0.55f);
             });
 
             Material matOrganicAura = CreateOrUpdateMaterial("Mat_OrganicAura", Shader.Find("Primordia/OrganicAura"), m =>
@@ -302,10 +305,30 @@ namespace Primordia.Editor
 
             Material matDiatomCrystal = CreateOrUpdateMaterial("Mat_DiatomCrystal", Shader.Find("Primordia/DiatomCrystal"), m =>
             {
-                m.SetColor("_BaseCrystal", new Color(0.08f, 0.24f, 0.30f, 0.78f));
-                m.SetColor("_RimCyan", PrimordiaPalette.S1BioCyan);
-                m.SetColor("_IridescenceTint", new Color(0.72f, 0.48f, 0.98f, 1f));
+                m.SetColor("_BaseCrystal", new Color(0.26f, 0.72f, 0.80f, 0.86f));
+                m.SetColor("_CoreAqua", PrimordiaPalette.DiatomAqua);
+                m.SetColor("_RimCyan", PrimordiaPalette.DiatomAqua);
+                m.SetColor("_IridescenceTint", PrimordiaPalette.DiatomMagenta);
+                m.SetColor("_GoldShift", PrimordiaPalette.DiatomGold);
                 m.SetFloat("_MaxHdr", 1.65f);
+            });
+
+            Material matPredatorCrimson = CreateOrUpdateMaterial("Mat_PredatorCrimson", Shader.Find("Primordia/MicrobeOrganism"), m =>
+            {
+                m.enableInstancing = true;
+                m.SetColor("_MembraneColor", new Color(0.52f, 0.08f, 0.14f, 0.94f));
+                m.SetColor("_RimColor", PrimordiaPalette.PredatorCrimson);
+                m.SetColor("_CoreColor", PrimordiaPalette.PredatorVolcanic);
+                m.SetFloat("_EmissionGain", 1.20f);
+            });
+
+            Material matPlayerBaseHalo = CreateOrUpdateMaterial("Mat_PlayerBaseHalo", softPartShader, m =>
+            {
+                m.SetTexture("_BaseMap", texSoftGlow);
+                m.SetColor("_BaseColor", new Color(0.2f, 0.95f, 0.95f, 0.34f));
+                m.SetFloat("_HdrScale", 1.05f);
+                m.SetFloat("_MaxHdr", 1.35f);
+                m.SetFloat("_Softness", 3.2f);
             });
 
             Material matBenthicFlora = CreateOrUpdateMaterial("Mat_BenthicFlora", urpUnlit, m =>
@@ -379,7 +402,7 @@ namespace Primordia.Editor
             // Jugador evolutivo (8 Formas Taxonomicas en Eras I y II)
             BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, crystalMesh, auraDiscMesh,
                 diatomMesh, jellyBellMesh, nudiBodyMesh, nudiCerataMesh, anomBodyMesh, anomFinMesh, anomAppMesh,
-                matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle);
+                matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle, matPlayerBaseHalo);
 
             // Managers
             var managersGo = new GameObject("PrimordiaManagers");
@@ -396,6 +419,9 @@ namespace Primordia.Editor
 
             var ambEco = managersGo.AddComponent<AmbientEcosystemController>();
             ambEco.InitializeAssets(benthicFilamentMesh, algaeMesh, seaAnemoneMesh, bacillusMesh, matBenthicFlora, matOrganism);
+
+            var predMgr = managersGo.AddComponent<PredatorManager>();
+            predMgr.InitializeAssets(phageMesh, chaetognathMesh, matPredatorCrimson);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2);
@@ -437,7 +463,8 @@ namespace Primordia.Editor
             Material matDiatomCrystal,
             Material matOrganicAura,
             Material matTrail,
-            Material matBioParticle)
+            Material matBioParticle,
+            Material matPlayerBaseHalo)
         {
             var playerGo = new GameObject("PlayerOrganism");
             playerGo.transform.position = new Vector3(0f, 0.35f, 0f);
@@ -473,15 +500,16 @@ namespace Primordia.Editor
             var fCoac = new GameObject("Era1_0_Coacervate");
             fCoac.transform.SetParent(visualRoot.transform, false);
             era1Forms[0] = fCoac.transform;
-            var coacMem = CreateBioChild("OuterDroplet", fCoac.transform, sphereMesh, matCuticle, 1.28f);
+            var coacMem = CreateBioChild("OuterDroplet", fCoac.transform, sphereMesh, matCuticle, 1.28f,
+                PrimordiaPalette.CoacervatePearl, 0.55f);
             var coacCore = CreateBioChild("PulsingCore", fCoac.transform, sphereMesh, matOrganism, 0.48f,
-                PrimordiaPalette.S1BioEmerald, 0.78f).transform;
+                PrimordiaPalette.ArchaeaTurquoise, 0.95f).transform;
 
             // 1.1 Arquea Flagelada (20%)
             var fArch = new GameObject("Era1_1_Archaea");
             fArch.transform.SetParent(visualRoot.transform, false);
             era1Forms[1] = fArch.transform;
-            CreateBioChild("ArchaeaBody", fArch.transform, bacillusMesh, matOrganism, 1.48f, PrimordiaPalette.S1BioCyan, 0.50f);
+            CreateBioChild("ArchaeaBody", fArch.transform, bacillusMesh, matOrganism, 1.48f, PrimordiaPalette.ArchaeaTurquoise, 0.72f);
             var archFlagella = new Transform[6];
             Vector3[] archPos =
             {
@@ -491,8 +519,9 @@ namespace Primordia.Editor
             };
             for (int i = 0; i < 6; i++)
             {
+                Color flagCol = (i % 2 == 0) ? PrimordiaPalette.ArchaeaLime : PrimordiaPalette.CoacervatePearl;
                 var fg = CreateBioChild($"WhipFlagellum_{i}", fArch.transform, flagellumMesh, matOrganism, 1.25f,
-                    PrimordiaPalette.S1BioEmerald, 0.65f);
+                    flagCol, 0.85f);
                 fg.transform.localPosition = archPos[i];
                 archFlagella[i] = fg.transform;
             }
@@ -502,15 +531,15 @@ namespace Primordia.Editor
             var fEuk = new GameObject("Era1_2_Eukaryote");
             fEuk.transform.SetParent(visualRoot.transform, false);
             era1Forms[2] = fEuk.transform;
-            CreateBioChild("EukMembrane", fEuk.transform, sphereMesh, matCuticle, 1.52f);
+            CreateBioChild("EukMembrane", fEuk.transform, sphereMesh, matCuticle, 1.52f,
+                PrimordiaPalette.EukaryoteIndigo, 0.45f);
             var eukNucleus = CreateBioChild("FacetedNucleus", fEuk.transform, crystalMesh, matOrganism, 0.74f,
-                PrimordiaPalette.S1BioCyan, 0.90f).transform;
+                PrimordiaPalette.EukaryoteIndigo, 0.95f).transform;
             var eukMito = new Transform[5];
             for (int i = 0; i < 5; i++)
             {
-                Color mCol = (i % 2 == 0) ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.S1BioEmerald;
                 eukMito[i] = CreateBioChild($"Mitochondrion_{i}", fEuk.transform, bacillusMesh, matOrganism, 0.44f,
-                    mCol, 0.85f).transform;
+                    PrimordiaPalette.EukaryoteGold, 0.95f).transform;
             }
             fEuk.SetActive(false);
 
@@ -519,7 +548,7 @@ namespace Primordia.Editor
             fDiatom.transform.SetParent(visualRoot.transform, false);
             era1Forms[3] = fDiatom.transform;
             var diatomStar = CreateBioChild("SilicaFrustule", fDiatom.transform, diatomMesh, matDiatomCrystal, 1.24f).transform;
-            CreateBioChild("SilicaInnerHub", fDiatom.transform, sphereMesh, matOrganism, 0.46f, PrimordiaPalette.S1BioCyan, 0.85f);
+            CreateBioChild("SilicaInnerHub", fDiatom.transform, sphereMesh, matOrganism, 0.46f, PrimordiaPalette.DiatomGold, 0.95f);
             fDiatom.SetActive(false);
 
             // ================= ERA II (4 FORMAS TAXONOMICAS) =================
@@ -529,12 +558,14 @@ namespace Primordia.Editor
             var fVolvox = new GameObject("Era2_0_Volvox");
             fVolvox.transform.SetParent(visualRoot.transform, false);
             era2Forms[0] = fVolvox.transform;
-            CreateBioChild("VolvoxOuterSphere", fVolvox.transform, sphereMesh, matCuticle, 1.56f);
+            CreateBioChild("VolvoxOuterSphere", fVolvox.transform, sphereMesh, matCuticle, 1.56f,
+                PrimordiaPalette.VolvoxAqua, 0.45f);
             var volvoxSubs = new Transform[8];
             for (int i = 0; i < 8; i++)
             {
+                Color subCol = (i % 2 == 0) ? PrimordiaPalette.VolvoxEmeraldGold : PrimordiaPalette.VolvoxGold;
                 volvoxSubs[i] = CreateBioChild($"DaughterColony_{i}", fVolvox.transform, sphereMesh, matOrganism, 0.26f,
-                    PrimordiaPalette.S2AlgaeBio, 0.72f).transform;
+                    subCol, 0.88f).transform;
             }
             fVolvox.SetActive(false);
 
@@ -543,15 +574,16 @@ namespace Primordia.Editor
             fMedusa.transform.SetParent(visualRoot.transform, false);
             era2Forms[1] = fMedusa.transform;
             var jBell = CreateBioChild("CnidarianBell", fMedusa.transform, jellyBellMesh, matOrganism, 1.05f,
-                PrimordiaPalette.S1BioCyan, 0.65f).transform;
+                PrimordiaPalette.MedusaMagenta, 0.82f).transform;
             jBell.localPosition = new Vector3(0f, 0.14f, 0.12f);
             jBell.localRotation = Quaternion.Euler(28f, 0f, 0f);
             var jTents = new Transform[8];
             for (int i = 0; i < 8; i++)
             {
                 float ang = (i / 8f) * Mathf.PI * 2f;
+                Color tentCol = (i % 2 == 0) ? PrimordiaPalette.MedusaPink : PrimordiaPalette.DiatomAqua;
                 var tg = CreateBioChild($"Tentacle_{i}", fMedusa.transform, flagellumMesh, matOrganism, 1.25f,
-                    PrimordiaPalette.S2AlgaeBio, 0.68f);
+                    tentCol, 0.85f);
                 tg.transform.localPosition = new Vector3(Mathf.Cos(ang) * 0.42f, -0.02f, Mathf.Sin(ang) * 0.42f - 0.10f);
                 jTents[i] = tg.transform;
             }
@@ -562,11 +594,11 @@ namespace Primordia.Editor
             fNudi.transform.SetParent(visualRoot.transform, false);
             era2Forms[2] = fNudi.transform;
             CreateBioChild("NudibranchBody", fNudi.transform, nudiBodyMesh, matOrganism, 1.05f,
-                PrimordiaPalette.S2WaterPure, 0.55f);
+                PrimordiaPalette.NudibranchBlue, 0.78f);
             var nCerata = new Transform[10];
             Color[] cerataPalette =
             {
-                PrimordiaPalette.S1BioCyan, PrimordiaPalette.Hex("#E879F9"), PrimordiaPalette.S2AlgaeBio
+                PrimordiaPalette.NudibranchCoral, PrimordiaPalette.NudibranchFuchsia, PrimordiaPalette.AnomalocarisGold
             };
             for (int i = 0; i < 10; i++)
             {
@@ -574,7 +606,7 @@ namespace Primordia.Editor
                 float side = (i % 2 == 0) ? 1f : -1f;
                 float zOff = Mathf.Lerp(0.45f, -0.52f, pair / 4f);
                 var cg = CreateBioChild($"Cerata_{i}", fNudi.transform, nudiCerataMesh, matOrganism, 1.05f,
-                    cerataPalette[pair % cerataPalette.Length], 0.85f);
+                    cerataPalette[pair % cerataPalette.Length], 0.95f);
                 cg.transform.localPosition = new Vector3(side * 0.22f, 0.14f, zOff);
                 nCerata[i] = cg.transform;
             }
@@ -585,11 +617,11 @@ namespace Primordia.Editor
             fAnom.transform.SetParent(visualRoot.transform, false);
             era2Forms[3] = fAnom.transform;
             CreateBioChild("AnomalocarisCarapace", fAnom.transform, anomBodyMesh, matOrganism, 1.08f,
-                PrimordiaPalette.Hex("#38BDF8"), 0.58f);
+                PrimordiaPalette.AnomalocarisPurple, 0.82f);
             for (int e = 0; e < 2; e++)
             {
                 var eye = CreateBioChild($"CompoundEye_{e}", fAnom.transform, sphereMesh, matOrganism, 0.18f,
-                    PrimordiaPalette.Hex("#FFD166"), 0.95f);
+                    PrimordiaPalette.AnomalocarisEye, 1.0f);
                 eye.transform.localPosition = new Vector3(e == 0 ? -0.28f : 0.28f, 0.14f, 0.78f);
             }
             var aFins = new Transform[10];
@@ -598,8 +630,9 @@ namespace Primordia.Editor
                 int pair = i / 2;
                 float side = (i % 2 == 0) ? -1f : 1f;
                 float zOff = Mathf.Lerp(0.48f, -0.62f, pair / 4f);
+                Color finCol = (pair % 2 == 0) ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.MedusaMagenta;
                 var fin = CreateBioChild($"LateralFlap_{i}", fAnom.transform, anomFinMesh, matOrganism, 1.0f,
-                    PrimordiaPalette.S1BioEmerald, 0.72f);
+                    finCol, 0.85f);
                 fin.transform.localPosition = new Vector3(side * 0.24f, 0.02f, zOff);
                 fin.transform.localScale = new Vector3(side, 1f, 1f);
                 aFins[i] = fin.transform;
@@ -609,12 +642,23 @@ namespace Primordia.Editor
             {
                 float side = i == 0 ? -1f : 1f;
                 var app = CreateBioChild($"FrontalAppendage_{i}", fAnom.transform, anomAppMesh, matOrganism, 1.0f,
-                    PrimordiaPalette.Hex("#FFD166"), 0.85f);
+                    PrimordiaPalette.AnomalocarisGold, 0.95f);
                 app.transform.localPosition = new Vector3(side * 0.18f, -0.02f, 0.88f);
                 app.transform.localScale = new Vector3(side, 1f, 1f);
                 aApps[i] = app.transform;
             }
             fAnom.SetActive(false);
+
+            // Halo base de contraste bajo el protagonista
+            var baseHaloGo = new GameObject("PlayerBaseHalo");
+            baseHaloGo.transform.SetParent(playerGo.transform, false);
+            baseHaloGo.transform.localPosition = new Vector3(0f, -0.06f, 0f);
+            baseHaloGo.transform.localScale = new Vector3(2.3f, 1f, 2.3f);
+            baseHaloGo.AddComponent<MeshFilter>().sharedMesh = auraDiscMesh;
+            var baseHaloMr = baseHaloGo.AddComponent<MeshRenderer>();
+            baseHaloMr.sharedMaterial = matPlayerBaseHalo;
+            baseHaloMr.shadowCastingMode = ShadowCastingMode.Off;
+            baseHaloMr.receiveShadows = false;
 
             // Aura organica de absorcion + 8 motas sensoriales en el borde
             var auraGo = new GameObject("AbsorptionOrganicAura");
@@ -651,6 +695,7 @@ namespace Primordia.Editor
                 coacCore, archFlagella, eukNucleus, eukMito, diatomStar,
                 volvoxSubs, jBell, jTents, nCerata, aFins, aApps,
                 cuticleMr, trail, auraGo.transform, auraMr, sensorMotes, overchargePs, dashPs);
+            ctrl.BindBaseHalo(baseHaloMr);
             return ctrl;
         }
 

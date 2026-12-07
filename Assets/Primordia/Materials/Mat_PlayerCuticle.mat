@@ -14,7 +14,7 @@ Material:
   m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap: {}
@@ -25,13 +25,13 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _EmissionGain: 0.65
+    - _EmissionGain: 0.55
     - _MitosisPinch: 0
     - _PulseBoost: 0
     - _WobbleAmp: 0.04
     m_Colors:
     - _CoreColor: {r: 0, g: 0, b: 0, a: 0}
-    - _MembraneColor: {r: 0.09, g: 0.3, b: 0.42, a: 0.28}
+    - _MembraneColor: {r: 0.09, g: 0.3, b: 0.42, a: 0.08}
     - _RimColor: {r: 0.49019608, g: 0.827451, b: 0.9882353, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -39,6 +39,8 @@ namespace Primordia.Gameplay
             public Transform pullTarget;
             public bool pulledByPlayer;
             public float pullSpeed;
+            public float vortexSpiralTimer;
+            public float vortexSpiralSign;
 
             public bool isStreaming;
             public Vector3 streamVelocity;
@@ -394,6 +396,36 @@ namespace Primordia.Gameplay
             }
         }
 
+        /// <summary>
+        /// Vortice de Absorcion (Era II): arrastra los nodos en una espiral tangencial que implosiona hacia el avatar.
+        /// </summary>
+        public void TriggerVortexPulse(Vector3 center, float vortexRadius)
+        {
+            Transform playerTf = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform : null;
+            if (playerTf == null) return;
+
+            float baseSpeed = EconomyManager.Instance != null ? EconomyManager.Instance.MagnetPullSpeed : 9f;
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active || n.pulled) continue;
+
+                Vector2 d = new Vector2(n.go.transform.position.x - center.x, n.go.transform.position.z - center.z);
+                float dist = d.magnitude;
+                if (dist <= vortexRadius)
+                {
+                    n.pulled = true;
+                    n.isStreaming = false;
+                    n.burstSlideTimer = 0f;
+                    n.pullTarget = playerTf;
+                    n.pulledByPlayer = true;
+                    n.pullSpeed = baseSpeed * Mathf.Lerp(0.85f, 1.25f, dist / Mathf.Max(0.1f, vortexRadius));
+                    n.vortexSpiralTimer = 0.9f;
+                    n.vortexSpiralSign = 1f;
+                }
+            }
+        }
+
         public void SpawnBurstNodesAround(Vector3 center, int count, int minTier, int maxTier, float spreadRadius)
         {
             if (_cfg == null) return;
@@ -475,6 +507,8 @@ namespace Primordia.Gameplay
             Vector3 playerPos = playerTf != null ? playerTf.position : Vector3.zero;
 
             float absRadius = eco != null ? eco.AbsorptionRadius : 2.4f;
+            if (PlayerOrganismController.Instance != null && PlayerOrganismController.Instance.IsSlipstreaming)
+                absRadius *= 1.28f;
             float pullSpeed = eco != null ? eco.MagnetPullSpeed : 8.5f;
             float tier3Delay = eco != null ? eco.Tier3ChannelDelay : 1.2f;
 
@@ -590,11 +624,22 @@ namespace Primordia.Gameplay
                     float dist = toDest.magnitude;
                     if (dist < 0.75f)
                     {
+                        n.vortexSpiralTimer = 0f;
                         CompleteNodeCollection(n, dest);
                     }
                     else
                     {
-                        tf.position += toDest.normalized * Mathf.Min(dist, n.pullSpeed * dt);
+                        Vector3 step = toDest.normalized * Mathf.Min(dist, n.pullSpeed * dt);
+                        if (n.vortexSpiralTimer > 0f)
+                        {
+                            // Trayectoria en espiral del Vortice: componente tangencial que decae al acercarse
+                            n.vortexSpiralTimer = Mathf.Max(0f, n.vortexSpiralTimer - dt);
+                            Vector3 flat = new Vector3(toDest.x, 0f, toDest.z).normalized;
+                            Vector3 tangent = new Vector3(-flat.z, 0f, flat.x) * n.vortexSpiralSign;
+                            float swirl = Mathf.Clamp01(dist / 4.5f) * n.pullSpeed * 0.85f * dt;
+                            step += tangent * swirl;
+                        }
+                        tf.position += step;
                         float shrink = Mathf.Lerp(0.55f, 1.0f, Mathf.Clamp01(dist / 2.2f));
                         tf.localScale = Vector3.one * (n.baseScale * shrink);
                     }
@@ -641,6 +686,7 @@ namespace Primordia.Gameplay
             n.pullTarget = target;
             n.pulledByPlayer = byPlayer;
             n.pullSpeed = speed;
+            n.vortexSpiralTimer = 0f;
         }
 
         private void CompleteNodeCollection(PooledNode n, Vector3 collectWorldPos)

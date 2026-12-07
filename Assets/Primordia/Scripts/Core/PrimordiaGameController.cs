@@ -19,7 +19,7 @@ namespace Primordia.Core
 
     /// <summary>
     /// Controlador principal 100% PC de PRIMORDIA: Macro-Genesis.
-    /// Gestiona estados, carga de autoguardado local, pausa [ESC], evolucion por maestria y atajos de Director ([1]/[2]/F9).
+    /// Gestiona estados, carga de autoguardado local, pausa [ESC], evolucion por maestria y atajos de Director ([1]/[2]/F6/F7/F8/F9).
     /// </summary>
     [DefaultExecutionOrder(-90)]
     public class PrimordiaGameController : MonoBehaviour
@@ -142,6 +142,11 @@ namespace Primordia.Core
                     InspectScale(1);
                 else if (kb.digit2Key.wasPressedThisFrame)
                     InspectScale(2);
+                else if (kb.f6Key.wasPressedThisFrame)
+                {
+                    PredatorManager.Instance?.SpawnOrSummonNearMidZone();
+                    PrimordiaAudio.Instance?.PlayUiClick();
+                }
                 else if (kb.f7Key.wasPressedThisFrame)
                     EcosystemEventManager.Instance?.TriggerNutrientCystEvent();
                 else if (kb.f8Key.wasPressedThisFrame)

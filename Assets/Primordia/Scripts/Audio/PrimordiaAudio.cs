@@ -47,6 +47,11 @@ namespace Primordia.Audio
         private AudioClip _uiSubtleClip;
         private AudioClip _dashWhooshClip;
         private AudioClip _milestoneFanfareClip;
+        private AudioClip _vortexImplosionClip;
+        private AudioClip _predatorWarningClip;
+        private AudioClip _predatorHitClip;
+        private AudioClip _predatorDevourClip;
+        private AudioClip _orbRecoverClip;
         private float _lastPopTime;
 
         public float AmbientVolume => ambientVolume;
@@ -207,6 +212,41 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_milestoneFanfareClip, 0.82f * sfxVolume);
         }
 
+        public void PlayVortexImplosion()
+        {
+            if (_muted || _sfxSource == null || _vortexImplosionClip == null) return;
+            _sfxSource.pitch = Random.Range(0.96f, 1.04f);
+            _sfxSource.PlayOneShot(_vortexImplosionClip, 0.86f * sfxVolume);
+        }
+
+        public void PlayPredatorWarning()
+        {
+            if (_muted || _sfxSource == null || _predatorWarningClip == null) return;
+            _sfxSource.pitch = Random.Range(0.97f, 1.05f);
+            _sfxSource.PlayOneShot(_predatorWarningClip, 0.56f * sfxVolume);
+        }
+
+        public void PlayPredatorHit()
+        {
+            if (_muted || _sfxSource == null || _predatorHitClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_predatorHitClip, 0.72f * sfxVolume);
+        }
+
+        public void PlayPredatorDevour()
+        {
+            if (_muted || _sfxSource == null || _predatorDevourClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_predatorDevourClip, 0.88f * sfxVolume);
+        }
+
+        public void PlayOrbRecover()
+        {
+            if (_muted || _sfxSource == null || _orbRecoverClip == null) return;
+            _sfxSource.pitch = Random.Range(0.96f, 1.08f);
+            _sfxSource.PlayOneShot(_orbRecoverClip, 0.42f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -231,6 +271,11 @@ namespace Primordia.Audio
             _uiSubtleClip = CreateLiquidPulse("Primordia_UiClick", sr, 0.055f, 520f, 290f, 0.22f);
             _dashWhooshClip = CreateDashSurgeClip("Primordia_DashWhoosh", sr, 0.26f);
             _milestoneFanfareClip = CreateHarmonicPad("Primordia_MilestoneFanfare", sr, new[] { 261.63f, 329.63f, 392f, 523.25f, 783.99f }, 0.85f);
+            _vortexImplosionClip = CreateVortexImplosionClip("Primordia_VortexImplosion", sr, 0.92f);
+            _predatorWarningClip = CreateLiquidPulse("Primordia_PredatorWarn", sr, 0.22f, 580f, 290f, 0.52f);
+            _predatorHitClip = CreateLiquidPulse("Primordia_PredatorHit", sr, 0.26f, 210f, 75f, 0.68f);
+            _predatorDevourClip = CreateUpgradeImpactChord("Primordia_PredatorDevour", sr, 0.62f);
+            _orbRecoverClip = CreatePentatonicDroplet("Primordia_OrbRecover", sr, 987.77f, 0.14f, warm: false);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -472,6 +517,30 @@ namespace Primordia.Audio
                 float env = Mathf.Sin(Mathf.Min(1f, u * 7f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 3.8f);
                 float wave = Mathf.Sin((float)phase) * 0.68f + Mathf.Sin((float)phase * 2.02f) * 0.22f;
                 data[i] = Mathf.Clamp(wave * env * 0.52f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateVortexImplosionClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double p1 = 0.0;
+            double p2 = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float subF = u < 0.36f
+                    ? Mathf.Lerp(110f, 64f, u / 0.36f)
+                    : Mathf.Lerp(64f, 523.25f, Mathf.Pow((u - 0.36f) / 0.64f, 1.8f));
+                float shimmerF = Mathf.Lerp(680f, 1174.66f, u);
+                p1 += (2.0 * System.Math.PI * subF) / sr;
+                p2 += (2.0 * System.Math.PI * shimmerF) / sr;
+                float env = Mathf.Sin(Mathf.Min(1f, u * 5f) * Mathf.PI * 0.5f) * Mathf.Exp(-Mathf.Max(0f, u - 0.4f) * 3.1f);
+                float wave = Mathf.Sin((float)p1) * 0.62f + Mathf.Sin((float)p2) * 0.28f;
+                data[i] = Mathf.Clamp(wave * env * 0.72f, -0.95f, 0.95f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

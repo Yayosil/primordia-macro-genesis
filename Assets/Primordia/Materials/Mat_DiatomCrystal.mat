@@ -27,8 +27,10 @@ Material:
     m_Floats:
     - _MaxHdr: 1.65
     m_Colors:
-    - _BaseCrystal: {r: 0.08, g: 0.24, b: 0.3, a: 0.78}
-    - _IridescenceTint: {r: 0.72, g: 0.48, b: 0.98, a: 1}
-    - _RimCyan: {r: 0.09803922, g: 0.9607843, b: 0.84705883, a: 1}
+    - _BaseCrystal: {r: 0.26, g: 0.72, b: 0.8, a: 0.86}
+    - _CoreAqua: {r: 0.32156864, g: 1, b: 1, a: 1}
+    - _GoldShift: {r: 1, g: 0.8784314, b: 0.4509804, a: 1}
+    - _IridescenceTint: {r: 1, g: 0.47058824, b: 0.9019608, a: 1}
+    - _RimCyan: {r: 0.32156864, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

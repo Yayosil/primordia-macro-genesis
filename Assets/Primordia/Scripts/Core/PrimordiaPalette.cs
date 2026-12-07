@@ -40,6 +40,79 @@ namespace Primordia.Core
         public static readonly Color S5Atmosphere = Hex("#38BDF8");
         public static readonly Color S5Aurora = Hex("#34D399");
 
+        // Paletas de alto contraste para las 8 formas evolutivas del protagonista
+        public static readonly Color CoacervatePearl = Hex("#E8FFFF");
+        public static readonly Color ArchaeaTurquoise = Hex("#1FFFD5");
+        public static readonly Color ArchaeaLime = Hex("#A3FF3C");
+        public static readonly Color EukaryoteIndigo = Hex("#6B6BFF");
+        public static readonly Color EukaryoteGold = Hex("#FFD24C");
+        public static readonly Color DiatomAqua = Hex("#52FFFF");
+        public static readonly Color DiatomMagenta = Hex("#FF78E6");
+        public static readonly Color DiatomGold = Hex("#FFE073");
+
+        public static readonly Color VolvoxEmeraldGold = Hex("#2CFF9E");
+        public static readonly Color VolvoxGold = Hex("#FFD84F");
+        public static readonly Color VolvoxAqua = Hex("#4DFFF0");
+        public static readonly Color MedusaMagenta = Hex("#FF4AD8");
+        public static readonly Color MedusaPink = Hex("#FFA8F2");
+        public static readonly Color NudibranchBlue = Hex("#36D1FF");
+        public static readonly Color NudibranchCoral = Hex("#FF6E4A");
+        public static readonly Color NudibranchFuchsia = Hex("#FF59B4");
+        public static readonly Color AnomalocarisPurple = Hex("#9E4DFF");
+        public static readonly Color AnomalocarisGold = Hex("#FFCA3A");
+        public static readonly Color AnomalocarisEye = Hex("#3CFFFF");
+
+        // Depredadores biologicos
+        public static readonly Color PredatorCrimson = Hex("#FF2B4D");
+        public static readonly Color PredatorVolcanic = Hex("#FF6A1A");
+        public static readonly Color PredatorVulnerable = Hex("#4CFFFC");
+
+        /// <summary>Color protagonista dominante de cada forma (Era 1-2, etapa 0-3).</summary>
+        public static Color GetSpeciesPrimary(int scaleIndex, int stage)
+        {
+            int s = Mathf.Clamp(stage, 0, 3);
+            if (scaleIndex >= 2)
+            {
+                switch (s)
+                {
+                    case 0: return VolvoxEmeraldGold;
+                    case 1: return MedusaMagenta;
+                    case 2: return NudibranchBlue;
+                    default: return AnomalocarisPurple;
+                }
+            }
+            switch (s)
+            {
+                case 0: return CoacervatePearl;
+                case 1: return ArchaeaTurquoise;
+                case 2: return EukaryoteIndigo;
+                default: return DiatomAqua;
+            }
+        }
+
+        /// <summary>Color de acento complementario (alto contraste) de cada forma.</summary>
+        public static Color GetSpeciesAccent(int scaleIndex, int stage)
+        {
+            int s = Mathf.Clamp(stage, 0, 3);
+            if (scaleIndex >= 2)
+            {
+                switch (s)
+                {
+                    case 0: return VolvoxGold;
+                    case 1: return MedusaPink;
+                    case 2: return NudibranchCoral;
+                    default: return AnomalocarisGold;
+                }
+            }
+            switch (s)
+            {
+                case 0: return ArchaeaTurquoise;
+                case 1: return ArchaeaLime;
+                case 2: return EukaryoteGold;
+                default: return DiatomMagenta;
+            }
+        }
+
         // UI Sci-Fi Minimalista 16:9 PC
         public static readonly Color UiPanelBg = Hex("#0B1218", 0.80f);
         public static readonly Color UiPanelBgStrong = Hex("#0B1218", 0.92f);
