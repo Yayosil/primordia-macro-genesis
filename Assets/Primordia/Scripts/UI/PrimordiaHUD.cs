@@ -163,6 +163,10 @@ namespace Primordia.UI
 
         private Button _expandScaleButton;
         private Image _expandBorderImage;
+        private GameObject _pendingPointsPillObj;
+        private Image _pendingPointsPillBorder;
+        private TextMeshProUGUI _pendingPointsPillText;
+        private GameObject _devOverlayObj;
         private Button _muteButton;
         private TextMeshProUGUI _muteLabelText;
         private TextMeshProUGUI _inspect1Text;
@@ -223,6 +227,8 @@ namespace Primordia.UI
             {
                 PrimordiaGameController.Instance.ModeChanged -= RefreshMode;
                 PrimordiaGameController.Instance.ModeChanged += RefreshMode;
+                PrimordiaGameController.Instance.DevModeChanged -= RefreshDevOverlay;
+                PrimordiaGameController.Instance.DevModeChanged += RefreshDevOverlay;
             }
             if (EconomyManager.Instance != null)
             {
@@ -285,7 +291,10 @@ namespace Primordia.UI
         private void Unsubscribe()
         {
             if (PrimordiaGameController.Instance != null)
+            {
                 PrimordiaGameController.Instance.ModeChanged -= RefreshMode;
+                PrimordiaGameController.Instance.DevModeChanged -= RefreshDevOverlay;
+            }
             if (EconomyManager.Instance != null)
             {
                 EconomyManager.Instance.EconomyUpdated -= RefreshAllData;
@@ -556,6 +565,14 @@ namespace Primordia.UI
             {
                 float p = 0.78f + 0.22f * Mathf.Sin(Time.unscaledTime * 5.2f);
                 _bichopediaUnreadBadge.transform.localScale = Vector3.one * (0.94f + p * 0.12f);
+            }
+
+            if (_pendingPointsPillObj != null && _pendingPointsPillObj.activeSelf)
+            {
+                float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.4f);
+                _pendingPointsPillObj.transform.localScale = Vector3.one * (0.985f + p * 0.035f);
+                if (_pendingPointsPillBorder != null)
+                    _pendingPointsPillBorder.color = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentEmerald, p * 0.45f);
             }
 
             if (_toxicWarningText != null)
@@ -1258,9 +1275,21 @@ namespace Primordia.UI
                 });
             }
 
+            var pillBtn = CreateSciFiButton("PendingSkillPointsPill", _hudScreen.transform,
+                "+1 PTO · ELEGIR [TAB]", 13f,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -264f), new Vector2(246f, 32f),
+                out _pendingPointsPillBorder, out _pendingPointsPillText);
+            _pendingPointsPillObj = pillBtn.gameObject;
+            _pendingPointsPillObj.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+            _pendingPointsPillObj.GetComponent<Image>().color = new Color(0.08f, 0.14f, 0.12f, 0.92f);
+            _pendingPointsPillBorder.color = PrimordiaPalette.AnomalocarisGold;
+            _pendingPointsPillText.color = PrimordiaPalette.AnomalocarisGold;
+            pillBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.OpenDeferredLevelUpModal());
+            _pendingPointsPillObj.SetActive(false);
+
             _toxicWarningText = CreateText("ToxicWarning", _hudScreen.transform, "ZONA TÓXICA ÁMBAR · VELOCIDAD 38%",
                 15f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
-                new Vector2(28f, -268f), new Vector2(420f, 26f), TextAlignmentOptions.Left);
+                new Vector2(28f, -304f), new Vector2(420f, 26f), TextAlignmentOptions.Left);
             _toxicWarningText.gameObject.SetActive(false);
 
             // Banner Superior Central de Micro-Eventos
@@ -1325,7 +1354,7 @@ namespace Primordia.UI
 
             // Vista derecha completamente despejada (mejoras pasivas pasan al modal de 3 cartas por Nivel)
 
-            // 3. Barra Discreta Inferior Izquierda: Inspeccion [1] [2], Audio, Pausa [ESC] + BICHOPEDIA [B]
+            // 3. Barra Discreta Inferior Izquierda: Audio, Pausa [ESC], Bichopedia [B] y Overlay Dev oculto por defecto [F12]
             var utilRow = new GameObject("UtilityControls");
             utilRow.transform.SetParent(_hudScreen.transform, false);
             var utilRt = utilRow.AddComponent<RectTransform>();
@@ -1333,28 +1362,10 @@ namespace Primordia.UI
             utilRt.anchorMax = Vector2.zero;
             utilRt.pivot = Vector2.zero;
             utilRt.anchoredPosition = new Vector2(28f, 24f);
-            utilRt.sizeDelta = new Vector2(540f, 46f);
-
-            var b1 = CreateSciFiButton("InspectScale1Btn", utilRow.transform, "[1] ERA I", 13f,
-                Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(108f, 42f),
-                out _, out _inspect1Text);
-            b1.onClick.AddListener(() =>
-            {
-                PrimordiaAudio.Instance?.PlayUiClick();
-                PrimordiaGameController.Instance?.InspectScale(1);
-            });
-
-            var b2 = CreateSciFiButton("InspectScale2Btn", utilRow.transform, "[2] ERA II", 13f,
-                Vector2.zero, Vector2.zero, new Vector2(114f, 0f), new Vector2(108f, 42f),
-                out _, out _inspect2Text);
-            b2.onClick.AddListener(() =>
-            {
-                PrimordiaAudio.Instance?.PlayUiClick();
-                PrimordiaGameController.Instance?.InspectScale(2);
-            });
+            utilRt.sizeDelta = new Vector2(300f, 46f);
 
             _muteButton = CreateSciFiButton("MuteBtn", utilRow.transform, "AUDIO: ACTIVO", 13f,
-                Vector2.zero, Vector2.zero, new Vector2(228f, 0f), new Vector2(148f, 42f),
+                Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(148f, 42f),
                 out _, out _muteLabelText);
             _muteButton.onClick.AddListener(() =>
             {
@@ -1364,13 +1375,43 @@ namespace Primordia.UI
             });
 
             var pauseBtn = CreateSciFiButton("PauseBtn", utilRow.transform, "PAUSA [ESC]", 13f,
-                Vector2.zero, Vector2.zero, new Vector2(382f, 0f), new Vector2(126f, 42f),
+                Vector2.zero, Vector2.zero, new Vector2(154f, 0f), new Vector2(126f, 42f),
                 out _, out _);
             pauseBtn.onClick.AddListener(() =>
             {
                 PrimordiaAudio.Instance?.PlayUiClick();
                 PrimordiaGameController.Instance?.TogglePause();
             });
+
+            // Overlay de Desarrollador oculto por defecto (alternable con F12)
+            _devOverlayObj = CreateSciFiPanel("DevOverlayPanel", _hudScreen.transform,
+                Vector2.zero, Vector2.zero, new Vector2(28f, 120f), new Vector2(452f, 76f),
+                out Image devBorder, pivot: Vector2.zero);
+            _devOverlayObj.GetComponent<Image>().color = new Color(0.03f, 0.07f, 0.10f, 0.92f);
+            devBorder.color = PrimordiaPalette.UiAccentAmber;
+
+            CreateText("DevHeader", _devOverlayObj.transform,
+                "DEV [F12] · F5:Lev  F6:Pred  F7/8:Ev  F9/10:+Nvl", 11f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
+                new Vector2(10f, -6f), new Vector2(432f, 18f), TextAlignmentOptions.Left);
+
+            var b1 = CreateSciFiButton("InspectScale1Btn", _devOverlayObj.transform, "[1] ERA I", 12f,
+                Vector2.zero, Vector2.zero, new Vector2(10f, 10f), new Vector2(108f, 34f),
+                out _, out _inspect1Text);
+            b1.onClick.AddListener(() =>
+            {
+                PrimordiaAudio.Instance?.PlayUiClick();
+                PrimordiaGameController.Instance?.InspectScale(1);
+            });
+
+            var b2 = CreateSciFiButton("InspectScale2Btn", _devOverlayObj.transform, "[2] ERA II", 12f,
+                Vector2.zero, Vector2.zero, new Vector2(124f, 10f), new Vector2(108f, 34f),
+                out _, out _inspect2Text);
+            b2.onClick.AddListener(() =>
+            {
+                PrimordiaAudio.Instance?.PlayUiClick();
+                PrimordiaGameController.Instance?.InspectScale(2);
+            });
+            _devOverlayObj.SetActive(false);
 
             // Boton discreto de BICHOPEDIA justo encima en esquina inferior izquierda con indicador de novedad
             var bichoBtn = CreateSciFiButton("BichopediaHudBtn", _hudScreen.transform, "BICHOPEDIA [B] · 1/24", 13f,
@@ -1447,9 +1488,17 @@ namespace Primordia.UI
 
             _levelUpTitleText = CreateText("LevelUpTitle", modal.transform, "¡NIVEL EVOLUTIVO 2!",
                 28f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -18f), new Vector2(920f, 38f), TextAlignmentOptions.Center,
+                new Vector2(0f, -18f), new Vector2(720f, 38f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             _levelUpTitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
+
+            var deferBtn = CreateSciFiButton("DeferChoiceBtn", modal.transform,
+                "DECIDIR LUEGO [TAB]", 12f,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-18f, -18f), new Vector2(198f, 34f),
+                out Image deferBorder, out _);
+            deferBtn.GetComponent<RectTransform>().pivot = new Vector2(1f, 1f);
+            deferBorder.color = PrimordiaPalette.UiBorderCyan;
+            deferBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.DeferLevelUpChoice());
 
             _levelUpQueueBadgeText = CreateText("LevelUpQueueBadge", modal.transform,
                 "PUNTOS POR ELEGIR: 1", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
@@ -1485,23 +1534,23 @@ namespace Primordia.UI
                 int captured = i;
                 cardBtn.onClick.AddListener(() => SelectLevelUpCard(captured));
 
-                var keyBadge = CreateText("KeyBadge", cardGo.transform, $"[{i + 1}]", 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                var keyBadge = CreateText("KeyBadge", cardGo.transform, $"[{i + 1}]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                     new Vector2(18f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
 
-                var lvlTxt = CreateText("CardLevel", cardGo.transform, "NVL 0 → 1", 13f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                    new Vector2(-18f, -14f), new Vector2(190f, 24f), TextAlignmentOptions.Right,
+                var lvlTxt = CreateText("CardLevel", cardGo.transform, "NVL 0 → 1", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                    new Vector2(-18f, -14f), new Vector2(196f, 24f), TextAlignmentOptions.Right,
                     new Vector2(1f, 1f), new Vector2(1f, 1f));
                 lvlTxt.rectTransform.pivot = new Vector2(1f, 1f);
 
-                var titleTxt = CreateText("CardTitle", cardGo.transform, "MOTILIDAD", 19f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(18f, -48f), new Vector2(256f, 36f), TextAlignmentOptions.Center);
+                var titleTxt = CreateText("CardTitle", cardGo.transform, "MOTILIDAD", 20f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(16f, -44f), new Vector2(260f, 38f), TextAlignmentOptions.Center);
 
-                var descTxt = CreateText("CardDesc", cardGo.transform, string.Empty, 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                    new Vector2(18f, -92f), new Vector2(256f, 94f), TextAlignmentOptions.TopLeft);
+                var descTxt = CreateText("CardDesc", cardGo.transform, string.Empty, 15f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(16f, -88f), new Vector2(260f, 94f), TextAlignmentOptions.TopLeft);
                 descTxt.textWrappingMode = TextWrappingModes.Normal;
 
-                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                    new Vector2(18f, -196f), new Vector2(256f, 40f), TextAlignmentOptions.Center);
+                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 17f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                    new Vector2(14f, -188f), new Vector2(264f, 46f), TextAlignmentOptions.Center);
                 effTxt.textWrappingMode = TextWrappingModes.Normal;
 
                 var pickHint = CreateRectImage("PickHintBg", cardGo.transform,
@@ -1572,9 +1621,9 @@ namespace Primordia.UI
                 _levelUpQueueBadgeText.color = eco.PendingSkillPoints > 1 ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiAccentEmerald;
             }
             if (_levelUpSubtitleText != null)
-                _levelUpSubtitleText.text = "ELIGE UNA ADAPTACIÓN ([1], [2], [3] O CLIC) · CADA ELECCIÓN CONSUME 1 PUNTO";
+                _levelUpSubtitleText.text = "ELIGE 1 ADAPTACIÓN ([1], [2], [3] O CLIC) · [TAB] DECIDIR LUEGO";
 
-            List<LevelUpOffer> offers = eco.RollLevelUpOffers(3);
+            List<LevelUpOffer> offers = eco.GetOrRollPendingOffers(3);
             _currentCardOffers.Clear();
             _currentCardOffers.AddRange(offers);
 
@@ -1595,6 +1644,7 @@ namespace Primordia.UI
                 card.levelText.color = offer.IsOverflow ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiAccentEmerald;
                 card.descText.text = offer.Description;
                 card.effectText.text = offer.EffectSummary;
+                card.effectText.color = Color.Lerp(accent, Color.white, 0.55f);
             }
 
             if (_modalDashBtn != null && _modalDashText != null)
@@ -2042,6 +2092,7 @@ namespace Primordia.UI
                 if (showLvl)
                     PopulateLevelUpModal();
             }
+            RefreshPendingPointsPill(mode == PrimordiaMode.Playing);
             if (_pauseScreen != null)
             {
                 _pauseScreen.SetActive(mode == PrimordiaMode.Paused);
@@ -2146,9 +2197,34 @@ namespace Primordia.UI
                 _expandScaleButton.gameObject.SetActive(showExpand);
             }
 
+            RefreshPendingPointsPill(PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing);
+
+            RefreshDevOverlay(PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.DevModeEnabled);
             RefreshInspectorButtons(activeScale);
             RefreshMuteLabel();
             RefreshCodexUI();
+        }
+
+        private void RefreshPendingPointsPill(bool playingMode)
+        {
+            if (_pendingPointsPillObj == null || _pendingPointsPillText == null) return;
+            EconomyManager eco = EconomyManager.Instance;
+            bool showPill = playingMode && eco != null && eco.HasPendingSkillPoints;
+            if (_pendingPointsPillObj.activeSelf != showPill)
+                _pendingPointsPillObj.SetActive(showPill);
+            if (showPill)
+            {
+                int pts = eco.PendingSkillPoints;
+                _pendingPointsPillText.text = pts == 1
+                    ? "+1 PTO · ELEGIR [TAB]"
+                    : $"+{pts} PTOS · ELEGIR [TAB]";
+            }
+        }
+
+        private void RefreshDevOverlay(bool devEnabled)
+        {
+            if (_devOverlayObj != null && _devOverlayObj.activeSelf != devEnabled)
+                _devOverlayObj.SetActive(devEnabled);
         }
 
         private void OnAbilityUpgraded(bool isVortex, int newLevel)

@@ -12,7 +12,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 7;
+        public int saveVersion = 8;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
@@ -27,6 +27,7 @@ namespace Primordia.Persistence
         public int scale2EraLevel = 1;
         public double scale2LevelXp;
         public int scale2SkillPoints;
+        public List<EconomyManager.EraRuntimeState> eraStates = new List<EconomyManager.EraRuntimeState>();
         public int dashAbilityLevel = 1;
         public int vortexAbilityLevel = 1;
         public List<string> discoveredCodexIds = new List<string>();
@@ -108,7 +109,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 7,
+                saveVersion = 8,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
@@ -123,6 +124,7 @@ namespace Primordia.Persistence
                 scale2EraLevel = s2Level,
                 scale2LevelXp = s2Xp,
                 scale2SkillPoints = s2Points,
+                eraStates = eco.ExportAllEraStates(),
                 dashAbilityLevel = eco.DashAbilityLevel,
                 vortexAbilityLevel = eco.VortexAbilityLevel,
                 discoveredCodexIds = BiologicalCodex.ExportIds(),

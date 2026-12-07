@@ -33,5 +33,6 @@ Material:
     - _CoreColor: {r: 0.21960784, g: 0.9607843, b: 0.9098039, a: 1}
     - _MembraneColor: {r: 0.14, g: 0.24, b: 0.42, a: 0.78}
     - _RimColor: {r: 1, g: 0.2901961, b: 0.84705883, a: 1}
+    - _WingTipColor: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

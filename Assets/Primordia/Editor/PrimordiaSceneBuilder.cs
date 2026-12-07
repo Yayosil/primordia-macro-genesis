@@ -66,11 +66,11 @@ namespace Primordia.Editor
             Texture2D texPetri = SaveTextureAsset(ProceduralTextureFactory.CreatePetriGlassTexture(512), "Tex_PetriGlass");
             Texture2D texConcrete = SaveTextureAsset(ProceduralTextureFactory.CreateCrackedConcreteTexture(512), "Tex_CrackedConcrete");
             Texture2D texRust = SaveTextureAsset(ProceduralTextureFactory.CreateRustMetalTexture(256), "Tex_RustMetal");
-            Texture2D texSoftGlow = SaveTextureAsset(ProceduralTextureFactory.CreateSoftGlowCircleTexture(128), "Tex_SoftGlowCircle");
+            Texture2D texSoftGlow = SaveTextureAsset(ProceduralTextureFactory.CreateSoftGlowCircleTexture(256), "Tex_SoftGlowCircle");
 
             Mesh petriArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(64.0f, 72), "Mesh_PetriArenaFloor");
             Mesh abyssalBedMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(115.0f, 64), "Mesh_AbyssalBed");
-            Mesh dropletMeniscusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(27.8f, 4.2f, 22, 56), "Mesh_BioDropletMeniscus");
+            Mesh dropletMeniscusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(27.2f, 1.15f, 22, 56), "Mesh_BioDropletMeniscus");
             Mesh bacillusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBacillusBodyMesh(0.24f, 0.42f, 18, 20), "Mesh_BacillusBody");
             Mesh flagellumMesh = SaveMeshAsset(ProceduralMeshFactory.CreateTaperedFlagellumMesh(1.35f, 0.072f, 14, 8), "Mesh_Flagellum");
             Mesh crystalMesh = SaveMeshAsset(ProceduralMeshFactory.CreateResourceCrystalMesh(0.36f, 0.62f), "Mesh_ResourceCrystal");
@@ -198,9 +198,9 @@ namespace Primordia.Editor
                 m.renderQueue = 3010;
             });
 
-            Material matGlassShard = CreateOrUpdateMaterial("Mat_PetriShard", urpLit, m =>
+            Material matGlassShard = CreateOrUpdateMaterial("Mat_EvaporationMeniscus", urpLit, m =>
             {
-                m.SetColor("_BaseColor", new Color(0.18f, 0.36f, 0.42f, 0.48f));
+                m.SetColor("_BaseColor", new Color(0.14f, 0.42f, 0.50f, 0.24f));
                 m.SetFloat("_Surface", 1f);
                 m.SetOverrideTag("RenderType", "Transparent");
                 m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
@@ -208,8 +208,19 @@ namespace Primordia.Editor
                 m.SetInt("_ZWrite", 0);
                 m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 m.renderQueue = 2950;
-                m.SetFloat("_Smoothness", 0.94f);
-                m.SetFloat("_Metallic", 0.1f);
+                m.SetFloat("_Smoothness", 0.92f);
+                m.SetFloat("_Metallic", 0.05f);
+            });
+
+            Material matAbyssalManta = CreateOrUpdateMaterial("Mat_AbyssalManta", Shader.Find("Primordia/MicrobeOrganism"), m =>
+            {
+                m.enableInstancing = true;
+                m.SetColor("_MembraneColor", new Color(0.04f, 0.42f, 0.56f, 0.78f));
+                m.SetColor("_RimColor", new Color(0.62f, 0.36f, 0.98f, 1.0f));
+                m.SetColor("_CoreColor", new Color(0.14f, 0.92f, 0.86f, 1.0f));
+                m.SetColor("_WingTipColor", new Color(0.52f, 0.28f, 0.96f, 0.85f));
+                m.SetFloat("_EmissionGain", 0.70f);
+                m.SetFloat("_WobbleAmp", 0.025f);
             });
 
             Material matPetriGlassLandmark = CreateOrUpdateMaterial("Mat_PetriGlassLandmark", Shader.Find("Primordia/PetriGlassLandmark"), m =>
@@ -517,7 +528,7 @@ namespace Primordia.Editor
 
             var nodeMgr = managersGo.AddComponent<ResourceNodeManager>();
             nodeMgr.InitializeAssets(sphereMesh, bacillusMesh, rnaHelixMesh, crystalMesh, flagellumMesh,
-                tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism);
+                tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism, matAbyssalManta);
 
             var evtMgr = managersGo.AddComponent<EcosystemEventManager>();
             evtMgr.InitializeAssets(cystMesh, auraDiscMesh, matOrganism, matOrganicAura);
@@ -992,18 +1003,22 @@ namespace Primordia.Editor
             var floorMr = floorGo.AddComponent<MeshRenderer>();
             floorMr.sharedMaterial = matArenaFloor;
 
-            // Cristal biselado exterior fracturado + 28 goticulas + 18 micro-colonias perifericas vivas
+            // Menisco liquido bajo y translucido de evaporacion (sin muro solido que corte al salir a Desecacion UV)
             float[] starts = { 8f, 68f, 128f, 188f, 248f, 308f };
             float[] sweeps = { 44f, 48f, 42f, 50f, 44f, 46f };
             for (int i = 0; i < starts.Length; i++)
             {
                 Mesh shardMesh = SaveMeshAsset(
-                    ProceduralMeshFactory.CreateBrokenPetriShardMesh(28.0f, 29.4f, 3.1f, starts[i], sweeps[i], i + 2.1f),
+                    ProceduralMeshFactory.CreateBrokenPetriShardMesh(27.0f, 28.4f, 0.22f, starts[i], sweeps[i], i + 2.1f),
                     $"Mesh_PetriRimWide_{i}");
-                var shardGo = new GameObject($"PetriBrokenRim_{i}");
+                var shardGo = new GameObject($"EvaporationMeniscus_{i}");
                 shardGo.transform.SetParent(go.transform, false);
-                shardGo.AddComponent<MeshFilter>().sharedMesh = shardMesh;
-                shardGo.AddComponent<MeshRenderer>().sharedMaterial = matGlassShard;
+                var smf = shardGo.AddComponent<MeshFilter>();
+                smf.sharedMesh = shardMesh;
+                var smr = shardGo.AddComponent<MeshRenderer>();
+                smr.sharedMaterial = matGlassShard;
+                smr.shadowCastingMode = ShadowCastingMode.Off;
+                smr.receiveShadows = false;
             }
             for (int d = 0; d < 28; d++)
             {

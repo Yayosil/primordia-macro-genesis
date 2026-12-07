@@ -26,6 +26,21 @@ namespace Primordia.Scales
         public int ActiveScaleIndex => _activeScaleIndex;
         public bool IsTransitioning => _isTransitioning;
         public ScaleRig ActiveRig => GetRig(_activeScaleIndex);
+        public int MaxRegisteredScaleIndex
+        {
+            get
+            {
+                int maxIdx = 1;
+                if (scaleRigs != null)
+                {
+                    for (int i = 0; i < scaleRigs.Length; i++)
+                    {
+                        if (scaleRigs[i] != null) maxIdx = i + 1;
+                    }
+                }
+                return maxIdx;
+            }
+        }
 
         public event Action<int> ScaleChanged;
         public event Action<bool> TransitionStateChanged;
@@ -63,6 +78,20 @@ namespace Primordia.Scales
             scaleRigs[1] = rig2;
         }
 
+        public void RegisterScaleRig(int scaleIndex1Based, ScaleRig rig)
+        {
+            int idx = scaleIndex1Based - 1;
+            if (idx < 0) return;
+            if (scaleRigs == null || scaleRigs.Length <= idx)
+            {
+                int newLen = Mathf.Max(5, idx + 1);
+                var next = new ScaleRig[newLen];
+                if (scaleRigs != null) Array.Copy(scaleRigs, next, scaleRigs.Length);
+                scaleRigs = next;
+            }
+            scaleRigs[idx] = rig;
+        }
+
         public ScaleRig GetRig(int scaleIndex1Based)
         {
             int idx = scaleIndex1Based - 1;
@@ -73,7 +102,7 @@ namespace Primordia.Scales
 
         public void InitializeScaleState(int scaleIndex1Based)
         {
-            _activeScaleIndex = Mathf.Clamp(scaleIndex1Based, 1, 2);
+            _activeScaleIndex = Mathf.Clamp(scaleIndex1Based, 1, MaxRegisteredScaleIndex);
             for (int i = 0; i < scaleRigs.Length; i++)
             {
                 if (scaleRigs[i] == null) continue;
@@ -101,7 +130,7 @@ namespace Primordia.Scales
 
         public void TransitionToScale(int targetScaleIndex1Based)
         {
-            targetScaleIndex1Based = Mathf.Clamp(targetScaleIndex1Based, 1, 2);
+            targetScaleIndex1Based = Mathf.Clamp(targetScaleIndex1Based, 1, MaxRegisteredScaleIndex);
             if (_isTransitioning || targetScaleIndex1Based == _activeScaleIndex)
                 return;
 

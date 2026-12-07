@@ -75,10 +75,11 @@ Shader "Primordia/SoftParticle"
             {
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
 
-                // Caida gaussiana analitica para eliminar 100% bordes cuadrados en quads
+                // Caida gaussiana analitica suavizada con AA por derivadas (cero bordes cuadrados o banding)
                 float2 centered = IN.uv * 2.0 - 1.0;
                 float d = length(centered);
-                float radialMask = exp(-d * d * _Softness) * smoothstep(1.0, 0.72, d);
+                float dAa = max(0.015, fwidth(d) * 1.4);
+                float radialMask = exp(-d * d * _Softness) * smoothstep(1.0, 0.68 - dAa, d);
 
                 float4 col = tex * _BaseColor * IN.color;
                 float alpha = saturate(col.a * radialMask);

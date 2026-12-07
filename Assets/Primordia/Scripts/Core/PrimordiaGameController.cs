@@ -29,8 +29,11 @@ namespace Primordia.Core
         public static PrimordiaGameController Instance { get; private set; }
 
         public PrimordiaMode Mode { get; private set; } = PrimordiaMode.Title;
+        public bool IsLevelUpDeferred { get; private set; }
+        public bool DevModeEnabled { get; private set; }
 
         public event Action<PrimordiaMode> ModeChanged;
+        public event Action<bool> DevModeChanged;
 
         private void Awake()
         {
@@ -60,7 +63,8 @@ namespace Primordia.Core
                     save.dashAbilityLevel, save.vortexAbilityLevel,
                     save.scale1EraLevel, save.scale1LevelXp, save.scale1SkillPoints,
                     save.scale2EraLevel, save.scale2LevelXp, save.scale2SkillPoints,
-                    save.scale1Overflow, save.scale2Overflow);
+                    save.scale1Overflow, save.scale2Overflow,
+                    save.eraStates);
                 if (PrimordiaAudio.Instance != null)
                 {
                     PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
@@ -82,20 +86,54 @@ namespace Primordia.Core
         {
             if (Mode != PrimordiaMode.Playing && Mode != PrimordiaMode.LevelUpChoice) return;
             PrimordiaAudio.Instance?.PlayLevelUpFanfare();
+            if (IsLevelUpDeferred && Mode == PrimordiaMode.Playing)
+                return;
+
+            IsLevelUpDeferred = false;
             Mode = PrimordiaMode.LevelUpChoice;
             Time.timeScale = 0f;
             ModeChanged?.Invoke(Mode);
+        }
+
+        public void DeferLevelUpChoice()
+        {
+            if (Mode != PrimordiaMode.LevelUpChoice) return;
+            IsLevelUpDeferred = EconomyManager.Instance != null && EconomyManager.Instance.HasPendingSkillPoints;
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void OpenDeferredLevelUpModal()
+        {
+            if (Mode != PrimordiaMode.Playing) return;
+            if (EconomyManager.Instance == null || !EconomyManager.Instance.HasPendingSkillPoints) return;
+            IsLevelUpDeferred = false;
+            Mode = PrimordiaMode.LevelUpChoice;
+            Time.timeScale = 0f;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void ToggleDevMode()
+        {
+            DevModeEnabled = !DevModeEnabled;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            DevModeChanged?.Invoke(DevModeEnabled);
         }
 
         public void CompleteLevelUpChoice()
         {
             if (EconomyManager.Instance != null && EconomyManager.Instance.HasPendingSkillPoints)
             {
+                IsLevelUpDeferred = false;
                 Mode = PrimordiaMode.LevelUpChoice;
                 Time.timeScale = 0f;
                 ModeChanged?.Invoke(Mode);
                 return;
             }
+            IsLevelUpDeferred = false;
             Mode = PrimordiaMode.Playing;
             Time.timeScale = 1f;
             ModeChanged?.Invoke(Mode);
@@ -208,8 +246,33 @@ namespace Primordia.Core
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
+            if (kb.f12Key.wasPressedThisFrame)
+            {
+                ToggleDevMode();
+                return;
+            }
+
+            if (kb.tabKey.wasPressedThisFrame)
+            {
+                if (Mode == PrimordiaMode.LevelUpChoice)
+                {
+                    DeferLevelUpChoice();
+                    return;
+                }
+                if (Mode == PrimordiaMode.Playing && EconomyManager.Instance != null && EconomyManager.Instance.HasPendingSkillPoints)
+                {
+                    OpenDeferredLevelUpModal();
+                    return;
+                }
+            }
+
             if (kb.escapeKey.wasPressedThisFrame)
             {
+                if (Mode == PrimordiaMode.LevelUpChoice)
+                {
+                    DeferLevelUpChoice();
+                    return;
+                }
                 if (Mode == PrimordiaMode.Bichopedia)
                 {
                     CloseBichopedia();
@@ -241,28 +304,35 @@ namespace Primordia.Core
 
             if (Mode == PrimordiaMode.Playing)
             {
-                if (kb.digit1Key.wasPressedThisFrame)
-                    InspectScale(1);
-                else if (kb.digit2Key.wasPressedThisFrame)
-                    InspectScale(2);
-                else if (kb.f5Key.wasPressedThisFrame)
+                if (DevModeEnabled)
                 {
-                    PredatorManager.Instance?.SpawnLeviathanDebug();
-                    PrimordiaAudio.Instance?.PlayUiClick();
+                    if (kb.digit1Key.wasPressedThisFrame)
+                        InspectScale(1);
+                    else if (kb.digit2Key.wasPressedThisFrame)
+                        InspectScale(2);
                 }
-                else if (kb.f6Key.wasPressedThisFrame)
+
+                if (DevModeEnabled || Application.isEditor)
                 {
-                    PredatorManager.Instance?.SpawnOrSummonNearMidZone();
-                    PrimordiaAudio.Instance?.PlayUiClick();
+                    if (kb.f5Key.wasPressedThisFrame)
+                    {
+                        PredatorManager.Instance?.SpawnLeviathanDebug();
+                        PrimordiaAudio.Instance?.PlayUiClick();
+                    }
+                    else if (kb.f6Key.wasPressedThisFrame)
+                    {
+                        PredatorManager.Instance?.SpawnOrSummonNearMidZone();
+                        PrimordiaAudio.Instance?.PlayUiClick();
+                    }
+                    else if (kb.f7Key.wasPressedThisFrame)
+                        EcosystemEventManager.Instance?.TriggerNutrientCystEvent();
+                    else if (kb.f8Key.wasPressedThisFrame)
+                        EcosystemEventManager.Instance?.TriggerSporeCurrentEvent();
+                    else if (kb.f9Key.wasPressedThisFrame)
+                        EconomyManager.Instance?.GrantDebugLevelUp(1, openCardModal: true, autoDistributePassives: false);
+                    else if (kb.f10Key.wasPressedThisFrame)
+                        EconomyManager.Instance?.GrantDebugLevelUp(10, openCardModal: true, autoDistributePassives: false);
                 }
-                else if (kb.f7Key.wasPressedThisFrame)
-                    EcosystemEventManager.Instance?.TriggerNutrientCystEvent();
-                else if (kb.f8Key.wasPressedThisFrame)
-                    EcosystemEventManager.Instance?.TriggerSporeCurrentEvent();
-                else if (kb.f9Key.wasPressedThisFrame)
-                    EconomyManager.Instance?.GrantDebugLevelUp(1, openCardModal: true, autoDistributePassives: false);
-                else if (kb.f10Key.wasPressedThisFrame)
-                    EconomyManager.Instance?.GrantDebugLevelUp(10, openCardModal: true, autoDistributePassives: false);
             }
         }
     }

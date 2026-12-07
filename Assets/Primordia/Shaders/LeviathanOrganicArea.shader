@@ -152,17 +152,18 @@ Shader "Primordia/LeviathanOrganicArea"
                 float n1 = fbm(sp * 2.6 + float2(t * 0.36, -t * 0.28));
                 float n2 = fbm(sp * 5.2 - float2(t * 0.64, t * 0.44));
 
-                // Frontera amiboide organica sin borde circular geometrico
-                float organicR = r
-                    + (n1 - 0.5) * 0.46
-                    + (n2 - 0.5) * 0.20
-                    + sin(ang * 3.0 + n1 * 4.2 + t * 1.1) * 0.055;
+                // Frontera amiboide organica alineada exactamente al radio de dano (0.82 * areaRadius)
+                float organicR = r * 1.16
+                    + (n1 - 0.5) * 0.34
+                    + (n2 - 0.5) * 0.16
+                    + sin(ang * 3.0 + n1 * 4.2 + t * 1.1) * 0.045;
 
-                if (organicR > 0.98)
+                if (organicR > 0.99)
                     discard;
 
-                float bodyMask = 1.0 - smoothstep(0.18, 0.98, organicR);
-                float edgeWisps = smoothstep(0.45, 0.88, n1) * (1.0 - smoothstep(0.48, 0.98, organicR));
+                float aaR = max(0.015, fwidth(organicR) * 1.3);
+                float bodyMask = 1.0 - smoothstep(0.18, 0.98 - aaR, organicR);
+                float edgeWisps = smoothstep(0.45, 0.88, n1) * (1.0 - smoothstep(0.52, 0.98 - aaR, organicR));
 
                 // Red Voronoi bioelectrica que palpita desde el nucleo hacia los bordes irregulares
                 float vor = voronoiEdge(sp * (3.6 + _ChargeProgress * 1.6) + float2(n1, n2) * 0.72);

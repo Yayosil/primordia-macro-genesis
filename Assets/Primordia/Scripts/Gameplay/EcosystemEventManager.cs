@@ -188,7 +188,8 @@ namespace Primordia.Gameplay
 
             if (_activeType == EcosystemEventType.None)
             {
-                _nextEventCooldown -= dt;
+                float support = EconomyManager.Instance != null ? Mathf.Max(1.0f, EconomyManager.Instance.AdaptiveFoodSupportMultiplier) : 1.0f;
+                _nextEventCooldown -= dt * support;
                 if (_nextEventCooldown <= 0f)
                 {
                     _nextEventCooldown = UnityEngine.Random.Range(55f, 85f);

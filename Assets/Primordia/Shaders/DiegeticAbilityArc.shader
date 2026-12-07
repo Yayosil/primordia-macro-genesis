@@ -88,15 +88,17 @@ Shader "Primordia/DiegeticAbilityArc"
                 if (uSpan < -0.05 || uSpan > 1.05)
                     discard;
 
-                float arcMask = smoothstep(-0.04, 0.05, uSpan) * smoothstep(1.04, 0.95, uSpan);
+                float spanAa = max(0.025, fwidth(uSpan) * 1.5);
+                float arcMask = smoothstep(-spanAa, spanAa + 0.03, uSpan) * smoothstep(1.0 + spanAa, 0.97 - spanAa, uSpan);
                 float endTaper = sin(saturate(uSpan) * 3.14159265);
                 float midR = (_InnerRadius + _OuterRadius) * 0.5;
-                float halfW = (_OuterRadius - _InnerRadius) * 0.5 * lerp(0.32, 1.0, pow(endTaper, 0.55));
+                float rAa = max(0.008, fwidth(r) * 1.35);
+                float halfW = (_OuterRadius - _InnerRadius) * 0.5 * lerp(0.32, 1.0, pow(endTaper, 0.55)) + rAa;
 
-                float bandDist = abs(r - midR) / max(0.002, halfW);
-                float bandMask = exp(-bandDist * bandDist * 2.8) * arcMask;
+                float bandDist = abs(r - midR) / max(0.004, halfW);
+                float bandMask = exp(-bandDist * bandDist * 2.65) * arcMask;
 
-                float fillEdge = smoothstep(_FillAmount + 0.03, _FillAmount - 0.03, uSpan) * step(0.005, _FillAmount);
+                float fillEdge = smoothstep(_FillAmount + spanAa, _FillAmount - spanAa, uSpan) * step(0.005, _FillAmount);
                 float flow = 0.86 + 0.14 * sin(uSpan * 18.0 - _Time.y * 4.5);
                 float tipSpark = exp(-pow((uSpan - _FillAmount) * 18.0, 2.0)) * step(0.02, _FillAmount) * (1.0 - step(0.985, _FillAmount));
 

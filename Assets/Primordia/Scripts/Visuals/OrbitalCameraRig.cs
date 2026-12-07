@@ -44,7 +44,10 @@ namespace Primordia.Visuals
 
         private float _transitionZoomMult = 1f;
         private float _transitionFovOffset;
+        private float _evolutionZoomMult = 1f;
         private Vector3 _smoothedPivot = Vector3.zero;
+
+        public float CurrentEvolutionZoomMultiplier => _evolutionZoomMult;
 
         public float CurrentFocusDistance => Vector3.Distance(
             virtualCamera != null ? virtualCamera.transform.position : transform.position,
@@ -85,6 +88,7 @@ namespace Primordia.Visuals
                 _distance = _targetDistance;
                 _pitch = _targetPitch;
                 _yaw = _targetYaw;
+                _evolutionZoomMult = ComputeTargetEvolutionZoom();
                 _smoothedPivot = ResolveFollowTarget();
                 ApplyTransform();
             }
@@ -118,7 +122,22 @@ namespace Primordia.Visuals
             _pitch = Mathf.Lerp(_pitch, Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), k);
             _distance = Mathf.Lerp(_distance, _targetDistance, k);
 
+            float targetEvoZoom = ComputeTargetEvolutionZoom();
+            _evolutionZoomMult = Mathf.Lerp(_evolutionZoomMult, targetEvoZoom, 1f - Mathf.Exp(-2.2f * dt));
+
             ApplyTransform();
+        }
+
+        private static float ComputeTargetEvolutionZoom()
+        {
+            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            return stage switch
+            {
+                1 => 1.055f,
+                2 => 1.110f,
+                >= 3 => 1.165f,
+                _ => 1.000f
+            };
         }
 
         private void HandleRotationAndZoom(float dt)
@@ -158,7 +177,7 @@ namespace Primordia.Visuals
             if (virtualCamera == null) return;
 
             Quaternion rot = Quaternion.Euler(_pitch, _yaw, 0f);
-            float effectiveDist = _distance * _transitionZoomMult;
+            float effectiveDist = _distance * _evolutionZoomMult * _transitionZoomMult;
             Vector3 desiredPos = _smoothedPivot + rot * (Vector3.back * effectiveDist);
 
             virtualCamera.transform.position = desiredPos;

@@ -87,7 +87,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "s2_volvox", "Colonia Volvox", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#2CFF9E",
-                "Salto multicelular en el charco tras alcanzar el Nivel 45 en Era I: coordina sus flagelos y habilita el Vórtice [Espacio]."),
+                "Salto multicelular en el charco tras la Ascensión desde Era I: coordina sus flagelos y habilita el Vórtice [Espacio]."),
             new CodexEntry(
                 "s2_cnidarian", "Medusa Cnidaria", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#FF4AD8",
@@ -282,6 +282,29 @@ namespace Primordia.Core
             }
 
             CodexUpdated?.Invoke();
+        }
+
+        public static void RegisterEntries(IEnumerable<CodexEntry> extraEntries)
+        {
+            if (extraEntries == null) return;
+            foreach (CodexEntry entry in extraEntries)
+            {
+                if (entry == null || string.IsNullOrEmpty(entry.Id)) continue;
+                if (GetEntry(entry.Id) == null)
+                    EntriesList.Add(entry);
+            }
+            CodexUpdated?.Invoke();
+        }
+
+        public static List<CodexEntry> GetEntriesForEra(int eraNumber)
+        {
+            var list = new List<CodexEntry>();
+            for (int i = 0; i < EntriesList.Count; i++)
+            {
+                if (EntriesList[i].EraNumber == eraNumber || EntriesList[i].EraNumber == 0)
+                    list.Add(EntriesList[i]);
+            }
+            return list;
         }
 
         public static void Reset()

@@ -18,6 +18,7 @@ namespace Primordia.Economy
         public bool IsOverflow;
         public UpgradeBranchDefinition Branch;
         public OverflowBonusId OverflowId;
+        public string OfferKey;
         public string Title;
         public string Description;
         public string LevelTag;
@@ -27,45 +28,52 @@ namespace Primordia.Economy
 
     /// <summary>
     /// Economia incremental estilo Vampire Survivors calibrada para ~50-60 minutos por Era:
-    /// - Toda Biomasa recolectada actua directamente como XP de Era (sin produccion pasiva descontrolada)
-    /// - Subir de nivel otorga +1 Punto de Habilidad acumulado en cola secuencial (sin auto-gasto ni tope rigido visible)
-    /// - Al alcanzar el umbral evolutivo de Era I (Nvl 45 interno) se habilita la Ascension a Era II sin spoiler previo
+    /// - Toda Biomasa recolectada actua directamente como XP de Era (curva temprana afinada Nvl 1..12)
+    /// - Subir de nivel otorga +1 Punto de Habilidad acumulado en cola secuencial con bloqueo anti-reroll
+    /// - Director Adaptativo sutil (1.15x..1.35x) cuando el ritmo real cae bajo lo esperado
+    /// - Estado encapsulado por Era extensible para futuras Eras (III+)
     /// </summary>
     [DefaultExecutionOrder(-80)]
     public class EconomyManager : MonoBehaviour
     {
         public static EconomyManager Instance { get; private set; }
 
+        [Serializable]
+        public sealed class EraRuntimeState
+        {
+            public int scaleIndex = 1;
+            public int[] branchLevels = new int[TotalBranches];
+            public int[] overflowStacks = new int[TotalOverflowBonuses];
+            public int eraLevel = 1;
+            public double levelXp;
+            public int skillPoints;
+            public int highestMilestone;
+            public int highestTaxon;
+            public List<string> pendingOfferKeys = new List<string>(3);
+        }
+
         public const int TotalBranches = 6;
         public const int TotalOverflowBonuses = 3;
         public const int MaxAbilityLevel = 10;
         public const int AscensionTargetLevel = 45;
         private const float RateWindowSeconds = 5.0f;
+        private const float AdaptiveWindowSeconds = 60.0f;
         private const float FlowWindowSeconds = 2.8f;
         private const float MaxFlowMultiplier = 2.5f;
 
         [SerializeField] private List<UpgradeBranchDefinition> branches = new List<UpgradeBranchDefinition>();
 
-        private readonly int[] _scale1Levels = new int[TotalBranches];
-        private readonly int[] _scale2Levels = new int[TotalBranches];
-        private readonly int[] _scale1Overflow = new int[TotalOverflowBonuses];
-        private readonly int[] _scale2Overflow = new int[TotalOverflowBonuses];
+        private readonly Dictionary<int, EraRuntimeState> _eraStates = new Dictionary<int, EraRuntimeState>();
         private readonly Queue<(float time, double amount)> _recentCollections = new Queue<(float, double)>();
+        private readonly Queue<(float clock, double amount)> _adaptiveXpWindow = new Queue<(float, double)>();
         private double _windowSum;
+        private double _adaptiveWindowSum;
+        private float _adaptiveClock;
+        private float _adaptiveTargetSupport = 1.0f;
         private float _flowCharge;
         private float _flowWindowRemaining;
 
-        private int _scale1EraLevel = 1;
-        private int _scale2EraLevel = 1;
-        private double _scale1LevelXp;
-        private double _scale2LevelXp;
-        private int _scale1SkillPoints;
-        private int _scale2SkillPoints;
-
-        private int _scale1HighestMilestone;
-        private int _scale2HighestMilestone;
-        private int _scale1HighestTaxon;
-        private int _scale2HighestTaxon;
+        public float AdaptiveFoodSupportMultiplier { get; private set; } = 1.0f;
 
         public double Biomass { get; private set; }
         public double TotalBiomass { get; private set; }
@@ -115,25 +123,39 @@ namespace Primordia.Economy
         public event Action<bool, int> AbilityUpgraded;
         public event Action<int> LevelUpTriggered;
 
-        public int EraLevel => CurrentScaleIndex >= 2 ? _scale2EraLevel : _scale1EraLevel;
-        public double CurrentLevelXp => CurrentScaleIndex >= 2 ? _scale2LevelXp : _scale1LevelXp;
+        public EraRuntimeState GetEraState(int scaleIndex)
+        {
+            int key = Mathf.Max(1, scaleIndex);
+            if (!_eraStates.TryGetValue(key, out EraRuntimeState st))
+            {
+                st = new EraRuntimeState { scaleIndex = key, eraLevel = 1 };
+                _eraStates[key] = st;
+            }
+            return st;
+        }
+
+        private EraRuntimeState ActiveState => GetEraState(CurrentScaleIndex);
+
+        public int EraLevel => ActiveState.eraLevel;
+        public double CurrentLevelXp => ActiveState.levelXp;
         public double CurrentLevelXpRequired => GetXpRequiredForNextLevel(CurrentScaleIndex, EraLevel);
         public float CurrentLevelXpNormalized => Mathf.Clamp01((float)(CurrentLevelXp / Math.Max(1.0, CurrentLevelXpRequired)));
-        public int PendingSkillPoints => CurrentScaleIndex >= 2 ? _scale2SkillPoints : _scale1SkillPoints;
+        public int PendingSkillPoints => ActiveState.skillPoints;
         public bool HasPendingSkillPoints => PendingSkillPoints > 0;
+        public IReadOnlyList<string> LockedPendingOfferKeys => ActiveState.pendingOfferKeys;
 
         public int GetOverflowStacks(OverflowBonusId id)
         {
             int idx = (int)id;
             if (idx < 0 || idx >= TotalOverflowBonuses) return 0;
-            return CurrentScaleIndex >= 2 ? _scale2Overflow[idx] : _scale1Overflow[idx];
+            return ActiveState.overflowStacks[idx];
         }
 
         public int TotalOverflowStacksInScale
         {
             get
             {
-                int[] arr = CurrentScaleIndex >= 2 ? _scale2Overflow : _scale1Overflow;
+                int[] arr = ActiveState.overflowStacks;
                 int sum = 0;
                 for (int i = 0; i < TotalOverflowBonuses; i++) sum += arr[i];
                 return sum;
@@ -148,6 +170,7 @@ namespace Primordia.Economy
         {
             if (DashAbilityLevel >= MaxAbilityLevel || PendingSkillPoints <= 0) return false;
             ConsumeSkillPoint();
+            ClearPendingOfferLock();
             DashAbilityLevel++;
             AbilityUpgraded?.Invoke(false, DashAbilityLevel);
             EconomyUpdated?.Invoke();
@@ -158,6 +181,7 @@ namespace Primordia.Economy
         {
             if (CurrentScaleIndex < 2 || VortexAbilityLevel >= MaxAbilityLevel || PendingSkillPoints <= 0) return false;
             ConsumeSkillPoint();
+            ClearPendingOfferLock();
             VortexAbilityLevel++;
             AbilityUpgraded?.Invoke(true, VortexAbilityLevel);
             EconomyUpdated?.Invoke();
@@ -166,10 +190,13 @@ namespace Primordia.Economy
 
         private void ConsumeSkillPoint()
         {
-            if (CurrentScaleIndex >= 2)
-                _scale2SkillPoints = Math.Max(0, _scale2SkillPoints - 1);
-            else
-                _scale1SkillPoints = Math.Max(0, _scale1SkillPoints - 1);
+            EraRuntimeState st = ActiveState;
+            st.skillPoints = Math.Max(0, st.skillPoints - 1);
+        }
+
+        public void ClearPendingOfferLock()
+        {
+            ActiveState.pendingOfferKeys.Clear();
         }
 
         // Niveles por rama en la escala actual
@@ -349,7 +376,8 @@ namespace Primordia.Economy
 
         public void ConfigureForScale(int scaleIndex, ScaleConfig cfg)
         {
-            CurrentScaleIndex = Mathf.Clamp(scaleIndex, 1, 2);
+            CurrentScaleIndex = Mathf.Max(1, scaleIndex);
+            GetEraState(CurrentScaleIndex);
             if (cfg != null)
             {
                 BaseNodeYield = Math.Max(1.0, cfg.baseNodeYield);
@@ -357,6 +385,11 @@ namespace Primordia.Economy
             }
             _recentCollections.Clear();
             _windowSum = 0.0;
+            _adaptiveXpWindow.Clear();
+            _adaptiveWindowSum = 0.0;
+            _adaptiveClock = 0f;
+            _adaptiveTargetSupport = 1.0f;
+            AdaptiveFoodSupportMultiplier = 1.0f;
             _flowCharge = 0f;
             _flowWindowRemaining = 0f;
             CollectComboStep = 0;
@@ -370,7 +403,9 @@ namespace Primordia.Economy
         {
             if (dt <= 0f) return;
             TotalPlayTimeSeconds += dt;
+            _adaptiveClock += dt;
             PruneRateWindow();
+            UpdateAdaptiveDirector(dt);
 
             if (_flowWindowRemaining > 0f)
             {
@@ -382,6 +417,68 @@ namespace Primordia.Economy
                 if (_flowCharge > 0f)
                     _flowCharge = Mathf.Max(0f, _flowCharge - dt * 0.22f);
             }
+        }
+
+        private void RecordAdaptiveXp(double amount)
+        {
+            if (amount <= 0.0) return;
+            _adaptiveXpWindow.Enqueue((_adaptiveClock, amount));
+            _adaptiveWindowSum += amount;
+            PruneAdaptiveWindow();
+        }
+
+        private void PruneAdaptiveWindow()
+        {
+            float cutoff = _adaptiveClock - AdaptiveWindowSeconds;
+            while (_adaptiveXpWindow.Count > 0 && _adaptiveXpWindow.Peek().clock < cutoff)
+            {
+                var item = _adaptiveXpWindow.Dequeue();
+                _adaptiveWindowSum = Math.Max(0.0, _adaptiveWindowSum - item.amount);
+            }
+        }
+
+        private void UpdateAdaptiveDirector(float dt)
+        {
+            PruneAdaptiveWindow();
+            if (_adaptiveClock < 20.0f)
+            {
+                _adaptiveTargetSupport = 1.0f;
+                AdaptiveFoodSupportMultiplier = Mathf.MoveTowards(AdaptiveFoodSupportMultiplier, 1.0f, dt * 0.15f);
+                return;
+            }
+
+            double windowSec = Math.Min(AdaptiveWindowSeconds, Math.Max(15.0, _adaptiveClock));
+            double actualRate = _adaptiveWindowSum / windowSec;
+            double expectedFloor = EstimateExpectedXpPerSecond(CurrentScaleIndex, EraLevel) * 0.78;
+            _adaptiveTargetSupport = ComputeAdaptiveSupportTarget(actualRate, expectedFloor);
+            AdaptiveFoodSupportMultiplier = Mathf.MoveTowards(AdaptiveFoodSupportMultiplier, _adaptiveTargetSupport, dt * 0.12f);
+        }
+
+        private static float ComputeAdaptiveSupportTarget(double actualRate, double expectedFloor)
+        {
+            if (expectedFloor <= 0.01) return 1.0f;
+            double ratio = actualRate / expectedFloor;
+            if (ratio >= 0.92) return 1.0f;
+            float deficit = Mathf.Clamp01((float)(1.0 - ratio));
+            return Mathf.Lerp(1.15f, 1.35f, Mathf.Clamp01((deficit - 0.08f) / 0.55f));
+        }
+
+        /// <summary>
+        /// Evalua y actualiza de forma determinista el Director Adaptativo para pruebas en Play Mode.
+        /// </summary>
+        public float EvaluateAdaptiveSupportDebug(double simulatedXpPerSecond, float simulatedElapsedSeconds = 45f)
+        {
+            _adaptiveClock = Mathf.Max(20f, simulatedElapsedSeconds);
+            _adaptiveXpWindow.Clear();
+            double windowSec = Math.Min(AdaptiveWindowSeconds, Math.Max(15.0, _adaptiveClock));
+            double total = Math.Max(0.0, simulatedXpPerSecond * windowSec);
+            _adaptiveXpWindow.Enqueue((_adaptiveClock - 1f, total));
+            _adaptiveWindowSum = total;
+
+            double expectedFloor = EstimateExpectedXpPerSecond(CurrentScaleIndex, EraLevel) * 0.78;
+            _adaptiveTargetSupport = ComputeAdaptiveSupportTarget(simulatedXpPerSecond, expectedFloor);
+            AdaptiveFoodSupportMultiplier = _adaptiveTargetSupport;
+            return AdaptiveFoodSupportMultiplier;
         }
 
         public double CollectResource(int tier, Vector3 worldPos, bool collectedByPlayer)
@@ -409,6 +506,7 @@ namespace Primordia.Economy
             Biomass += amount;
             TotalBiomass += amount;
             AddXpInternal(amount, triggerModal: true);
+            RecordAdaptiveXp(amount);
 
             float now = Time.unscaledTime;
             _recentCollections.Enqueue((now, amount));
@@ -424,8 +522,9 @@ namespace Primordia.Economy
         {
             if (xpGain <= 0.0) return;
 
-            int curLvl = CurrentScaleIndex >= 2 ? _scale2EraLevel : _scale1EraLevel;
-            double curXp = CurrentScaleIndex >= 2 ? _scale2LevelXp : _scale1LevelXp;
+            EraRuntimeState st = ActiveState;
+            int curLvl = st.eraLevel;
+            double curXp = st.levelXp;
 
             curXp += xpGain;
             int gainedLevels = 0;
@@ -451,29 +550,20 @@ namespace Primordia.Economy
 
         private void SetScaleXpState(int scaleIndex, int level, double levelXp, int addSkillPoints)
         {
-            int clampedLvl = Mathf.Max(1, level);
-            if (scaleIndex >= 2)
-            {
-                _scale2EraLevel = clampedLvl;
-                _scale2LevelXp = Math.Max(0.0, levelXp);
-                _scale2SkillPoints = Math.Max(0, _scale2SkillPoints + addSkillPoints);
-            }
-            else
-            {
-                _scale1EraLevel = clampedLvl;
-                _scale1LevelXp = Math.Max(0.0, levelXp);
-                _scale1SkillPoints = Math.Max(0, _scale1SkillPoints + addSkillPoints);
-            }
+            EraRuntimeState st = GetEraState(scaleIndex);
+            st.eraLevel = Mathf.Max(1, level);
+            st.levelXp = Math.Max(0.0, levelXp);
+            st.skillPoints = Math.Max(0, st.skillPoints + addSkillPoints);
         }
 
         public static double GetTargetSecondsForLevel(int currentLevel)
         {
             if (currentLevel >= AscensionTargetLevel) return 85.0;
             int lvl = Mathf.Clamp(currentLevel, 1, AscensionTargetLevel - 1);
-            if (lvl <= 9) return 18.0 + (lvl - 1) * 3.0;
-            if (lvl <= 20) return 46.0 + (lvl - 10) * 3.4;
-            if (lvl <= 33) return 84.0 + (lvl - 21) * 2.2;
-            return Math.Max(82.0, 112.0 - (lvl - 34) * 2.0);
+            if (lvl <= 9) return 20.0 + (lvl - 1) * 3.5;
+            if (lvl <= 20) return 52.0 + (lvl - 10) * 3.2;
+            if (lvl <= 33) return 86.0 + (lvl - 21) * 1.8;
+            return Math.Max(82.0, 106.0 - (lvl - 34) * 1.8);
         }
 
         public static double EstimateExpectedXpPerSecond(int eraIndex, int currentLevel)
@@ -486,7 +576,8 @@ namespace Primordia.Economy
             double allies = Math.Min(14.0, (lvl - 1) * 0.14);
 
             double yieldMult = 1.0 + meta * 0.42 + meta * meta * 0.04;
-            double pickupRate = (0.42 + 0.032 * chemo + 0.038 * fec) * (1.0 + Math.Min(0.45, (lvl - 1) * 0.01));
+            double earlyDensityBoost = 1.0 + 0.72 * Math.Max(0.0, 1.0 - (lvl - 1) / 12.0);
+            double pickupRate = (0.42 + 0.032 * chemo + 0.038 * fec) * (1.0 + Math.Min(0.45, (lvl - 1) * 0.01)) * earlyDensityBoost;
             double avgTier = 1.35 + (lvl - 1) * 0.025;
             double avgFlow = 1.20 + Math.Min(0.70, (lvl - 1) * 0.018);
             double allyEfficiency = lvl >= AscensionTargetLevel ? 2.0 : 1.0;
@@ -499,7 +590,8 @@ namespace Primordia.Economy
         {
             double seconds = GetTargetSecondsForLevel(currentLevel);
             double xpPerSec = EstimateExpectedXpPerSecond(eraIndex, currentLevel);
-            return Math.Max(10.0, Math.Round(seconds * xpPerSec));
+            double minFloor = currentLevel <= 1 ? (eraIndex >= 2 ? 85.0 : 25.0) : 20.0;
+            return Math.Max(minFloor, Math.Round(seconds * xpPerSec));
         }
 
         public static float EstimateEraProgressionMinutes(int eraIndex, out float minutesToLevel10)
@@ -541,26 +633,82 @@ namespace Primordia.Economy
             return pool;
         }
 
+        public List<LevelUpOffer> GetOrRollPendingOffers(int maxCount = 3)
+        {
+            EraRuntimeState st = ActiveState;
+            var offers = new List<LevelUpOffer>(maxCount);
+            var seenKeys = new HashSet<string>();
+
+            if (st.pendingOfferKeys != null && st.pendingOfferKeys.Count > 0)
+            {
+                for (int i = 0; i < st.pendingOfferKeys.Count && offers.Count < maxCount; i++)
+                {
+                    LevelUpOffer rebuilt = RebuildOfferFromKey(st.pendingOfferKeys[i]);
+                    if (rebuilt != null && seenKeys.Add(rebuilt.OfferKey))
+                        offers.Add(rebuilt);
+                }
+            }
+
+            if (offers.Count < maxCount)
+            {
+                List<LevelUpOffer> extra = RollLevelUpOffers(maxCount * 2);
+                for (int i = 0; i < extra.Count && offers.Count < maxCount; i++)
+                {
+                    if (seenKeys.Add(extra[i].OfferKey))
+                        offers.Add(extra[i]);
+                }
+            }
+
+            st.pendingOfferKeys ??= new List<string>(maxCount);
+            st.pendingOfferKeys.Clear();
+            for (int i = 0; i < offers.Count; i++)
+                st.pendingOfferKeys.Add(offers[i].OfferKey);
+
+            return offers;
+        }
+
+        private LevelUpOffer RebuildOfferFromKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            if (key.StartsWith("B:") && int.TryParse(key.Substring(2), out int branchIdx))
+            {
+                var bid = (UpgradeBranchId)branchIdx;
+                UpgradeBranchDefinition def = FindDefinition(bid);
+                if (def != null && GetLevel(bid) < def.maxLevel)
+                    return BuildBranchOffer(def);
+                return null;
+            }
+            if (key.StartsWith("O:") && int.TryParse(key.Substring(2), out int overIdx))
+            {
+                var oid = (OverflowBonusId)Mathf.Clamp(overIdx, 0, TotalOverflowBonuses - 1);
+                return BuildOverflowOffer(oid);
+            }
+            return null;
+        }
+
+        private LevelUpOffer BuildBranchOffer(UpgradeBranchDefinition def)
+        {
+            int curLvl = GetLevel(def.id);
+            return new LevelUpOffer
+            {
+                IsOverflow = false,
+                Branch = def,
+                OfferKey = $"B:{(int)def.id}",
+                Title = def.GetDisplayName(CurrentScaleIndex).ToUpperInvariant(),
+                Description = def.GetDescription(CurrentScaleIndex),
+                LevelTag = $"NVL {curLvl} → {curLvl + 1} / {def.maxLevel}",
+                EffectSummary = GetUpgradeEffectSummary(def.id),
+                AccentColor = def.GetAccentColor(CurrentScaleIndex)
+            };
+        }
+
         public List<LevelUpOffer> RollLevelUpOffers(int maxCount = 3)
         {
             var offers = new List<LevelUpOffer>(maxCount);
             List<UpgradeBranchDefinition> passives = RollPassiveUpgradeChoices(maxCount);
 
             for (int i = 0; i < passives.Count; i++)
-            {
-                UpgradeBranchDefinition def = passives[i];
-                int curLvl = GetLevel(def.id);
-                offers.Add(new LevelUpOffer
-                {
-                    IsOverflow = false,
-                    Branch = def,
-                    Title = def.GetDisplayName(CurrentScaleIndex).ToUpperInvariant(),
-                    Description = def.GetDescription(CurrentScaleIndex),
-                    LevelTag = $"NVL {curLvl} → {curLvl + 1} / {def.maxLevel}",
-                    EffectSummary = GetUpgradeEffectSummary(def.id),
-                    AccentColor = def.GetAccentColor(CurrentScaleIndex)
-                });
-            }
+                offers.Add(BuildBranchOffer(passives[i]));
 
             if (offers.Count < maxCount)
             {
@@ -592,6 +740,7 @@ namespace Primordia.Economy
                 {
                     IsOverflow = true,
                     OverflowId = oid,
+                    OfferKey = $"O:{(int)oid}",
                     Title = "SOBRECARGA METABÓLICA",
                     Description = "Bono acumulable infinito: amplifica la asimilación energética de cada nutriente.",
                     LevelTag = $"BONO +{cur} → +{cur + 1}",
@@ -602,6 +751,7 @@ namespace Primordia.Economy
                 {
                     IsOverflow = true,
                     OverflowId = oid,
+                    OfferKey = $"O:{(int)oid}",
                     Title = "AGILIDAD CELULAR",
                     Description = "Bono acumulable infinito: optimiza el empuje hidrodinámico y la agilidad de desplazamiento.",
                     LevelTag = $"BONO +{cur} → +{cur + 1}",
@@ -612,6 +762,7 @@ namespace Primordia.Economy
                 {
                     IsOverflow = true,
                     OverflowId = oid,
+                    OfferKey = $"O:{(int)oid}",
                     Title = "RESONANCIA QUIMIOTÁCTICA",
                     Description = "Bono acumulable infinito: intensifica el campo de atracción sensorial hacia recursos.",
                     LevelTag = $"BONO +{cur} → +{cur + 1}",
@@ -628,11 +779,9 @@ namespace Primordia.Economy
                 return offer.Branch != null && TrySpendSkillPointOnPassive(offer.Branch.id);
 
             ConsumeSkillPoint();
+            ClearPendingOfferLock();
             int idx = Mathf.Clamp((int)offer.OverflowId, 0, TotalOverflowBonuses - 1);
-            if (CurrentScaleIndex >= 2)
-                _scale2Overflow[idx]++;
-            else
-                _scale1Overflow[idx]++;
+            ActiveState.overflowStacks[idx]++;
             EconomyUpdated?.Invoke();
             return true;
         }
@@ -655,12 +804,10 @@ namespace Primordia.Economy
             if (cur >= def.maxLevel) return false;
 
             ConsumeSkillPoint();
+            ClearPendingOfferLock();
             int next = cur + 1;
             int idx = (int)id;
-            if (CurrentScaleIndex >= 2)
-                _scale2Levels[idx] = next;
-            else
-                _scale1Levels[idx] = next;
+            ActiveState.branchLevels[idx] = next;
 
             UpgradePurchased?.Invoke(id, next);
             EconomyUpdated?.Invoke();
@@ -673,7 +820,7 @@ namespace Primordia.Economy
         {
             int idx = (int)id;
             if (idx < 0 || idx >= TotalBranches) return 0;
-            return scaleIndex >= 2 ? _scale2Levels[idx] : _scale1Levels[idx];
+            return GetEraState(scaleIndex).branchLevels[idx];
         }
 
         public int GetMaxLevel(UpgradeBranchId id)
@@ -711,10 +858,7 @@ namespace Primordia.Economy
             Biomass -= cost;
             int next = cur + 1;
             int idx = (int)id;
-            if (CurrentScaleIndex >= 2)
-                _scale2Levels[idx] = next;
-            else
-                _scale1Levels[idx] = next;
+            ActiveState.branchLevels[idx] = next;
 
             UpgradePurchased?.Invoke(id, next);
             CheckTaxonomicUnlock();
@@ -781,39 +925,35 @@ namespace Primordia.Economy
             };
         }
 
-        private int GetLevelForScaleValue(int scaleIdx) => scaleIdx >= 2 ? _scale2EraLevel : _scale1EraLevel;
+        private int GetLevelForScaleValue(int scaleIdx) => GetEraState(scaleIdx).eraLevel;
 
         private void SyncHighestTaxonSilent(int scaleIdx)
         {
-            int stage = ComputeTaxonStageForLevel(GetLevelForScaleValue(scaleIdx));
-            if (scaleIdx >= 2)
-                _scale2HighestTaxon = Mathf.Max(_scale2HighestTaxon, stage);
-            else
-                _scale1HighestTaxon = Mathf.Max(_scale1HighestTaxon, stage);
+            EraRuntimeState st = GetEraState(scaleIdx);
+            int stage = ComputeTaxonStageForLevel(st.eraLevel);
+            st.highestTaxon = Mathf.Max(st.highestTaxon, stage);
 
-            for (int st = 0; st <= stage; st++)
-                BiologicalCodex.Discover(GetSpeciesCodexId(scaleIdx, st));
+            for (int stIdx = 0; stIdx <= stage; stIdx++)
+                BiologicalCodex.Discover(GetSpeciesCodexId(scaleIdx, stIdx));
         }
 
         private void CheckTaxonomicUnlock()
         {
+            EraRuntimeState st = ActiveState;
             int stage = CurrentTaxonomicStage;
-            int prev = CurrentScaleIndex >= 2 ? _scale2HighestTaxon : _scale1HighestTaxon;
+            int prev = st.highestTaxon;
             if (stage <= prev) return;
 
-            if (CurrentScaleIndex >= 2)
-                _scale2HighestTaxon = stage;
-            else
-                _scale1HighestTaxon = stage;
+            st.highestTaxon = stage;
 
-            for (int st = prev + 1; st <= stage; st++)
+            for (int stIdx = prev + 1; stIdx <= stage; stIdx++)
             {
-                string codexId = GetSpeciesCodexId(CurrentScaleIndex, st);
+                string codexId = GetSpeciesCodexId(CurrentScaleIndex, stIdx);
                 BiologicalCodex.Discover(codexId);
                 CodexEntry entry = BiologicalCodex.GetEntry(codexId);
-                string speciesName = entry != null ? entry.Title : GetSpeciesName(CurrentScaleIndex, st);
+                string speciesName = entry != null ? entry.Title : GetSpeciesName(CurrentScaleIndex, stIdx);
                 string fact = entry != null ? entry.ScientificFact : string.Empty;
-                TaxonomicFormUnlocked?.Invoke(CurrentScaleIndex, st, speciesName, fact);
+                TaxonomicFormUnlocked?.Invoke(CurrentScaleIndex, stIdx, speciesName, fact);
             }
         }
 
@@ -821,11 +961,9 @@ namespace Primordia.Economy
 
         private void SyncHighestMilestoneSilent(int scaleIdx)
         {
-            int tier = ComputeMilestoneTierForLevel(GetLevelForScaleValue(scaleIdx));
-            if (scaleIdx >= 2)
-                _scale2HighestMilestone = Mathf.Max(_scale2HighestMilestone, tier);
-            else
-                _scale1HighestMilestone = Mathf.Max(_scale1HighestMilestone, tier);
+            EraRuntimeState st = GetEraState(scaleIdx);
+            int tier = ComputeMilestoneTierForLevel(st.eraLevel);
+            st.highestMilestone = Mathf.Max(st.highestMilestone, tier);
         }
 
         private static int ComputeMilestoneTierForLevel(int level)
@@ -839,14 +977,12 @@ namespace Primordia.Economy
 
         private void CheckMilestoneUnlock()
         {
+            EraRuntimeState st = ActiveState;
             int tier = ComputeMilestoneTier();
-            int prev = CurrentScaleIndex >= 2 ? _scale2HighestMilestone : _scale1HighestMilestone;
+            int prev = st.highestMilestone;
             if (tier <= prev) return;
 
-            if (CurrentScaleIndex >= 2)
-                _scale2HighestMilestone = tier;
-            else
-                _scale1HighestMilestone = tier;
+            st.highestMilestone = tier;
 
             for (int m = prev + 1; m <= tier; m++)
             {
@@ -894,6 +1030,7 @@ namespace Primordia.Economy
             TotalBiomass += amount;
             _flowWindowRemaining = Mathf.Max(_flowWindowRemaining, 2.2f);
             AddXpInternal(amount, triggerModal: true);
+            RecordAdaptiveXp(amount);
             EconomyUpdated?.Invoke();
         }
 
@@ -906,6 +1043,7 @@ namespace Primordia.Economy
             _flowWindowRemaining = FlowWindowSeconds;
             CollectComboStep = Mathf.Min(7, CollectComboStep + 1);
             AddXpInternal(reward, triggerModal: true);
+            RecordAdaptiveXp(reward);
 
             float now = Time.unscaledTime;
             _recentCollections.Enqueue((now, reward));
@@ -978,10 +1116,7 @@ namespace Primordia.Economy
                 if (best == null) break;
                 int next = minLvl + 1;
                 int idx = (int)best.id;
-                if (CurrentScaleIndex >= 2)
-                    _scale2Levels[idx] = next;
-                else
-                    _scale1Levels[idx] = next;
+                ActiveState.branchLevels[idx] = next;
                 UpgradePurchased?.Invoke(best.id, next);
             }
         }
@@ -1000,20 +1135,30 @@ namespace Primordia.Economy
             switch (id)
             {
                 case UpgradeBranchId.Motility:
+                    float agiMult = 1f + GetOverflowStacks(OverflowBonusId.CellularAgility) * 0.04f;
                     float spCur = MoveSpeed;
-                    float spNext = CurrentScaleIndex >= 2 ? 7.8f + (cur + 1) * 0.78f : 6.0f + (cur + 1) * 0.58f;
-                    return atMax ? $"Velocidad: {spCur:0.1} m/s (MAX)" : $"Velocidad: {spCur:0.1} → {spNext:0.1} m/s";
+                    float spNext = (CurrentScaleIndex >= 2 ? 7.8f + (cur + 1) * 0.78f : 6.0f + (cur + 1) * 0.58f) * agiMult;
+                    return atMax
+                        ? string.Format(CultureInfo.InvariantCulture, "Velocidad: {0:0.00} m/s (MAX)", spCur)
+                        : string.Format(CultureInfo.InvariantCulture, "Velocidad: {0:0.00} → {1:0.00} m/s", spCur, spNext);
 
                 case UpgradeBranchId.Chemotaxis:
+                    float resMult = 1f + GetOverflowStacks(OverflowBonusId.ChemotacticResonance) * 0.05f;
                     float rCur = AbsorptionRadius;
                     float rNextBase = CurrentScaleIndex >= 2 ? 3.1f + (cur + 1) * 0.44f : 2.4f + (cur + 1) * 0.34f;
-                    float rNext = (HasMilestoneFlowVortex && IsHighFlow) ? rNextBase * 1.20f : rNextBase;
-                    return atMax ? $"Radio imán: {rCur:0.1} m (MAX)" : $"Radio imán: {rCur:0.1} → {rNext:0.1} m";
+                    if (HasMilestoneFlowVortex && IsHighFlow) rNextBase *= 1.20f;
+                    float rNext = rNextBase * resMult;
+                    return atMax
+                        ? string.Format(CultureInfo.InvariantCulture, "Radio imán: {0:0.00} m (MAX)", rCur)
+                        : string.Format(CultureInfo.InvariantCulture, "Radio imán: {0:0.00} → {1:0.00} m", rCur, rNext);
 
                 case UpgradeBranchId.Metabolism:
+                    double overMult = 1.0 + GetOverflowStacks(OverflowBonusId.MetabolicOverdrive) * 0.06;
                     double mCur = NodeYieldMultiplier;
-                    double mNext = 1.0 + (cur + 1) * 0.42 + (cur + 1) * (cur + 1) * 0.04;
-                    return atMax ? $"Rendimiento: {mCur:0.1}x (MAX)" : string.Format(CultureInfo.InvariantCulture, "Rendimiento: {0:0.1}x → {1:0.1}x", mCur, mNext);
+                    double mNext = (1.0 + (cur + 1) * 0.42 + (cur + 1) * (cur + 1) * 0.04) * overMult;
+                    return atMax
+                        ? string.Format(CultureInfo.InvariantCulture, "Rendimiento: {0:0.00}x (MAX)", mCur)
+                        : string.Format(CultureInfo.InvariantCulture, "Rendimiento: {0:0.00}x → {1:0.00}x", mCur, mNext);
 
                 case UpgradeBranchId.Resistance:
                     int pctCur = Mathf.RoundToInt((cur / 14f) * 100f);
@@ -1051,6 +1196,31 @@ namespace Primordia.Economy
             return MasteryProgressNormalized;
         }
 
+        public List<EraRuntimeState> ExportAllEraStates()
+        {
+            GetEraState(1);
+            GetEraState(2);
+            var list = new List<EraRuntimeState>(_eraStates.Count);
+            foreach (var kv in _eraStates)
+            {
+                EraRuntimeState src = kv.Value;
+                var copy = new EraRuntimeState
+                {
+                    scaleIndex = src.scaleIndex,
+                    eraLevel = src.eraLevel,
+                    levelXp = src.levelXp,
+                    skillPoints = src.skillPoints,
+                    highestMilestone = src.highestMilestone,
+                    highestTaxon = src.highestTaxon,
+                    branchLevels = (int[])src.branchLevels.Clone(),
+                    overflowStacks = (int[])src.overflowStacks.Clone(),
+                    pendingOfferKeys = src.pendingOfferKeys != null ? new List<string>(src.pendingOfferKeys) : new List<string>()
+                };
+                list.Add(copy);
+            }
+            return list;
+        }
+
         public void ExportSaveLevels(
             out int[] s1,
             out int[] s2,
@@ -1063,20 +1233,22 @@ namespace Primordia.Economy
             out int[] s1Overflow,
             out int[] s2Overflow)
         {
+            EraRuntimeState st1 = GetEraState(1);
+            EraRuntimeState st2 = GetEraState(2);
             s1 = new int[TotalBranches];
             s2 = new int[TotalBranches];
             s1Overflow = new int[TotalOverflowBonuses];
             s2Overflow = new int[TotalOverflowBonuses];
-            Array.Copy(_scale1Levels, s1, TotalBranches);
-            Array.Copy(_scale2Levels, s2, TotalBranches);
-            Array.Copy(_scale1Overflow, s1Overflow, TotalOverflowBonuses);
-            Array.Copy(_scale2Overflow, s2Overflow, TotalOverflowBonuses);
-            s1Level = _scale1EraLevel;
-            s1Xp = _scale1LevelXp;
-            s1Points = _scale1SkillPoints;
-            s2Level = _scale2EraLevel;
-            s2Xp = _scale2LevelXp;
-            s2Points = _scale2SkillPoints;
+            Array.Copy(st1.branchLevels, s1, TotalBranches);
+            Array.Copy(st2.branchLevels, s2, TotalBranches);
+            Array.Copy(st1.overflowStacks, s1Overflow, TotalOverflowBonuses);
+            Array.Copy(st2.overflowStacks, s2Overflow, TotalOverflowBonuses);
+            s1Level = st1.eraLevel;
+            s1Xp = st1.levelXp;
+            s1Points = st1.skillPoints;
+            s2Level = st2.eraLevel;
+            s2Xp = st2.levelXp;
+            s2Points = st2.skillPoints;
         }
 
         public void ApplyLoadedState(
@@ -1094,7 +1266,8 @@ namespace Primordia.Economy
             double s2LevelXp = 0.0,
             int s2SkillPoints = 0,
             int[] s1Overflow = null,
-            int[] s2Overflow = null)
+            int[] s2Overflow = null,
+            List<EraRuntimeState> extraEraStates = null)
         {
             Biomass = Math.Max(0.0, biomass);
             TotalBiomass = Math.Max(Biomass, totalBiomass);
@@ -1102,54 +1275,82 @@ namespace Primordia.Economy
             DashAbilityLevel = Mathf.Clamp(dashAbilityLevel <= 0 ? 1 : dashAbilityLevel, 1, MaxAbilityLevel);
             VortexAbilityLevel = Mathf.Clamp(vortexAbilityLevel <= 0 ? 1 : vortexAbilityLevel, 1, MaxAbilityLevel);
 
+            _eraStates.Clear();
+            EraRuntimeState st1 = GetEraState(1);
+            EraRuntimeState st2 = GetEraState(2);
+
             if (s1 != null)
             {
                 for (int i = 0; i < Math.Min(s1.Length, TotalBranches); i++)
-                    _scale1Levels[i] = Mathf.Clamp(s1[i], 0, 14);
+                    st1.branchLevels[i] = Mathf.Clamp(s1[i], 0, 14);
             }
             if (s2 != null)
             {
                 for (int i = 0; i < Math.Min(s2.Length, TotalBranches); i++)
-                    _scale2Levels[i] = Mathf.Clamp(s2[i], 0, 14);
+                    st2.branchLevels[i] = Mathf.Clamp(s2[i], 0, 14);
             }
             if (s1Overflow != null)
             {
                 for (int i = 0; i < Math.Min(s1Overflow.Length, TotalOverflowBonuses); i++)
-                    _scale1Overflow[i] = Mathf.Max(0, s1Overflow[i]);
+                    st1.overflowStacks[i] = Mathf.Max(0, s1Overflow[i]);
             }
             if (s2Overflow != null)
             {
                 for (int i = 0; i < Math.Min(s2Overflow.Length, TotalOverflowBonuses); i++)
-                    _scale2Overflow[i] = Mathf.Max(0, s2Overflow[i]);
+                    st2.overflowStacks[i] = Mathf.Max(0, s2Overflow[i]);
             }
 
             if (s1EraLevel <= 0)
             {
                 int sum1 = 0;
-                for (int i = 0; i < TotalBranches; i++) sum1 += _scale1Levels[i];
+                for (int i = 0; i < TotalBranches; i++) sum1 += st1.branchLevels[i];
                 s1EraLevel = Mathf.Max(1, 1 + sum1);
             }
             if (s2EraLevel <= 0)
             {
                 int sum2 = 0;
-                for (int i = 0; i < TotalBranches; i++) sum2 += _scale2Levels[i];
+                for (int i = 0; i < TotalBranches; i++) sum2 += st2.branchLevels[i];
                 s2EraLevel = Mathf.Max(1, 1 + sum2);
             }
 
-            _scale1EraLevel = Mathf.Max(1, s1EraLevel);
-            _scale1LevelXp = Math.Max(0.0, s1LevelXp);
-            _scale1SkillPoints = Math.Max(0, s1SkillPoints);
+            st1.eraLevel = Mathf.Max(1, s1EraLevel);
+            st1.levelXp = Math.Max(0.0, s1LevelXp);
+            st1.skillPoints = Math.Max(0, s1SkillPoints);
 
-            _scale2EraLevel = Mathf.Max(1, s2EraLevel);
-            _scale2LevelXp = Math.Max(0.0, s2LevelXp);
-            _scale2SkillPoints = Math.Max(0, s2SkillPoints);
+            st2.eraLevel = Mathf.Max(1, s2EraLevel);
+            st2.levelXp = Math.Max(0.0, s2LevelXp);
+            st2.skillPoints = Mathf.Max(0, s2SkillPoints);
+
+            if (extraEraStates != null)
+            {
+                for (int e = 0; e < extraEraStates.Count; e++)
+                {
+                    EraRuntimeState src = extraEraStates[e];
+                    if (src == null || src.scaleIndex < 1) continue;
+                    EraRuntimeState dst = GetEraState(src.scaleIndex);
+                    dst.eraLevel = Mathf.Max(1, src.eraLevel);
+                    dst.levelXp = Math.Max(0.0, src.levelXp);
+                    dst.skillPoints = Math.Max(0, src.skillPoints);
+                    if (src.branchLevels != null)
+                        Array.Copy(src.branchLevels, dst.branchLevels, Math.Min(src.branchLevels.Length, TotalBranches));
+                    if (src.overflowStacks != null)
+                        Array.Copy(src.overflowStacks, dst.overflowStacks, Math.Min(src.overflowStacks.Length, TotalOverflowBonuses));
+                    dst.pendingOfferKeys = src.pendingOfferKeys != null ? new List<string>(src.pendingOfferKeys) : new List<string>();
+                }
+            }
 
             _recentCollections.Clear();
             _windowSum = 0.0;
-            _scale1HighestMilestone = ComputeMilestoneTierForLevel(_scale1EraLevel);
-            _scale2HighestMilestone = ComputeMilestoneTierForLevel(_scale2EraLevel);
-            SyncHighestTaxonSilent(1);
-            SyncHighestTaxonSilent(2);
+            _adaptiveXpWindow.Clear();
+            _adaptiveWindowSum = 0.0;
+            _adaptiveClock = 0f;
+            _adaptiveTargetSupport = 1.0f;
+            AdaptiveFoodSupportMultiplier = 1.0f;
+            foreach (var kv in _eraStates)
+            {
+                SyncHighestMilestoneSilent(kv.Key);
+                SyncHighestTaxonSilent(kv.Key);
+            }
             EconomyUpdated?.Invoke();
         }
 
@@ -1161,25 +1362,19 @@ namespace Primordia.Economy
             CurrentScaleIndex = 1;
             DashAbilityLevel = 1;
             VortexAbilityLevel = 1;
-            _scale1EraLevel = 1;
-            _scale2EraLevel = 1;
-            _scale1LevelXp = 0.0;
-            _scale2LevelXp = 0.0;
-            _scale1SkillPoints = 0;
-            _scale2SkillPoints = 0;
+            _eraStates.Clear();
+            GetEraState(1);
+            GetEraState(2);
             _flowCharge = 0f;
             _flowWindowRemaining = 0f;
             CollectComboStep = 0;
-            _scale1HighestMilestone = 0;
-            _scale2HighestMilestone = 0;
-            _scale1HighestTaxon = 0;
-            _scale2HighestTaxon = 0;
-            Array.Clear(_scale1Levels, 0, TotalBranches);
-            Array.Clear(_scale2Levels, 0, TotalBranches);
-            Array.Clear(_scale1Overflow, 0, TotalOverflowBonuses);
-            Array.Clear(_scale2Overflow, 0, TotalOverflowBonuses);
             _recentCollections.Clear();
             _windowSum = 0.0;
+            _adaptiveXpWindow.Clear();
+            _adaptiveWindowSum = 0.0;
+            _adaptiveClock = 0f;
+            _adaptiveTargetSupport = 1.0f;
+            AdaptiveFoodSupportMultiplier = 1.0f;
             EconomyUpdated?.Invoke();
         }
 

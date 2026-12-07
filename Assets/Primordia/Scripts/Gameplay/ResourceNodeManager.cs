@@ -60,6 +60,9 @@ namespace Primordia.Gameplay
             public Vector3 wanderDir;
             public int targetNodeIndex = -1;
             public float phase;
+            public float freqScale = 1f;
+            public float bankRoll;
+            public float prevYaw;
             public int appliedVisualTier = -1;
         }
 
@@ -80,6 +83,7 @@ namespace Primordia.Gameplay
         private Mesh _jellyBellMesh;
         private Mesh _mantaMesh;
         private Material _nodeMaterial;
+        private Material _mantaMaterial;
         private Material _haloSoftMaterial;
         private Material _trailMaterial;
         private Transform _nodesRoot;
@@ -111,7 +115,8 @@ namespace Primordia.Gameplay
             Mesh tardigradeMesh,
             Mesh jellyBellMesh,
             Mesh mantaMesh,
-            Material nodeMat)
+            Material nodeMat,
+            Material mantaMat = null)
         {
             _sporeMesh = sporeMesh;
             _lipidMesh = lipidMesh;
@@ -122,12 +127,27 @@ namespace Primordia.Gameplay
             _jellyBellMesh = jellyBellMesh;
             _mantaMesh = mantaMesh;
             _nodeMaterial = nodeMat;
+            if (mantaMat != null) _mantaMaterial = mantaMat;
             EnsureSupportMaterials();
             BuildPools();
         }
 
         private void EnsureSupportMaterials()
         {
+            if (_mantaMaterial == null)
+            {
+                Shader org = Shader.Find("Primordia/MicrobeOrganism");
+                if (org != null)
+                {
+                    _mantaMaterial = new Material(org) { enableInstancing = true };
+                    _mantaMaterial.SetColor("_MembraneColor", new Color(0.04f, 0.42f, 0.56f, 0.78f));
+                    _mantaMaterial.SetColor("_RimColor", new Color(0.62f, 0.36f, 0.98f, 1.0f));
+                    _mantaMaterial.SetColor("_CoreColor", new Color(0.14f, 0.92f, 0.86f, 1.0f));
+                    _mantaMaterial.SetColor("_WingTipColor", new Color(0.52f, 0.28f, 0.96f, 0.85f));
+                    _mantaMaterial.SetFloat("_EmissionGain", 0.70f);
+                    _mantaMaterial.SetFloat("_WobbleAmp", 0.025f);
+                }
+            }
             if (_haloSoftMaterial == null)
             {
                 Shader sp = Shader.Find("Primordia/SoftParticle");
@@ -270,7 +290,8 @@ namespace Primordia.Gameplay
                         trail = trail,
                         mpb = mpb,
                         wanderDir = UnityEngine.Random.onUnitSphere,
-                        phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f)
+                        phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f),
+                        freqScale = UnityEngine.Random.Range(0.84f, 1.18f)
                     });
                 }
             }
@@ -477,8 +498,9 @@ namespace Primordia.Gameplay
             if (dt <= 0f || _cfg == null) return;
 
             EconomyManager eco = EconomyManager.Instance;
-            int maxNodes = eco != null ? Mathf.Clamp(eco.MaxActiveNodes, 25, PoolSize - 32) : 64;
-            float respawnInterval = eco != null ? eco.NodeRespawnInterval : 0.9f;
+            float support = eco != null ? Mathf.Max(1.0f, eco.AdaptiveFoodSupportMultiplier) : 1.0f;
+            int maxNodes = eco != null ? Mathf.Clamp(Mathf.RoundToInt(eco.MaxActiveNodes * support), 25, PoolSize - 24) : 64;
+            float respawnInterval = (eco != null ? eco.NodeRespawnInterval : 0.9f) / support;
 
             _respawnTimer += dt;
             if (_respawnTimer >= respawnInterval)
@@ -775,6 +797,7 @@ namespace Primordia.Gameplay
         {
             if (_scaleIndex == 1)
             {
+                ally.mr.sharedMaterial = _nodeMaterial;
                 if (visualTier == 0)
                 {
                     ally.mf.sharedMesh = _sporeMesh;
@@ -797,40 +820,51 @@ namespace Primordia.Gameplay
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#38BDF8"));
                     BiologicalCodex.Discover("a_tardigrade");
                 }
+                ally.mpb.SetFloat("_InstanceBoost", 0.45f + visualTier * 0.22f);
             }
             else
             {
                 if (visualTier == 0)
                 {
+                    ally.mr.sharedMaterial = _nodeMaterial;
                     ally.mf.sharedMesh = _lipidMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(true);
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S2AlgaeBio);
+                    ally.mpb.SetFloat("_InstanceBoost", 0.45f);
                 }
                 else if (visualTier == 1)
                 {
                     // Micro-Medusa
+                    ally.mr.sharedMaterial = _nodeMaterial;
                     ally.mf.sharedMesh = _jellyBellMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
                     ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.S1BioCyan);
+                    ally.mpb.SetFloat("_InstanceBoost", 0.65f);
                     BiologicalCodex.Discover("a_micro_medusa");
                 }
                 else
                 {
-                    // Mantarraya Abisal
+                    // Mantarraya Abisal bioluminiscente cian/turquesa con puntas violeta-aguamarina
+                    ally.mr.sharedMaterial = _mantaMaterial != null ? _mantaMaterial : _nodeMaterial;
                     ally.mf.sharedMesh = _mantaMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
-                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#A855F7"));
+                    ally.mpb.SetColor("_InstanceTint", new Color(0.16f, 0.92f, 0.88f, 1f));
+                    ally.mpb.SetFloat("_InstanceBoost", 0.48f);
                     BiologicalCodex.Discover("a_manta");
                 }
             }
-            ally.mpb.SetFloat("_InstanceBoost", 0.45f + visualTier * 0.22f);
             ally.mr.SetPropertyBlock(ally.mpb);
         }
 
         private void UpdateAllies(float dt, EconomyManager eco)
         {
             int count = eco != null ? eco.SymbioticAllyCount : 0;
-            bool isManta = _scaleIndex >= 2 && count >= 10;
+            int visualTier = count >= 10 ? 2 : (count >= 5 ? 1 : 0);
+            bool isManta = _scaleIndex >= 2 && visualTier >= 2;
+            bool isMicroMedusa = _scaleIndex >= 2 && visualTier == 1;
+            bool isTardigrade = _scaleIndex == 1 && visualTier >= 2;
+            float baseAllyScale = _scaleIndex >= 2 ? (visualTier == 2 ? 1.15f : 0.95f) : (visualTier == 2 ? 0.88f : 0.72f);
+
             float resonanceSpeedMult = eco != null && eco.HasMilestonePrimordialResonance ? 1.25f : 1.0f;
             float mantaMult = isManta ? 1.15f : 1.0f;
             float allySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f * resonanceSpeedMult * mantaMult;
@@ -873,21 +907,58 @@ namespace Primordia.Gameplay
                     moveDir = ally.wanderDir.sqrMagnitude > 0.01f ? ally.wanderDir.normalized : Vector3.forward;
                 }
 
+                float tPhase = Time.time * ally.freqScale + ally.phase;
                 Vector3 nextPos = atf.position + moveDir * (allySpeed * dt);
-                nextPos.y = _cfg.playPlaneHeight + Mathf.Sin(Time.time * 2.8f + ally.phase) * 0.06f;
+                float hoverAmp = isMicroMedusa ? 0.11f : 0.07f;
+                nextPos.y = _cfg.playPlaneHeight + Mathf.Sin(tPhase * 2.8f) * hoverAmp;
                 atf.position = nextPos;
 
                 if (moveDir.sqrMagnitude > 0.01f)
                 {
-                    Quaternion look = Quaternion.LookRotation(moveDir, Vector3.up);
-                    if (isManta)
-                        look *= Quaternion.Euler(0f, 0f, Mathf.Sin(Time.time * 6f + ally.phase) * 14f);
-                    atf.rotation = Quaternion.Slerp(atf.rotation, look, dt * 7f);
+                    Quaternion desiredLook = Quaternion.LookRotation(moveDir, Vector3.up);
+                    float targetYaw = desiredLook.eulerAngles.y;
+                    float yawRate = Mathf.DeltaAngle(ally.prevYaw, targetYaw) / Mathf.Max(0.005f, dt);
+                    ally.prevYaw = targetYaw;
+                    float targetBank = Mathf.Clamp(-yawRate * 0.14f, -24f, 24f);
+                    if (isManta) targetBank += Mathf.Sin(tPhase * 5.2f) * 14f;
+                    else if (isTardigrade) targetBank += Mathf.Sin(tPhase * 7.0f) * 7f;
+                    ally.bankRoll = Mathf.Lerp(ally.bankRoll, targetBank, 1f - Mathf.Exp(-7.5f * dt));
+                    Quaternion bankedLook = desiredLook * Quaternion.Euler(0f, 0f, ally.bankRoll);
+                    atf.rotation = Quaternion.Slerp(atf.rotation, bankedLook, 1f - Mathf.Exp(-7.2f * dt));
+                }
+
+                if (isManta)
+                {
+                    float flap = Mathf.Sin(tPhase * 5.4f);
+                    atf.localScale = new Vector3(
+                        baseAllyScale * (1f + flap * 0.10f),
+                        baseAllyScale * (1f - flap * 0.24f),
+                        baseAllyScale * (1f - flap * 0.04f));
+                }
+                else if (isMicroMedusa)
+                {
+                    float pulse = Mathf.Sin(tPhase * 4.2f);
+                    atf.localScale = new Vector3(
+                        baseAllyScale * (1f + pulse * 0.15f),
+                        baseAllyScale * (1f - pulse * 0.18f),
+                        baseAllyScale * (1f + pulse * 0.15f));
+                }
+                else if (isTardigrade)
+                {
+                    float waddle = Mathf.Sin(tPhase * 6.5f) * 0.07f;
+                    atf.localScale = new Vector3(
+                        baseAllyScale * (1f + waddle),
+                        baseAllyScale,
+                        baseAllyScale * (1f - waddle));
+                }
+                else
+                {
+                    atf.localScale = Vector3.one * baseAllyScale;
                 }
 
                 if (ally.flagellumPivot != null && ally.flagellumPivot.gameObject.activeSelf)
                 {
-                    float swing = Mathf.Sin(Time.time * 11f + ally.phase) * 26f;
+                    float swing = Mathf.Sin(tPhase * 11f) * 26f;
                     ally.flagellumPivot.localRotation = Quaternion.Euler(0f, swing, 0f);
                 }
             }
@@ -954,9 +1025,29 @@ namespace Primordia.Gameplay
                 rMax = _cfg.zone1Radius - 0.4f;
             }
 
-            float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-            float dist = Mathf.Sqrt(UnityEngine.Random.Range(rMin * rMin, Mathf.Max(rMin * rMin + 1f, rMax * rMax)));
-            Vector3 pos = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
+            Vector3 pos;
+            float support = EconomyManager.Instance != null ? EconomyManager.Instance.AdaptiveFoodSupportMultiplier : 1.0f;
+            if (support > 1.05f && tier <= 2 && UnityEngine.Random.value < 0.35f && PlayerOrganismController.Instance != null)
+            {
+                Vector3 pp = PlayerOrganismController.Instance.transform.position;
+                float nearDist = UnityEngine.Random.Range(6.5f, 14.5f);
+                float nearAng = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                pos = new Vector3(pp.x + Mathf.Cos(nearAng) * nearDist, _cfg.playPlaneHeight, pp.z + Mathf.Sin(nearAng) * nearDist);
+                float maxAllowedR = Mathf.Max(4f, _cfg.playableRadius - 1.5f);
+                Vector2 xz = new Vector2(pos.x, pos.z);
+                if (xz.magnitude > maxAllowedR)
+                {
+                    xz = xz.normalized * maxAllowedR;
+                    pos.x = xz.x;
+                    pos.z = xz.y;
+                }
+            }
+            else
+            {
+                float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float dist = Mathf.Sqrt(UnityEngine.Random.Range(rMin * rMin, Mathf.Max(rMin * rMin + 1f, rMax * rMax)));
+                pos = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
+            }
 
             ConfigureNodeAppearance(free, tier, pos);
         }

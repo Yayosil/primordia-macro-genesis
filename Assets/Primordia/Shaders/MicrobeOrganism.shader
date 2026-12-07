@@ -5,6 +5,7 @@ Shader "Primordia/MicrobeOrganism"
         _MembraneColor ("Membrane Color", Color) = (0.06, 0.18, 0.22, 0.85)
         _RimColor ("Membrane Fresnel", Color) = (0.098, 0.961, 0.847, 1.0)
         _CoreColor ("Core Emission", Color) = (0.098, 0.961, 0.847, 1.0)
+        _WingTipColor ("Wing Tip Gradient", Color) = (0, 0, 0, 0)
         _EmissionGain ("Emission Gain (HDR)", Range(0, 3)) = 1.15
         _MitosisPinch ("Mitosis Pinch", Range(0, 1)) = 0.0
         _WobbleAmp ("Organic Wobble", Float) = 0.04
@@ -59,6 +60,7 @@ Shader "Primordia/MicrobeOrganism"
                 float4 _MembraneColor;
                 float4 _RimColor;
                 float4 _CoreColor;
+                float4 _WingTipColor;
                 float _EmissionGain;
                 float _MitosisPinch;
                 float _WobbleAmp;
@@ -124,14 +126,17 @@ Shader "Primordia/MicrobeOrganism"
                 float radialDist = length(IN.localPos * float3(2.2, 2.2, 1.0));
                 float coreMask = exp(-radialDist * radialDist * 6.5);
 
-                // Tinte dominante por especie para alto contraste sobre el lecho abisal
+                // Tinte dominante por especie + gradiente opcional en extremos de aletas (Mantarrayas)
                 float3 tintedMembrane = _MembraneColor.rgb * instTint.rgb * 0.45 + instTint.rgb * 0.88;
                 float3 bodyTint = lerp(_MembraneColor.rgb, tintedMembrane, 0.92);
+                float wingGrad = smoothstep(0.16, 0.68, abs(IN.localPos.x)) * saturate(_WingTipColor.a);
+                bodyTint = lerp(bodyTint, _WingTipColor.rgb, wingGrad);
                 float3 coreCol = lerp(_CoreColor.rgb, instTint.rgb, 0.72);
                 float hdrGain = (_EmissionGain * 0.85) + boost * 0.45;
 
                 float3 color = bodyTint * (0.58 + 0.56 * ndotv);
-                color += lerp(_RimColor.rgb, instTint.rgb, 0.82) * fresnel * (0.95 + boost * 0.30);
+                color += lerp(_RimColor.rgb, instTint.rgb, 0.82 * (1.0 - wingGrad)) * fresnel * (0.95 + boost * 0.30);
+                color += _WingTipColor.rgb * wingGrad * 0.55;
                 color += coreCol * coreMask * hdrGain;
 
                 // Tope HDR estricto para preservar tono vibrante sin quemar a blanco
