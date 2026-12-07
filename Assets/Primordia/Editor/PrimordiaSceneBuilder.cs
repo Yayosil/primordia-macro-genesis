@@ -69,7 +69,7 @@ namespace Primordia.Editor
             Texture2D texSoftGlow = SaveTextureAsset(ProceduralTextureFactory.CreateSoftGlowCircleTexture(256), "Tex_SoftGlowCircle");
 
             Mesh petriArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(64.0f, 72), "Mesh_PetriArenaFloor");
-            Mesh abyssalBedMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(115.0f, 64), "Mesh_AbyssalBed");
+            Mesh abyssalBedMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(220.0f, 64), "Mesh_AbyssalBed");
             Mesh dropletMeniscusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateSessileDropletMesh(27.2f, 1.15f, 22, 56), "Mesh_BioDropletMeniscus");
             Mesh bacillusMesh = SaveMeshAsset(ProceduralMeshFactory.CreateBacillusBodyMesh(0.24f, 0.42f, 18, 20), "Mesh_BacillusBody");
             Mesh flagellumMesh = SaveMeshAsset(ProceduralMeshFactory.CreateTaperedFlagellumMesh(1.35f, 0.072f, 14, 8), "Mesh_Flagellum");
@@ -84,8 +84,8 @@ namespace Primordia.Editor
                 SaveMeshAsset(ProceduralMeshFactory.CreateOrganicFiberMesh(6.5f, 0.20f, 4.3f), "Mesh_OrganicFiber_2")
             };
 
-            Mesh puddleArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(76.0f, 72), "Mesh_PuddleArenaWater");
-            Mesh shorelineMesh = SaveMeshAsset(ProceduralMeshFactory.CreateIrregularShorelineRingMesh(42.0f, 108.0f, 1.45f, 96), "Mesh_PuddleIrregularShoreline");
+            Mesh puddleArenaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(118.0f, 72), "Mesh_PuddleArenaWater");
+            Mesh shorelineMesh = SaveMeshAsset(ProceduralMeshFactory.CreateIrregularShorelineRingMesh(42.0f, 210.0f, 1.45f, 96), "Mesh_PuddleIrregularShoreline");
             Mesh pipeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateFlangedCorrodedPipeMesh(7.2f, 0.45f, 0.48f), "Mesh_FlangedPipe");
             Mesh algaeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateAlgaeClusterMesh(5), "Mesh_AlgaeCluster");
             Mesh centerPetriBaseMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDiscMesh(4.35f, 48), "Mesh_CenterPetriBase");
@@ -215,11 +215,13 @@ namespace Primordia.Editor
             Material matAbyssalManta = CreateOrUpdateMaterial("Mat_AbyssalManta", Shader.Find("Primordia/MicrobeOrganism"), m =>
             {
                 m.enableInstancing = true;
-                m.SetColor("_MembraneColor", new Color(0.04f, 0.42f, 0.56f, 0.78f));
-                m.SetColor("_RimColor", new Color(0.62f, 0.36f, 0.98f, 1.0f));
-                m.SetColor("_CoreColor", new Color(0.14f, 0.92f, 0.86f, 1.0f));
-                m.SetColor("_WingTipColor", new Color(0.52f, 0.28f, 0.96f, 0.85f));
-                m.SetFloat("_EmissionGain", 0.70f);
+                m.SetColor("_MembraneColor", new Color(0.02f, 0.34f, 0.46f, 0.82f));
+                m.SetColor("_RimColor", new Color(0.56f, 0.28f, 0.98f, 1.0f));
+                m.SetColor("_CoreColor", new Color(0.04f, 0.72f, 0.76f, 1.0f));
+                m.SetColor("_WingTipColor", new Color(0.54f, 0.24f, 0.98f, 1.0f));
+                m.SetFloat("_TintStrength", 0.18f);
+                m.SetFloat("_EmissionGain", 0.42f);
+                m.SetFloat("_MaxHdr", 1.05f);
                 m.SetFloat("_WobbleAmp", 0.025f);
             });
 
@@ -252,10 +254,12 @@ namespace Primordia.Editor
             Material matWetConcreteShore = CreateOrUpdateMaterial("Mat_WetConcreteShore", urpLit, m =>
             {
                 m.SetTexture("_BaseMap", texConcrete);
-                m.SetColor("_BaseColor", PrimordiaPalette.Hex("#788892"));
-                m.SetTextureScale("_BaseMap", new Vector2(8f, 8f));
+                m.SetColor("_BaseColor", PrimordiaPalette.Hex("#768B96"));
+                m.SetColor("_EmissionColor", new Color(0.032f, 0.056f, 0.068f, 1f));
+                m.EnableKeyword("_EMISSION");
+                m.SetTextureScale("_BaseMap", new Vector2(18f, 18f));
                 m.SetFloat("_Metallic", 0.06f);
-                m.SetFloat("_Smoothness", 0.65f);
+                m.SetFloat("_Smoothness", 0.70f);
             });
 
             Material matDampMoss = CreateOrUpdateMaterial("Mat_DampMoss", urpLit, m =>
@@ -296,7 +300,7 @@ namespace Primordia.Editor
                 m.SetFloat("_Zone1Radius", scale2Cfg.zone1Radius);
                 m.SetFloat("_Zone2Radius", scale2Cfg.zone2Radius);
                 m.SetFloat("_LethalRadius", scale2Cfg.playableRadius);
-                m.SetFloat("_MaxRadius", 74.0f);
+                m.SetFloat("_MaxRadius", 112.0f);
                 m.SetFloat("_Purity", 0.35f);
                 m.SetFloat("_Symbiosis", 0.25f);
                 m.SetFloat("_ResistanceFactor", 0f);
@@ -1108,6 +1112,13 @@ namespace Primordia.Editor
 
             // Burbujas ascendentes desde el fondo
             var bubblesPs = CreateRisingBubbleLayer(parallaxBedRoot.transform, "SubmergedRisingBubbles", matBioParticle);
+
+            // Base continua de hormigon humedo exterior (>=180m) bajo la orilla para cero cortes negros
+            var outerApron = new GameObject("OuterWetConcreteApron");
+            outerApron.transform.SetParent(go.transform, false);
+            outerApron.transform.localPosition = new Vector3(0f, -0.22f, 0f);
+            outerApron.AddComponent<MeshFilter>().sharedMesh = abyssalBedMesh;
+            outerApron.AddComponent<MeshRenderer>().sharedMaterial = matWetConcreteShore;
 
             // Orilla perimetral irregular de hormigon agrietado y humedo (360° rompiendo el plato circular)
             var shoreGo = new GameObject("IrregularConcreteShoreline");

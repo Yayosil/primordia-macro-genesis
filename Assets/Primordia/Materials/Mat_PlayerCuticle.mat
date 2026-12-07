@@ -26,8 +26,10 @@ Material:
     m_Ints: []
     m_Floats:
     - _EmissionGain: 0.55
+    - _MaxHdr: 1.65
     - _MitosisPinch: 0
     - _PulseBoost: 0
+    - _TintStrength: 0.92
     - _WobbleAmp: 0.04
     m_Colors:
     - _CoreColor: {r: 0, g: 0, b: 0, a: 0}

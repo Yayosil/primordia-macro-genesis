@@ -12,7 +12,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 8;
+        public int saveVersion = 9;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
@@ -30,6 +30,9 @@ namespace Primordia.Persistence
         public List<EconomyManager.EraRuntimeState> eraStates = new List<EconomyManager.EraRuntimeState>();
         public int dashAbilityLevel = 1;
         public int vortexAbilityLevel = 1;
+        public int mutagenicPityStep;
+        public bool demoEndShown;
+        public int totalPredatorsDevoured;
         public List<string> discoveredCodexIds = new List<string>();
         public List<string> seenCodexIds = new List<string>();
         public float ambientVolume = 0.58f;
@@ -109,7 +112,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 8,
+                saveVersion = 9,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
@@ -127,6 +130,9 @@ namespace Primordia.Persistence
                 eraStates = eco.ExportAllEraStates(),
                 dashAbilityLevel = eco.DashAbilityLevel,
                 vortexAbilityLevel = eco.VortexAbilityLevel,
+                mutagenicPityStep = Primordia.Gameplay.EcosystemEventManager.Instance != null ? Primordia.Gameplay.EcosystemEventManager.Instance.MutagenicStepIndex : 0,
+                demoEndShown = eco.DemoEndShown,
+                totalPredatorsDevoured = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.TotalDevoured : 0,
                 discoveredCodexIds = BiologicalCodex.ExportIds(),
                 seenCodexIds = BiologicalCodex.ExportSeenIds(),
                 ambientVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,

@@ -13,7 +13,7 @@ Shader "Primordia/PuddleWater"
         _Zone1Radius ("Zone 1 Radius", Float) = 12.5
         _Zone2Radius ("Zone 2 Radius", Float) = 23.0
         _LethalRadius ("Lethal Outer Radius", Float) = 33.5
-        _MaxRadius ("Max Puddle Radius", Float) = 74.0
+        _MaxRadius ("Max Puddle Radius", Float) = 112.0
         _ResistanceFactor ("Resistance Factor", Range(0, 1)) = 0.0
         _MasteryProgress ("Mastery Progress", Range(0, 1)) = 0.0
     }

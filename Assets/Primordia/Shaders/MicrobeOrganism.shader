@@ -6,7 +6,9 @@ Shader "Primordia/MicrobeOrganism"
         _RimColor ("Membrane Fresnel", Color) = (0.098, 0.961, 0.847, 1.0)
         _CoreColor ("Core Emission", Color) = (0.098, 0.961, 0.847, 1.0)
         _WingTipColor ("Wing Tip Gradient", Color) = (0, 0, 0, 0)
+        _TintStrength ("Instance Tint Strength", Range(0, 1)) = 0.92
         _EmissionGain ("Emission Gain (HDR)", Range(0, 3)) = 1.15
+        _MaxHdr ("Max HDR Cap", Range(0.5, 2.5)) = 1.65
         _MitosisPinch ("Mitosis Pinch", Range(0, 1)) = 0.0
         _WobbleAmp ("Organic Wobble", Float) = 0.04
         _PulseBoost ("Pulse Boost", Range(0, 2)) = 0.0
@@ -61,7 +63,9 @@ Shader "Primordia/MicrobeOrganism"
                 float4 _RimColor;
                 float4 _CoreColor;
                 float4 _WingTipColor;
+                float _TintStrength;
                 float _EmissionGain;
+                float _MaxHdr;
                 float _MitosisPinch;
                 float _WobbleAmp;
                 float _PulseBoost;
@@ -115,32 +119,30 @@ Shader "Primordia/MicrobeOrganism"
                 float ndotv = saturate(dot(N, V));
                 float fresnel = pow(1.0 - ndotv, 2.2);
 
-                float boost = _PulseBoost;
+                float boost = _PulseBoost + UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceBoost);
                 float4 instTint = float4(1, 1, 1, 1);
-                #ifdef UNITY_INSTANCING_ENABLED
-                    boost += UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceBoost);
-                    float4 tCol = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceTint);
-                    if (tCol.a > 0.01) instTint = tCol;
-                #endif
+                float4 tCol = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceTint);
+                if (tCol.a > 0.01) instTint = tCol;
 
                 float radialDist = length(IN.localPos * float3(2.2, 2.2, 1.0));
                 float coreMask = exp(-radialDist * radialDist * 6.5);
 
                 // Tinte dominante por especie + gradiente opcional en extremos de aletas (Mantarrayas)
                 float3 tintedMembrane = _MembraneColor.rgb * instTint.rgb * 0.45 + instTint.rgb * 0.88;
-                float3 bodyTint = lerp(_MembraneColor.rgb, tintedMembrane, 0.92);
-                float wingGrad = smoothstep(0.16, 0.68, abs(IN.localPos.x)) * saturate(_WingTipColor.a);
+                float3 bodyTint = lerp(_MembraneColor.rgb, tintedMembrane, saturate(_TintStrength));
+                float wingGrad = smoothstep(0.10, 0.44, abs(IN.localPos.x)) * saturate(_WingTipColor.a);
                 bodyTint = lerp(bodyTint, _WingTipColor.rgb, wingGrad);
-                float3 coreCol = lerp(_CoreColor.rgb, instTint.rgb, 0.72);
-                float hdrGain = (_EmissionGain * 0.85) + boost * 0.45;
+                float3 coreCol = lerp(_CoreColor.rgb, instTint.rgb, 0.45 * saturate(_TintStrength));
+                float hdrGain = (_EmissionGain * 0.85) + boost * 0.40;
 
                 float3 color = bodyTint * (0.58 + 0.56 * ndotv);
-                color += lerp(_RimColor.rgb, instTint.rgb, 0.82 * (1.0 - wingGrad)) * fresnel * (0.95 + boost * 0.30);
-                color += _WingTipColor.rgb * wingGrad * 0.55;
+                color += lerp(_RimColor.rgb, instTint.rgb, 0.75 * saturate(_TintStrength) * (1.0 - wingGrad)) * fresnel * (0.95 + boost * 0.28);
+                color += _WingTipColor.rgb * wingGrad * 0.52;
                 color += coreCol * coreMask * hdrGain;
 
-                // Tope HDR estricto para preservar tono vibrante sin quemar a blanco
-                color = min(color, float3(1.75, 1.75, 1.75));
+                // Tope HDR configurable para preservar tono vibrante sin quemar a blanco
+                float maxHdr = max(0.75, _MaxHdr);
+                color = min(color, float3(maxHdr, maxHdr, maxHdr));
 
                 float coreOpacity = saturate(dot(_CoreColor.rgb, float3(1.0, 1.0, 1.0)));
                 float alpha = saturate(_MembraneColor.a * 0.88 + fresnel * 0.42 + coreMask * 0.30 * coreOpacity);

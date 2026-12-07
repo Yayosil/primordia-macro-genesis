@@ -90,7 +90,7 @@ Shader "Primordia/DiegeticAbilityArc"
 
                 float spanAa = max(0.025, fwidth(uSpan) * 1.5);
                 float arcMask = smoothstep(-spanAa, spanAa + 0.03, uSpan) * smoothstep(1.0 + spanAa, 0.97 - spanAa, uSpan);
-                float endTaper = sin(saturate(uSpan) * 3.14159265);
+                float endTaper = max(0.0, sin(saturate(uSpan) * 3.14159265));
                 float midR = (_InnerRadius + _OuterRadius) * 0.5;
                 float rAa = max(0.008, fwidth(r) * 1.35);
                 float halfW = (_OuterRadius - _InnerRadius) * 0.5 * lerp(0.32, 1.0, pow(endTaper, 0.55)) + rAa;
@@ -100,10 +100,12 @@ Shader "Primordia/DiegeticAbilityArc"
 
                 float fillEdge = smoothstep(_FillAmount + spanAa, _FillAmount - spanAa, uSpan) * step(0.005, _FillAmount);
                 float flow = 0.86 + 0.14 * sin(uSpan * 18.0 - _Time.y * 4.5);
-                float tipSpark = exp(-pow((uSpan - _FillAmount) * 18.0, 2.0)) * step(0.02, _FillAmount) * (1.0 - step(0.985, _FillAmount));
+                float dTip = (uSpan - _FillAmount) * 18.0;
+                float tipSpark = exp(-(dTip * dTip)) * step(0.02, _FillAmount) * (1.0 - step(0.985, _FillAmount));
 
                 float glintPos = 1.0 - _ReadyGlint;
-                float glintSweep = exp(-pow((uSpan - glintPos) * 7.5, 2.0)) * _ReadyGlint * 1.45;
+                float dGlint = (uSpan - glintPos) * 7.5;
+                float glintSweep = exp(-(dGlint * dGlint)) * _ReadyGlint * 1.45;
                 float glintFlash = _ReadyGlint * 0.55;
 
                 float3 col = lerp(_TrackColor.rgb, _Color.rgb * flow, fillEdge);

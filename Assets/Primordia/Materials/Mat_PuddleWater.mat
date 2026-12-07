@@ -27,7 +27,7 @@ Material:
     m_Floats:
     - _LethalRadius: 32.5
     - _MasteryProgress: 0
-    - _MaxRadius: 74
+    - _MaxRadius: 112
     - _PulseProgress: -1
     - _PulseRadius: 16
     - _Purity: 0.35

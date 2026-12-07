@@ -210,6 +210,7 @@ namespace Primordia.Gameplay
             public float angularSpeed;
             public float phase;
             public float wakeTimer;
+            public float overloadTimer;
         }
 
         private sealed class Orb
@@ -298,6 +299,17 @@ namespace Primordia.Gameplay
                 for (int i = 0; i < _orbs.Count; i++) if (_orbs[i].active) c++;
                 return c;
             }
+        }
+
+        public void RestoreTotalDevoured(int count)
+        {
+            TotalDevoured = Mathf.Max(0, count);
+        }
+
+        public void ResetRunStats()
+        {
+            TotalDevoured = 0;
+            TotalHitsTaken = 0;
         }
 
         public event Action<string, Vector3, Color> PopupRequested;
@@ -962,6 +974,7 @@ namespace Primordia.Gameplay
             act.areaChargeTimer = 0f;
             act.areaDischargeTimer = 0f;
             act.areaDamageApplied = false;
+            act.overloadTimer = 0f;
             if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
 
             act.medusaRig.SetActive(!prof.isSegmentedArthropod);
@@ -1512,16 +1525,51 @@ namespace Primordia.Gameplay
         {
             if (!act.active || act.profile == null) return;
 
+            if (act.overloadTimer > 0f)
+                act.overloadTimer = Mathf.Max(0f, act.overloadTimer - dt);
+
             bool charging = act.areaChargeTimer > 0f;
             bool discharging = act.areaDischargeTimer > 0f;
-            float speedScale = charging ? 0.38f : (discharging ? 0.55f : 1.0f);
+            float overloadSpeedMult = act.overloadTimer > 0f ? 1.32f : 1.0f;
+            float speedScale = (charging ? 0.38f : (discharging ? 0.55f : 1.0f)) * overloadSpeedMult;
 
-            act.angle += act.angularSpeed * speedScale * dt;
             Vector3 prevPos = act.tf.position;
-            Vector3 targetPos = EvaluateLeviathanPath(act, act.angle);
-            Vector3 moveDelta = targetPos - prevPos;
+            EcosystemEventManager evt = EcosystemEventManager.Instance;
+            bool huntNucleus = evt != null && evt.HasActiveMutagenicNucleus;
+            Vector3 targetPos;
+
+            if (huntNucleus)
+            {
+                Vector3 nuc = evt.MutagenicNucleusWorldPos;
+                targetPos = new Vector3(nuc.x, PlaneY + 0.58f + Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f, nuc.z);
+                Vector3 toNuc = targetPos - prevPos;
+                toNuc.y = 0f;
+                float moveSpeed = Mathf.Max(2.2f, act.profile.cruiseSpeed) * speedScale * 0.94f;
+                Vector3 step = toNuc.magnitude > 0.05f ? toNuc.normalized * (moveSpeed * dt) : Vector3.zero;
+                if (step.magnitude > toNuc.magnitude) step = toNuc;
+                act.tf.position = new Vector3(prevPos.x + step.x, targetPos.y, prevPos.z + step.z);
+                act.angle = Mathf.Atan2(act.tf.position.z, act.tf.position.x);
+
+                Vector3 mouthPos = act.profile.isSegmentedArthropod
+                    ? (act.headTf != null ? act.headTf.position : act.tf.position)
+                    : (act.medusaBell != null ? act.medusaBell.position : act.tf.position);
+                float consumeDist = Vector2.Distance(new Vector2(mouthPos.x, mouthPos.z), new Vector2(nuc.x, nuc.z));
+                if (consumeDist <= (act.profile.isSegmentedArthropod ? 4.4f : 3.8f))
+                {
+                    if (evt.ConsumeMutagenicByLeviathan(mouthPos))
+                        act.overloadTimer = 4.0f;
+                }
+            }
+            else
+            {
+                act.angle += act.angularSpeed * speedScale * dt;
+                targetPos = EvaluateLeviathanPath(act, act.angle);
+                Vector3 blendedXZ = Vector3.Lerp(prevPos, targetPos, 1f - Mathf.Exp(-3.4f * dt));
+                act.tf.position = new Vector3(blendedXZ.x, targetPos.y, blendedXZ.z);
+            }
+
+            Vector3 moveDelta = act.tf.position - prevPos;
             moveDelta.y = 0f;
-            act.tf.position = targetPos;
 
             if (moveDelta.sqrMagnitude > 0.0001f)
             {
@@ -1620,6 +1668,7 @@ namespace Primordia.Gameplay
             Color cPrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell;
             Color cRib = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib;
             Color cTrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle;
+            float overload01 = Mathf.Clamp01(act.overloadTimer / 4.0f);
 
             for (int i = 0; i < act.bodyRenderers.Count; i++)
             {
@@ -1628,8 +1677,13 @@ namespace Primordia.Gameplay
                 float u = i / (float)Mathf.Max(1, act.bodyRenderers.Count);
                 float pulseWave = 0.5f + 0.5f * Mathf.Sin(t * 3.8f - u * 6.0f);
                 Color segCol = Color.Lerp(cPrim, Color.Lerp(cRib, cTrim, u), pulseWave * 0.75f);
+                if (overload01 > 0.01f)
+                {
+                    Color overCol = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.Hex("#FF4AD8"), 0.5f + 0.5f * Mathf.Sin(t * 9f - u * 5f));
+                    segCol = Color.Lerp(segCol, overCol, overload01 * 0.75f);
+                }
                 act.mpb.SetColor("_InstanceTint", segCol);
-                act.mpb.SetFloat("_InstanceBoost", 0.55f + pulseWave * 0.45f);
+                act.mpb.SetFloat("_InstanceBoost", 0.55f + pulseWave * 0.45f + overload01 * 0.52f);
                 mr.SetPropertyBlock(act.mpb);
             }
 

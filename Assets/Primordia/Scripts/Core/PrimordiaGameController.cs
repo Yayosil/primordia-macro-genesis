@@ -16,12 +16,14 @@ namespace Primordia.Core
         Playing = 1,
         Paused = 2,
         Bichopedia = 3,
-        LevelUpChoice = 4
+        LevelUpChoice = 4,
+        MutagenicChoice = 5,
+        DemoEnd = 6
     }
 
     /// <summary>
     /// Controlador principal 100% PC de PRIMORDIA: Macro-Genesis.
-    /// Gestiona estados, progresion XP por nivel con pausa de cartas pasivas, autoguardado local, pausa [ESC], Ascension en Nvl 45 y atajos de Director ([1]/[2]/F5/F6/F7/F8/F9/F10).
+    /// Gestiona estados, progresion XP por nivel, Nucleos Mutagenicos, autoguardado local, pausa [ESC], Ascension en Nvl 45 y Fin de la Demo.
     /// </summary>
     [DefaultExecutionOrder(-90)]
     public class PrimordiaGameController : MonoBehaviour
@@ -31,6 +33,7 @@ namespace Primordia.Core
         public PrimordiaMode Mode { get; private set; } = PrimordiaMode.Title;
         public bool IsLevelUpDeferred { get; private set; }
         public bool DevModeEnabled { get; private set; }
+        private bool _demoEndPending;
 
         public event Action<PrimordiaMode> ModeChanged;
         public event Action<bool> DevModeChanged;
@@ -64,7 +67,10 @@ namespace Primordia.Core
                     save.scale1EraLevel, save.scale1LevelXp, save.scale1SkillPoints,
                     save.scale2EraLevel, save.scale2LevelXp, save.scale2SkillPoints,
                     save.scale1Overflow, save.scale2Overflow,
-                    save.eraStates);
+                    save.eraStates,
+                    save.demoEndShown);
+                EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
+                PredatorManager.Instance?.RestoreTotalDevoured(save.totalPredatorsDevoured);
                 if (PrimordiaAudio.Instance != null)
                 {
                     PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
@@ -86,8 +92,17 @@ namespace Primordia.Core
         {
             if (Mode != PrimordiaMode.Playing && Mode != PrimordiaMode.LevelUpChoice) return;
             PrimordiaAudio.Instance?.PlayLevelUpFanfare();
+            if (EconomyManager.Instance != null && EconomyManager.Instance.ShouldTriggerDemoEnd)
+            {
+                EconomyManager.Instance.MarkDemoEndShown();
+                SaveSystem.Instance?.SaveNow();
+                _demoEndPending = true;
+            }
             if (IsLevelUpDeferred && Mode == PrimordiaMode.Playing)
+            {
+                if (_demoEndPending) OpenDemoEndScreen();
                 return;
+            }
 
             IsLevelUpDeferred = false;
             Mode = PrimordiaMode.LevelUpChoice;
@@ -103,6 +118,7 @@ namespace Primordia.Core
             Time.timeScale = 1f;
             PrimordiaAudio.Instance?.PlayUiClick();
             ModeChanged?.Invoke(Mode);
+            if (_demoEndPending) OpenDemoEndScreen();
         }
 
         public void OpenDeferredLevelUpModal()
@@ -116,8 +132,60 @@ namespace Primordia.Core
             ModeChanged?.Invoke(Mode);
         }
 
+        public void OpenMutagenicChoiceModal()
+        {
+            if (Mode != PrimordiaMode.Playing) return;
+            Mode = PrimordiaMode.MutagenicChoice;
+            Time.timeScale = 0f;
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void CompleteMutagenicChoice()
+        {
+            if (Mode != PrimordiaMode.MutagenicChoice) return;
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            ModeChanged?.Invoke(Mode);
+            if (_demoEndPending) OpenDemoEndScreen();
+        }
+
+        public void OpenDemoEndScreen()
+        {
+            _demoEndPending = false;
+            if (EconomyManager.Instance != null && !EconomyManager.Instance.DemoEndShown)
+            {
+                EconomyManager.Instance.MarkDemoEndShown();
+                SaveSystem.Instance?.SaveNow();
+            }
+            Mode = PrimordiaMode.DemoEnd;
+            Time.timeScale = 0f;
+            PrimordiaAudio.Instance?.PlayDemoEndFanfare();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void ContinueExploringAfterDemoEnd()
+        {
+            if (Mode != PrimordiaMode.DemoEnd) return;
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void QuitGame()
+        {
+            SaveSystem.Instance?.SaveNow();
+            PrimordiaAudio.Instance?.PlayUiClick();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
         public void ToggleDevMode()
         {
+            if (!Application.isEditor && !Debug.isDebugBuild) return;
             DevModeEnabled = !DevModeEnabled;
             PrimordiaAudio.Instance?.PlayUiClick();
             DevModeChanged?.Invoke(DevModeEnabled);
@@ -137,6 +205,7 @@ namespace Primordia.Core
             Mode = PrimordiaMode.Playing;
             Time.timeScale = 1f;
             ModeChanged?.Invoke(Mode);
+            if (_demoEndPending) OpenDemoEndScreen();
         }
 
         private void Update()
@@ -144,7 +213,11 @@ namespace Primordia.Core
             HandleKeyboardShortcuts();
 
             if (Mode == PrimordiaMode.Playing)
+            {
                 EconomyManager.Instance?.TickPlayTime(Time.deltaTime);
+                if (_demoEndPending || (EconomyManager.Instance != null && EconomyManager.Instance.ShouldTriggerDemoEnd))
+                    OpenDemoEndScreen();
+            }
         }
 
         public void BeginGenesis()
@@ -217,6 +290,9 @@ namespace Primordia.Core
             SaveSystem.Instance?.DeleteSaveFile();
             BiologicalCodex.Reset();
             EconomyManager.Instance?.ResetRun();
+            PredatorManager.Instance?.ResetRunStats();
+            EcosystemEventManager.Instance?.RestoreMutagenicStep(0);
+            _demoEndPending = false;
             Time.timeScale = 1f;
             Scene active = SceneManager.GetActiveScene();
             SceneManager.LoadScene(active.buildIndex);
@@ -246,7 +322,7 @@ namespace Primordia.Core
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
-            if (kb.f12Key.wasPressedThisFrame)
+            if (kb.f12Key.wasPressedThisFrame && (Application.isEditor || Debug.isDebugBuild))
             {
                 ToggleDevMode();
                 return;
@@ -268,6 +344,11 @@ namespace Primordia.Core
 
             if (kb.escapeKey.wasPressedThisFrame)
             {
+                if (Mode == PrimordiaMode.DemoEnd)
+                {
+                    ContinueExploringAfterDemoEnd();
+                    return;
+                }
                 if (Mode == PrimordiaMode.LevelUpChoice)
                 {
                     DeferLevelUpChoice();
@@ -291,6 +372,15 @@ namespace Primordia.Core
                 return;
             }
 
+            if (Mode == PrimordiaMode.MutagenicChoice)
+            {
+                if (kb.digit1Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectMutagenicCard(0);
+                else if (kb.digit2Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectMutagenicCard(1);
+                return;
+            }
+
             if (Mode == PrimordiaMode.LevelUpChoice)
             {
                 if (kb.digit1Key.wasPressedThisFrame)
@@ -302,7 +392,7 @@ namespace Primordia.Core
                 return;
             }
 
-            if (Mode == PrimordiaMode.Playing)
+            if ((Application.isEditor || Debug.isDebugBuild) && Mode == PrimordiaMode.Playing)
             {
                 if (DevModeEnabled)
                 {
@@ -314,7 +404,12 @@ namespace Primordia.Core
 
                 if (DevModeEnabled || Application.isEditor)
                 {
-                    if (kb.f5Key.wasPressedThisFrame)
+                    if (kb.f4Key.wasPressedThisFrame)
+                    {
+                        EcosystemEventManager.Instance?.SpawnMutagenicNucleusDebug();
+                        PrimordiaAudio.Instance?.PlayUiClick();
+                    }
+                    else if (kb.f5Key.wasPressedThisFrame)
                     {
                         PredatorManager.Instance?.SpawnLeviathanDebug();
                         PrimordiaAudio.Instance?.PlayUiClick();

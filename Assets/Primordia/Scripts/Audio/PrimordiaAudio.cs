@@ -61,6 +61,10 @@ namespace Primordia.Audio
         private AudioClip _lethalWarningClip;
         private AudioClip _lethalLysisClip;
         private AudioClip _abilityGlintClip;
+        private AudioClip _mutagenicSpawnClip;
+        private AudioClip _mutagenicPickupClip;
+        private AudioClip _leviathanDevourMutagenicClip;
+        private AudioClip _demoEndFanfareClip;
         private float _lastPopTime;
         private float _lastAllyPopTime;
 
@@ -339,6 +343,34 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_abilityGlintClip, 0.34f * sfxVolume);
         }
 
+        public void PlayMutagenicSpawn()
+        {
+            if (_muted || _sfxSource == null || _mutagenicSpawnClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_mutagenicSpawnClip, 0.88f * sfxVolume);
+        }
+
+        public void PlayMutagenicPickup()
+        {
+            if (_muted || _sfxSource == null || _mutagenicPickupClip == null) return;
+            _sfxSource.pitch = 1.02f;
+            _sfxSource.PlayOneShot(_mutagenicPickupClip, 0.90f * sfxVolume);
+        }
+
+        public void PlayLeviathanMutagenicDevour()
+        {
+            if (_muted || _sfxSource == null || _leviathanDevourMutagenicClip == null) return;
+            _sfxSource.pitch = 0.94f;
+            _sfxSource.PlayOneShot(_leviathanDevourMutagenicClip, 0.96f * sfxVolume);
+        }
+
+        public void PlayDemoEndFanfare()
+        {
+            if (_muted || _sfxSource == null || _demoEndFanfareClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_demoEndFanfareClip, 0.92f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -377,6 +409,10 @@ namespace Primordia.Audio
             _lethalWarningClip = CreateLethalWarningClip("Primordia_LethalWarn", sr, 0.24f);
             _lethalLysisClip = CreateLethalLysisClip("Primordia_LethalLysis", sr, 0.72f);
             _abilityGlintClip = CreatePentatonicDroplet("Primordia_AbilityGlint", sr, 783.99f, 0.16f, warm: false);
+            _mutagenicSpawnClip = CreateHarmonicPad("Primordia_MutagenicSpawn", sr, new[] { 329.63f, 440.00f, 659.25f, 880.00f }, 0.92f);
+            _mutagenicPickupClip = CreateHarmonicPad("Primordia_MutagenicPickup", sr, new[] { 392.00f, 523.25f, 659.25f, 783.99f }, 0.72f);
+            _leviathanDevourMutagenicClip = CreateLeviathanCallClip("Primordia_LeviathanMutagenicDevour", sr, 1.55f);
+            _demoEndFanfareClip = CreateHarmonicPad("Primordia_DemoEndFanfare", sr, new[] { 261.63f, 329.63f, 392.00f, 523.25f, 659.25f }, 1.65f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)

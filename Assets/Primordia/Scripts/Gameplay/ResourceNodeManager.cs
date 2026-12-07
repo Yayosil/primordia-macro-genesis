@@ -83,6 +83,7 @@ namespace Primordia.Gameplay
         private Mesh _jellyBellMesh;
         private Mesh _mantaMesh;
         private Material _nodeMaterial;
+        [SerializeField] private Material mantaMaterial;
         private Material _mantaMaterial;
         private Material _haloSoftMaterial;
         private Material _trailMaterial;
@@ -127,24 +128,36 @@ namespace Primordia.Gameplay
             _jellyBellMesh = jellyBellMesh;
             _mantaMesh = mantaMesh;
             _nodeMaterial = nodeMat;
-            if (mantaMat != null) _mantaMaterial = mantaMat;
+            if (mantaMat != null)
+            {
+                mantaMaterial = mantaMat;
+                _mantaMaterial = mantaMat;
+            }
+            else if (mantaMaterial != null)
+            {
+                _mantaMaterial = mantaMaterial;
+            }
             EnsureSupportMaterials();
             BuildPools();
         }
 
         private void EnsureSupportMaterials()
         {
+            if (_mantaMaterial == null && mantaMaterial != null)
+                _mantaMaterial = mantaMaterial;
             if (_mantaMaterial == null)
             {
                 Shader org = Shader.Find("Primordia/MicrobeOrganism");
                 if (org != null)
                 {
                     _mantaMaterial = new Material(org) { enableInstancing = true };
-                    _mantaMaterial.SetColor("_MembraneColor", new Color(0.04f, 0.42f, 0.56f, 0.78f));
-                    _mantaMaterial.SetColor("_RimColor", new Color(0.62f, 0.36f, 0.98f, 1.0f));
-                    _mantaMaterial.SetColor("_CoreColor", new Color(0.14f, 0.92f, 0.86f, 1.0f));
-                    _mantaMaterial.SetColor("_WingTipColor", new Color(0.52f, 0.28f, 0.96f, 0.85f));
-                    _mantaMaterial.SetFloat("_EmissionGain", 0.70f);
+                    _mantaMaterial.SetColor("_MembraneColor", new Color(0.02f, 0.34f, 0.46f, 0.82f));
+                    _mantaMaterial.SetColor("_RimColor", new Color(0.56f, 0.28f, 0.98f, 1.0f));
+                    _mantaMaterial.SetColor("_CoreColor", new Color(0.04f, 0.72f, 0.76f, 1.0f));
+                    _mantaMaterial.SetColor("_WingTipColor", new Color(0.54f, 0.24f, 0.98f, 1.0f));
+                    _mantaMaterial.SetFloat("_TintStrength", 0.18f);
+                    _mantaMaterial.SetFloat("_EmissionGain", 0.42f);
+                    _mantaMaterial.SetFloat("_MaxHdr", 1.05f);
                     _mantaMaterial.SetFloat("_WobbleAmp", 0.025f);
                 }
             }
@@ -844,12 +857,20 @@ namespace Primordia.Gameplay
                 }
                 else
                 {
-                    // Mantarraya Abisal bioluminiscente cian/turquesa con puntas violeta-aguamarina
+                    // Mantarraya Abisal bioluminiscente cian/turquesa translucida con puntas violeta-aguamarina
                     ally.mr.sharedMaterial = _mantaMaterial != null ? _mantaMaterial : _nodeMaterial;
                     ally.mf.sharedMesh = _mantaMesh;
                     if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
-                    ally.mpb.SetColor("_InstanceTint", new Color(0.16f, 0.92f, 0.88f, 1f));
-                    ally.mpb.SetFloat("_InstanceBoost", 0.48f);
+                    ally.mpb.SetColor("_InstanceTint", new Color(0.08f, 0.74f, 0.82f, 1f));
+                    ally.mpb.SetFloat("_InstanceBoost", 0.12f);
+                    if (ally.trail != null)
+                    {
+                        var g = new Gradient();
+                        g.SetKeys(
+                            new[] { new GradientColorKey(new Color(0.10f, 0.86f, 0.88f), 0f), new GradientColorKey(new Color(0.54f, 0.26f, 0.96f), 1f) },
+                            new[] { new GradientAlphaKey(0.62f, 0f), new GradientAlphaKey(0f, 1f) });
+                        ally.trail.colorGradient = g;
+                    }
                     BiologicalCodex.Discover("a_manta");
                 }
             }

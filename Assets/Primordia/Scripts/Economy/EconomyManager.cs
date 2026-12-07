@@ -120,6 +120,15 @@ namespace Primordia.Economy
         public bool CanUpgradeDash => DashAbilityLevel < MaxAbilityLevel && PendingSkillPoints > 0;
         public bool CanUpgradeVortex => CurrentScaleIndex >= 2 && VortexAbilityLevel < MaxAbilityLevel && PendingSkillPoints > 0;
 
+        public bool DemoEndShown { get; private set; }
+
+        public void MarkDemoEndShown()
+        {
+            DemoEndShown = true;
+        }
+
+        public bool ShouldTriggerDemoEnd => CurrentScaleIndex == 2 && EraLevel >= AscensionTargetLevel && !DemoEndShown;
+
         public event Action<bool, int> AbilityUpgraded;
         public event Action<int> LevelUpTriggered;
 
@@ -165,6 +174,36 @@ namespace Primordia.Economy
         public bool TryUpgradeDash() => TrySpendSkillPointOnDash();
 
         public bool TryUpgradeVortex() => TrySpendSkillPointOnVortex();
+
+        public bool GrantMutagenicDashUpgrade()
+        {
+            if (DashAbilityLevel >= MaxAbilityLevel) return false;
+            DashAbilityLevel++;
+            AbilityUpgraded?.Invoke(false, DashAbilityLevel);
+            EconomyUpdated?.Invoke();
+            return true;
+        }
+
+        public bool GrantMutagenicVortexUpgrade()
+        {
+            if (CurrentScaleIndex < 2 || VortexAbilityLevel >= MaxAbilityLevel) return false;
+            VortexAbilityLevel++;
+            AbilityUpgraded?.Invoke(true, VortexAbilityLevel);
+            EconomyUpdated?.Invoke();
+            return true;
+        }
+
+        public void GrantMutagenicMaxFallbackReward()
+        {
+            double xpBurst = Math.Max(40.0, CurrentLevelXpRequired * 0.45);
+            _flowCharge = 1.0f;
+            _flowWindowRemaining = FlowWindowSeconds;
+            Biomass += xpBurst;
+            TotalBiomass += xpBurst;
+            AddXpInternal(xpBurst, triggerModal: true);
+            RecordAdaptiveXp(xpBurst);
+            EconomyUpdated?.Invoke();
+        }
 
         public bool TrySpendSkillPointOnDash()
         {
@@ -1267,13 +1306,15 @@ namespace Primordia.Economy
             int s2SkillPoints = 0,
             int[] s1Overflow = null,
             int[] s2Overflow = null,
-            List<EraRuntimeState> extraEraStates = null)
+            List<EraRuntimeState> extraEraStates = null,
+            bool demoEndShown = false)
         {
             Biomass = Math.Max(0.0, biomass);
             TotalBiomass = Math.Max(Biomass, totalBiomass);
             TotalPlayTimeSeconds = Mathf.Max(0f, playTimeSeconds);
             DashAbilityLevel = Mathf.Clamp(dashAbilityLevel <= 0 ? 1 : dashAbilityLevel, 1, MaxAbilityLevel);
             VortexAbilityLevel = Mathf.Clamp(vortexAbilityLevel <= 0 ? 1 : vortexAbilityLevel, 1, MaxAbilityLevel);
+            DemoEndShown = demoEndShown;
 
             _eraStates.Clear();
             EraRuntimeState st1 = GetEraState(1);
@@ -1362,6 +1403,7 @@ namespace Primordia.Economy
             CurrentScaleIndex = 1;
             DashAbilityLevel = 1;
             VortexAbilityLevel = 1;
+            DemoEndShown = false;
             _eraStates.Clear();
             GetEraState(1);
             GetEraState(2);

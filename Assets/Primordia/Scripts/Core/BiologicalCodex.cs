@@ -9,7 +9,8 @@ namespace Primordia.Core
         Food = 1,
         Symbionts = 2,
         Predators = 3,
-        Leviathans = 4
+        Leviathans = 4,
+        Guide = 5
     }
 
     public enum EcologicalRole
@@ -18,7 +19,8 @@ namespace Primordia.Core
         FoodNutrient = 1,
         HarmlessAlly = 2,
         PredatorThreat = 3,
-        ColossalThreat = 4
+        ColossalThreat = 4,
+        GuideMechanic = 5
     }
 
     public sealed class CodexEntry
@@ -33,6 +35,7 @@ namespace Primordia.Core
         public readonly string EmblemHex;
         public readonly string ScientificFact;
         public readonly string LockedPlaceholder;
+        public readonly bool IsAlwaysUnlocked;
 
         public CodexEntry(
             string id,
@@ -44,7 +47,8 @@ namespace Primordia.Core
             EcologicalRole role,
             string emblemHex,
             string fact,
-            string locked = "[??? — Organismo aún no avistado]")
+            string locked = "[??? — Organismo aún no avistado]",
+            bool isAlwaysUnlocked = false)
         {
             Id = id;
             Title = title;
@@ -56,6 +60,7 @@ namespace Primordia.Core
             EmblemHex = emblemHex;
             ScientificFact = fact;
             LockedPlaceholder = locked;
+            IsAlwaysUnlocked = isAlwaysUnlocked;
         }
     }
 
@@ -122,6 +127,10 @@ namespace Primordia.Core
                 "f_spore_current", "Corriente de Esporas", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#38BDF8",
                 "Flujo laminar efímero que arrastra esporas de ARN y Plásmidos por toda la arena para multiplicar tu racha."),
+            new CodexEntry(
+                "f_mutagenic_nucleus", "Núcleo Mutagénico", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#FF6BF2",
+                "Cristal bioenergético dorado-magenta que aparece cada 30s con probabilidad creciente (10% → 80%). Recógelo antes que los Leviatanes para mejorar tus habilidades activas."),
 
             // 3. SIMBIONTES (5 aliados y fauna inofensiva)
             new CodexEntry(
@@ -171,14 +180,60 @@ namespace Primordia.Core
             new CodexEntry(
                 "l2_eurypterid_colossus", "Coloso Eurípterido", "ERA II", 2, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#8C3BFF",
-                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. Patrulla el charco sin perseguir, daña XP del nivel actual y es invulnerable.")
+                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. Patrulla el charco sin perseguir, daña XP del nivel actual y es invulnerable."),
+
+            // 6. GUÍA Y HABILIDADES (7 fichas desbloqueadas desde el inicio)
+            new CodexEntry(
+                "g_movement", "Movimiento y Absorción", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#1FFFD5",
+                "Desplázate con WASD, Flechas o Clic izquierdo sostenido. Tu aura bioeléctrica atrae con filamentos las moléculas de ATP, ARN y Plásmidos cercanas.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_flow", "Flujo Metabólico (x1.0 → x2.5)", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#38BDF8",
+                "Encadena recolecciones seguidas sin dejar caer el temporizador para cargar el Flujo hasta x2.5 y multiplicar toda la XP obtenida.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_dash", "Impulso Flagelar [SHIFT]", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#4DFF88",
+                "El arco esmeralda alrededor de tu organismo indica su carga. Al lanzarte ganas velocidad frontal y, desde Nivel 7+, generas proa capaz de aturdir y empujar depredadores.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_vortex", "Vórtice de Absorción [ESPACIO]", "GUÍA · ERA II", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#FF4AD8",
+                "Desbloqueado al ascender a Era II. Desata una espiral bioluminiscente que absorbe nutrientes en masa y vuelve vulnerables a los depredadores atrapados.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_mutagenic", "Núcleos Mutagénicos vs. Leviatanes", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#FFD166",
+                "Cada 30s puede brotar un Núcleo Mutagénico (10% → 20% → 40% → 80%). Los Leviatanes cambiarán su ruta para devorarlo: ¡alcánzalo primero para subir tus habilidades activas!",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_predators", "Depredadores y Fase Ápice", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#FF5E2B",
+                "Esquiva las embestidas telegrafiadas o recupera rápido tus orbes dorados tras recibir un golpe. Al alcanzar tu 4ta evolución en la Era te vuelves Ápice y puedes devorarlos.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_lethal", "Zonas Letales Exteriores", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#F43F5E",
+                "Salir más allá de la periferia expone tu membrana a Desecación UV (Era I) o Corrosión Anóxica (Era II). Si tu integridad cae a 0%, reaparecerás a salvo en el centro.",
+                isAlwaysUnlocked: true)
         };
 
         private static readonly HashSet<string> DiscoveredIds = new HashSet<string> { "s1_coacervate" };
         private static readonly HashSet<string> SeenIds = new HashSet<string> { "s1_coacervate" };
 
         public static IReadOnlyList<CodexEntry> Entries => EntriesList;
-        public static int TotalCount => EntriesList.Count;
+        public static int TotalCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < EntriesList.Count; i++)
+                    if (!EntriesList[i].IsAlwaysUnlocked) count++;
+                return count;
+            }
+        }
         public static int DiscoveredCount => DiscoveredIds.Count;
 
         public static int UnseenCount
@@ -198,8 +253,14 @@ namespace Primordia.Core
         public static event Action CodexUpdated;
         public static event Action<CodexEntry> EntryDiscovered;
 
-        public static bool IsDiscovered(string id) => !string.IsNullOrEmpty(id) && DiscoveredIds.Contains(id);
-        public static bool IsUnseen(string id) => IsDiscovered(id) && !SeenIds.Contains(id);
+        public static bool IsDiscovered(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            CodexEntry entry = GetEntry(id);
+            if (entry != null && entry.IsAlwaysUnlocked) return true;
+            return DiscoveredIds.Contains(id);
+        }
+        public static bool IsUnseen(string id) => DiscoveredIds.Contains(id) && !SeenIds.Contains(id);
 
         public static CodexEntry GetEntry(string id)
         {
@@ -244,6 +305,7 @@ namespace Primordia.Core
                 BichopediaCategory.Symbionts => "SIMBIONTES",
                 BichopediaCategory.Predators => "DEPREDADORES",
                 BichopediaCategory.Leviathans => "LEVIATANES",
+                BichopediaCategory.Guide => "GUÍA Y HABILIDADES",
                 _ => "BICHOPEDIA"
             };
         }
