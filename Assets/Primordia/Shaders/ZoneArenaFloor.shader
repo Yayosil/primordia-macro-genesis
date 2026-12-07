@@ -12,6 +12,7 @@ Shader "Primordia/ZoneArenaFloor"
         _Zone2Radius ("Zone 2 Radius", Float) = 18.5
         _MaxRadius ("Max Arena Radius", Float) = 28.5
         _ResistanceFactor ("Resistance Factor", Range(0, 1)) = 0.0
+        _MasteryProgress ("Mastery Progress", Range(0, 1)) = 0.0
     }
 
     SubShader
@@ -71,6 +72,7 @@ Shader "Primordia/ZoneArenaFloor"
                 float _Zone2Radius;
                 float _MaxRadius;
                 float _ResistanceFactor;
+                float _MasteryProgress;
             CBUFFER_END
 
             float hash21(float2 p)
@@ -145,7 +147,9 @@ Shader "Primordia/ZoneArenaFloor"
                 float3 toxicBase = lerp(_ToxicAmber.rgb, _ToxicAcid.rgb, fbmDetail);
                 toxicBase = lerp(toxicBase, _MidColor.rgb * 0.9, _ResistanceFactor * 0.28);
 
-                float3 zoneCol = lerp(_SafeColor.rgb, _MidColor.rgb, midBlend);
+                float3 safeClear = lerp(_SafeColor.rgb, _SafeColor.rgb * float3(1.10, 1.32, 1.36), _MasteryProgress);
+                float3 midClear = lerp(_MidColor.rgb, _MidColor.rgb * float3(1.08, 1.30, 1.24), _MasteryProgress);
+                float3 zoneCol = lerp(safeClear, midClear, midBlend);
                 zoneCol = lerp(zoneCol, toxicBase, toxicBlend);
 
                 float texShade = 0.72 + 0.56 * dot(tex.rgb, float3(0.33, 0.34, 0.33));
@@ -155,7 +159,7 @@ Shader "Primordia/ZoneArenaFloor"
                 float ndotl = saturate(dot(normalize(IN.normalWS), normalize(mainLight.direction)));
                 col *= (0.76 + 0.30 * ndotl);
 
-                col += _CausticColor.rgb * (caustics * 0.24);
+                col += _CausticColor.rgb * (caustics * lerp(0.24, 0.36, _MasteryProgress));
                 col += _ToxicAcid.rgb * (bubbleHighlight * 0.36);
 
                 // Transparencia equilibrada para ver capa de paralaje sumergida (Y = -2.5..-6.0)

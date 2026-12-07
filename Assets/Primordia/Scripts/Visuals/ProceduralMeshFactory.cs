@@ -163,9 +163,10 @@ namespace Primordia.Visuals
         {
             var mesh = new Mesh { name = $"Proc_PetriShard_{seed:F1}" };
             var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            // Arcos exteriores e interiores con borde superior fracturado irregular
+            // Arcos exteriores e interiores con borde superior fracturado irregular y UVs limpios
             for (int i = 0; i <= steps; i++)
             {
                 float t = i / (float)steps;
@@ -176,12 +177,12 @@ namespace Primordia.Visuals
                 // Fractura con picos suaves y caida en los extremos
                 float endTaper = Mathf.Sin(t * Mathf.PI);
                 float jag = 0.55f + 0.45f * Mathf.Sin(t * 9.5f + seed * 3.1f) * Mathf.Cos(t * 4.2f - seed);
-                float h = Mathf.Max(0.18f, baseHeight * (0.38f + 0.62f * endTaper * jag));
+                float h = Mathf.Max(0.22f, baseHeight * (0.38f + 0.62f * endTaper * jag));
 
-                verts.Add(new Vector3(ca * innerR, 0f, sa * innerR));
-                verts.Add(new Vector3(ca * outerR, 0f, sa * outerR));
-                verts.Add(new Vector3(ca * outerR, h, sa * outerR));
-                verts.Add(new Vector3(ca * innerR, h, sa * innerR));
+                verts.Add(new Vector3(ca * innerR, 0f, sa * innerR)); uvs.Add(new Vector2(t, 0f));
+                verts.Add(new Vector3(ca * outerR, 0f, sa * outerR)); uvs.Add(new Vector2(t, 0.35f));
+                verts.Add(new Vector3(ca * outerR, h, sa * outerR));  uvs.Add(new Vector2(t, 0.70f));
+                verts.Add(new Vector3(ca * innerR, h, sa * innerR));  uvs.Add(new Vector2(t, 1.0f));
             }
 
             for (int i = 0; i < steps; i++)
@@ -207,6 +208,7 @@ namespace Primordia.Visuals
             tris.Add(last + 0); tris.Add(last + 3); tris.Add(last + 2);
 
             mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
@@ -682,6 +684,175 @@ namespace Primordia.Visuals
                 {
                     tris.Add(r0 + sl); tris.Add(r0 + sl + 1); tris.Add(r1 + sl + 1);
                     tris.Add(r0 + sl); tris.Add(r1 + sl + 1); tris.Add(r1 + sl);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Orilla perimetral continua en 360° de hormigon agrietado y humedo alrededor del charco,
+        /// rompiendo la silueta de plato circular con entrantes y salientes organicos.
+        /// </summary>
+        public static Mesh CreateIrregularShorelineRingMesh(float innerBaseRadius = 35.8f, float outerRadius = 60.0f, float curbHeight = 1.45f, int segments = 96)
+        {
+            var mesh = new Mesh { name = "Proc_IrregularShoreline" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            for (int i = 0; i <= segments; i++)
+            {
+                float t = i / (float)segments;
+                float ang = t * Mathf.PI * 2f;
+                float ca = Mathf.Cos(ang);
+                float sa = Mathf.Sin(ang);
+
+                float coves = Mathf.Sin(ang * 3f + 0.4f) * 2.4f
+                            + Mathf.Cos(ang * 5f - 1.1f) * 1.5f
+                            + Mathf.Sin(ang * 8f + 2.3f) * 0.8f;
+                float rIn = Mathf.Max(33.2f, innerBaseRadius + coves);
+                float rSub = rIn - 2.6f;
+                float rCurb = rIn + 2.3f;
+                float curbUndul = Mathf.Sin(ang * 6f + 1.2f) * 0.25f + Mathf.Cos(ang * 11f) * 0.14f;
+                float outerUndul = Mathf.Sin(ang * 4f - 0.5f) * 0.35f;
+
+                Vector3 p0 = new Vector3(ca * rSub, -0.65f, sa * rSub);
+                Vector3 p1 = new Vector3(ca * rIn, 0.16f, sa * rIn);
+                Vector3 p2 = new Vector3(ca * rCurb, curbHeight + curbUndul, sa * rCurb);
+                Vector3 p3 = new Vector3(ca * outerRadius, curbHeight + 0.55f + outerUndul, sa * outerRadius);
+
+                verts.Add(p0); uvs.Add(new Vector2(p0.x * 0.08f, p0.z * 0.08f));
+                verts.Add(p1); uvs.Add(new Vector2(p1.x * 0.08f, p1.z * 0.08f));
+                verts.Add(p2); uvs.Add(new Vector2(p2.x * 0.08f, p2.z * 0.08f));
+                verts.Add(p3); uvs.Add(new Vector2(p3.x * 0.08f, p3.z * 0.08f));
+            }
+
+            // Orden horario mirando desde +Y para normales hacia arriba/interior del charco
+            for (int i = 0; i < segments; i++)
+            {
+                int a = i * 4;
+                int b = (i + 1) * 4;
+                for (int ring = 0; ring < 3; ring++)
+                {
+                    int rA = a + ring;
+                    int rB = b + ring;
+                    tris.Add(rA); tris.Add(rB + 1); tris.Add(rA + 1);
+                    tris.Add(rA); tris.Add(rB);     tris.Add(rB + 1);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Losa arquitectonica alargada (aprox 3:1) con extremos fracturados, chaflan superior
+        /// y varillas metalicas expuestas en un extremo para escombros reconocibles de laboratorio.
+        /// </summary>
+        public static Mesh CreateElongatedBrokenSlabMesh(float length, float width, float height, float seed)
+        {
+            var mesh = new Mesh { name = $"Proc_ElongatedSlab_{seed:F1}" };
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float hx = length * 0.5f;
+            float hz = width * 0.5f;
+            const int segs = 12;
+            Vector3[] innerTop = new Vector3[segs];
+            Vector3[] bevelMid = new Vector3[segs];
+            Vector3[] botRing = new Vector3[segs];
+
+            float bevelDrop = height * 0.20f;
+            for (int i = 0; i < segs; i++)
+            {
+                float t = i / (float)segs;
+                float ang = t * Mathf.PI * 2f;
+                float ca = Mathf.Cos(ang);
+                float sa = Mathf.Sin(ang);
+                float jag = 0.84f + 0.18f * Mathf.Sin(i * 3.1f + seed) * Mathf.Cos(i * 1.9f - seed);
+
+                float x = Mathf.Sign(ca) * Mathf.Pow(Mathf.Abs(ca), 0.55f) * hx * jag;
+                float z = Mathf.Sign(sa) * Mathf.Pow(Mathf.Abs(sa), 0.70f) * hz * (0.86f + 0.16f * Mathf.Sin(i * 2.4f - seed));
+                float tiltY = height + (x / Mathf.Max(0.5f, hx)) * 0.14f * Mathf.Sin(seed);
+
+                innerTop[i] = new Vector3(x * 0.88f, tiltY, z * 0.88f);
+                bevelMid[i] = new Vector3(x * 1.00f, tiltY - bevelDrop, z * 1.00f);
+                botRing[i] = new Vector3(x * 1.06f, 0f, z * 1.06f);
+            }
+
+            int tc = verts.Count;
+            verts.Add(new Vector3(0f, height, 0f));
+            uvs.Add(new Vector2(0.5f, 0.5f));
+            int ts = verts.Count;
+            for (int i = 0; i < segs; i++)
+            {
+                verts.Add(innerTop[i]);
+                uvs.Add(new Vector2(0.5f + innerTop[i].x / Mathf.Max(1f, length), 0.5f + innerTop[i].z / Mathf.Max(1f, width)));
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int next = (i + 1) % segs;
+                tris.Add(tc); tris.Add(ts + next); tris.Add(ts + i);
+            }
+
+            for (int i = 0; i < segs; i++)
+            {
+                int next = (i + 1) % segs;
+                int bIdx = verts.Count;
+                verts.Add(innerTop[i]); verts.Add(innerTop[next]);
+                verts.Add(bevelMid[next]); verts.Add(bevelMid[i]);
+                uvs.Add(new Vector2(0f, 1f)); uvs.Add(new Vector2(1f, 1f));
+                uvs.Add(new Vector2(1f, 0.75f)); uvs.Add(new Vector2(0f, 0.75f));
+                tris.Add(bIdx); tris.Add(bIdx + 1); tris.Add(bIdx + 2);
+                tris.Add(bIdx); tris.Add(bIdx + 2); tris.Add(bIdx + 3);
+
+                int sIdx = verts.Count;
+                verts.Add(bevelMid[i]); verts.Add(bevelMid[next]);
+                verts.Add(botRing[next]); verts.Add(botRing[i]);
+                uvs.Add(new Vector2(0f, 0.75f)); uvs.Add(new Vector2(1f, 0.75f));
+                uvs.Add(new Vector2(1f, 0f)); uvs.Add(new Vector2(0f, 0f));
+                tris.Add(sIdx); tris.Add(sIdx + 1); tris.Add(sIdx + 2);
+                tris.Add(sIdx); tris.Add(sIdx + 2); tris.Add(sIdx + 3);
+            }
+
+            // 3 varillas corrugadas expuestas saliendo por el extremo fracturado (+X)
+            for (int r = 0; r < 3; r++)
+            {
+                float zOff = (r - 1) * width * 0.24f;
+                float yOff = height * (0.48f + (r % 2) * 0.14f);
+                float rLen = 0.75f + (r % 2) * 0.35f;
+                float rr = 0.055f;
+                Vector3 barStart = new Vector3(hx * 0.72f, yOff, zOff);
+                Vector3 barEnd = new Vector3(hx * 0.72f + rLen, yOff - 0.10f * r, zOff + 0.08f * (r - 1));
+
+                const int rad = 6;
+                int v0 = verts.Count;
+                for (int ring = 0; ring < 2; ring++)
+                {
+                    Vector3 c = ring == 0 ? barStart : barEnd;
+                    for (int k = 0; k <= rad; k++)
+                    {
+                        float phi = (k / (float)rad) * Mathf.PI * 2f;
+                        verts.Add(c + new Vector3(0f, Mathf.Cos(phi) * rr, Mathf.Sin(phi) * rr));
+                        uvs.Add(new Vector2(k / (float)rad, ring));
+                    }
+                }
+                int stride = rad + 1;
+                for (int k = 0; k < rad; k++)
+                {
+                    tris.Add(v0 + k); tris.Add(v0 + stride + k + 1); tris.Add(v0 + k + 1);
+                    tris.Add(v0 + k); tris.Add(v0 + stride + k);     tris.Add(v0 + stride + k + 1);
                 }
             }
 

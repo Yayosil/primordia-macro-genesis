@@ -15,11 +15,11 @@ MonoBehaviour:
   scaleIndex: 2
   shortName: CHARCO / ESTANQUE
   subtitle: "Laboratorio en ruinas \xB7 Escala en cent\xEDmetros"
-  baseNodeYield: 25
-  ascensionBiomassRequired: 6500000
-  playableRadius: 36
-  zone1Radius: 14
-  zone2Radius: 25.5
+  baseNodeYield: 3.5
+  ascensionBiomassRequired: 1200000
+  playableRadius: 32.5
+  zone1Radius: 12.5
+  zone2Radius: 23
   playPlaneHeight: 0.55
   backgroundColor: {r: 0.025, g: 0.044, b: 0.056, a: 1}
   fogColor: {r: 0.045, g: 0.08, b: 0.092, a: 1}

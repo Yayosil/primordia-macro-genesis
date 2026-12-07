@@ -25,8 +25,9 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _AscensionGlow: 0
     - _FlowBoost: 0
-    - _MaxHdr: 1.35
+    - _MaxHdr: 1.38
     - _ToxicPulse: 0
     m_Colors:
     - _BaseColor: {r: 0.09803922, g: 0.9607843, b: 0.84705883, a: 1}

@@ -29,6 +29,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _MasteryProgress: 0
     - _MaxRadius: 28.5
     - _ResistanceFactor: 0
     - _Zone1Radius: 10.5

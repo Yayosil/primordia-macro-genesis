@@ -21,5 +21,5 @@ MonoBehaviour:
   scale2AccentHex: '#4DFF88'
   maxLevel: 14
   scale1BaseCost: 32
-  scale2BaseCost: 800
-  costGrowth: 1.6
+  scale2BaseCost: 320
+  costGrowth: 1.62

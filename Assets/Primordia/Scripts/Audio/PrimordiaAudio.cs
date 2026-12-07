@@ -26,6 +26,8 @@ namespace Primordia.Audio
         private AudioClip _mutationChordClip;
         private AudioClip _scaleExpandClip;
         private AudioClip _uiSubtleClip;
+        private AudioClip _dashWhooshClip;
+        private AudioClip _milestoneFanfareClip;
         private float _lastPopTime;
 
         public float AmbientVolume => ambientVolume;
@@ -155,6 +157,20 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_uiSubtleClip, 0.45f * sfxVolume);
         }
 
+        public void PlayDashWhoosh()
+        {
+            if (_muted || _sfxSource == null || _dashWhooshClip == null) return;
+            _sfxSource.pitch = Random.Range(0.95f, 1.06f);
+            _sfxSource.PlayOneShot(_dashWhooshClip, 0.68f * sfxVolume);
+        }
+
+        public void PlayMilestoneFanfare()
+        {
+            if (_muted || _sfxSource == null || _milestoneFanfareClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_milestoneFanfareClip, 0.82f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -167,6 +183,29 @@ namespace Primordia.Audio
             _mutationChordClip = CreateHarmonicPad("Primordia_MutationChord", sr, new[] { 220f, 277.18f, 329.63f, 440f }, 0.72f);
             _scaleExpandClip = CreateScaleExpansionSweep("Primordia_ScaleExpand", sr, 2.2f);
             _uiSubtleClip = CreateLiquidPulse("Primordia_UiClick", sr, 0.055f, 520f, 290f, 0.22f);
+            _dashWhooshClip = CreateDashSurgeClip("Primordia_DashWhoosh", sr, 0.26f);
+            _milestoneFanfareClip = CreateHarmonicPad("Primordia_MilestoneFanfare", sr, new[] { 261.63f, 329.63f, 392f, 523.25f, 783.99f }, 0.85f);
+        }
+
+        private static AudioClip CreateDashSurgeClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double phase = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = u < 0.35f
+                    ? Mathf.Lerp(190f, 420f, u / 0.35f)
+                    : Mathf.Lerp(420f, 160f, (u - 0.35f) / 0.65f);
+                phase += (2.0 * System.Math.PI * f) / sr;
+                float env = Mathf.Sin(Mathf.Min(1f, u * 7f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 3.8f);
+                float wave = Mathf.Sin((float)phase) * 0.68f + Mathf.Sin((float)phase * 2.02f) * 0.22f;
+                data[i] = Mathf.Clamp(wave * env * 0.52f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private static AudioClip CreateSubAquaticDrone(string name, int sr, float dur)

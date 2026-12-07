@@ -6,7 +6,8 @@ Shader "Primordia/OrganicAura"
         _ToxicColor ("Toxic Amber Color", Color) = (0.769, 0.361, 0.149, 1.0)
         _ToxicPulse ("Toxic Zone Blend", Range(0, 1)) = 0.0
         _FlowBoost ("Metabolic Flow Boost", Range(0, 1)) = 0.0
-        _MaxHdr ("Max HDR Cap", Float) = 1.35
+        _AscensionGlow ("Ascension Ready Glow", Range(0, 1)) = 0.0
+        _MaxHdr ("Max HDR Cap", Float) = 1.38
     }
 
     SubShader
@@ -50,6 +51,7 @@ Shader "Primordia/OrganicAura"
                 float4 _ToxicColor;
                 float _ToxicPulse;
                 float _FlowBoost;
+                float _AscensionGlow;
                 float _MaxHdr;
             CBUFFER_END
 
@@ -84,15 +86,18 @@ Shader "Primordia/OrganicAura"
                 float rippleWave = sin(r * 22.0 - t * 4.2) * 0.5 + 0.5;
                 float rippleMask = rippleWave * smoothstep(edgeR, 0.20, r) * (0.14 + _FlowBoost * 0.16);
 
-                // Filamentos radiales sutiles cerca del borde
-                float cilia = pow(saturate(sin(ang * 24.0 + t * 3.0) * 0.5 + 0.5), 3.0) * exp(-pow((r - edgeR) * 12.0, 2.0));
+                // Filamentos radiales mas veloces y destellos al superar Flujo x2.0
+                float ciliaSpeed = lerp(3.0, 7.2, _FlowBoost);
+                float cilia = pow(saturate(sin(ang * 24.0 + t * ciliaSpeed) * 0.5 + 0.5), 2.6) * exp(-pow((r - edgeR) * 11.0, 2.0));
+                float overchargeSparks = _FlowBoost * pow(saturate(sin(ang * 14.0 - t * 6.5) * 0.5 + 0.5), 4.0) * rimBand;
 
                 float toxHeartbeat = _ToxicPulse * (0.72 + 0.28 * sin(t * 6.5));
-                float3 tint = lerp(_BaseColor.rgb, _ToxicColor.rgb, saturate(toxHeartbeat));
-                tint *= (0.95 + _FlowBoost * 0.35);
+                float3 resonanceTint = lerp(_BaseColor.rgb, float3(0.34, 1.0, 0.62), _AscensionGlow * 0.55);
+                float3 tint = lerp(resonanceTint, _ToxicColor.rgb, saturate(toxHeartbeat));
+                tint *= (0.95 + _FlowBoost * 0.42 + _AscensionGlow * 0.20);
 
-                float alpha = saturate((0.035 + rippleMask * 0.28 + rimBand * 0.34 + cilia * 0.26) * outerFade);
-                float3 rgb = min(tint * (0.85 + rimBand * 0.55), float3(_MaxHdr, _MaxHdr, _MaxHdr));
+                float alpha = saturate((0.035 + rippleMask * 0.28 + rimBand * (0.34 + _FlowBoost * 0.18) + cilia * (0.26 + _FlowBoost * 0.16)) * outerFade);
+                float3 rgb = min(tint * (0.85 + rimBand * 0.60) + float3(0.30, 0.95, 0.72) * overchargeSparks * 0.45, float3(_MaxHdr, _MaxHdr, _MaxHdr));
                 return half4(rgb, alpha);
             }
             ENDHLSL

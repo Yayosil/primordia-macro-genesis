@@ -68,9 +68,10 @@ namespace Primordia.Visuals
                 filterMode = FilterMode.Bilinear
             };
 
-            Color concrete = PrimordiaPalette.S2ConcreteWet;
-            Color darkCrack = new Color(0.055f, 0.068f, 0.075f, 1f);
-            Color dampTint = new Color(0.11f, 0.16f, 0.17f, 1f);
+            Color concrete = new Color(0.28f, 0.33f, 0.36f, 1f);
+            Color darkCrack = new Color(0.05f, 0.065f, 0.075f, 1f);
+            Color wetEdge = new Color(0.38f, 0.44f, 0.48f, 1f);
+            Color dampTint = new Color(0.16f, 0.24f, 0.26f, 1f);
 
             var pixels = new Color[size * size];
             for (int y = 0; y < size; y++)
@@ -83,14 +84,17 @@ namespace Primordia.Visuals
                     float grain = Mathf.PerlinNoise(nx * 24f, ny * 24f) * 0.5f +
                                   Mathf.PerlinNoise(nx * 64f, ny * 64f) * 0.3f;
 
-                    // Lineas de grietas simuladas mediante cresta invertida de ruido
+                    // Lineas de grietas simuladas mediante cresta invertida de ruido + bisel humedo
                     float n1 = Mathf.Abs(Mathf.PerlinNoise(nx * 6.5f + 2.1f, ny * 6.5f + 4.7f) - 0.5f);
                     float n2 = Mathf.Abs(Mathf.PerlinNoise(nx * 13f + 9.2f, ny * 13f - 3.4f) - 0.5f);
-                    float crack = 1f - Mathf.SmoothStep(0.0f, 0.035f, Mathf.Min(n1, n2 * 1.4f));
+                    float crackMin = Mathf.Min(n1, n2 * 1.4f);
+                    float crack = 1f - Mathf.SmoothStep(0.0f, 0.032f, crackMin);
+                    float crackBevel = Mathf.SmoothStep(0.025f, 0.048f, crackMin) * (1f - Mathf.SmoothStep(0.048f, 0.085f, crackMin));
 
                     float moisture = Mathf.PerlinNoise(nx * 4.2f + 11f, ny * 4.2f + 3f);
-                    Color c = Color.Lerp(concrete * (0.78f + grain * 0.42f), dampTint, moisture * 0.55f);
-                    c = Color.Lerp(c, darkCrack, crack * 0.85f);
+                    Color c = Color.Lerp(concrete * (0.82f + grain * 0.38f), dampTint, moisture * 0.45f);
+                    c = Color.Lerp(c, wetEdge, crackBevel * 0.55f);
+                    c = Color.Lerp(c, darkCrack, crack * 0.88f);
                     c.a = 1f;
                     pixels[y * size + x] = c;
                 }

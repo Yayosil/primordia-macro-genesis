@@ -57,9 +57,11 @@ namespace Primordia.Gameplay
 
         private const int PoolSize = 220;
         private const int MaxAllies = 14;
+        private const int MaxFilaments = 24;
 
         private readonly List<PooledNode> _nodes = new List<PooledNode>(PoolSize);
         private readonly List<SymbioticAlly> _allies = new List<SymbioticAlly>(MaxAllies);
+        private readonly List<LineRenderer> _suctionFilaments = new List<LineRenderer>(MaxFilaments);
 
         private Mesh _sporeMesh;
         private Mesh _lipidMesh;
@@ -233,6 +235,25 @@ namespace Primordia.Gameplay
                     });
                 }
             }
+
+            if (_suctionFilaments.Count == 0 && _nodesRoot != null)
+            {
+                for (int i = 0; i < MaxFilaments; i++)
+                {
+                    var fGo = new GameObject($"SuctionFilament_{i}");
+                    fGo.transform.SetParent(_nodesRoot, false);
+                    var lr = fGo.AddComponent<LineRenderer>();
+                    lr.positionCount = 6;
+                    lr.useWorldSpace = true;
+                    lr.startWidth = 0.11f;
+                    lr.endWidth = 0.03f;
+                    lr.sharedMaterial = _trailMaterial;
+                    lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    lr.receiveShadows = false;
+                    fGo.SetActive(false);
+                    _suctionFilaments.Add(lr);
+                }
+            }
         }
 
         public void ConfigureForScale(int scaleIndex, ScaleConfig cfg)
@@ -390,6 +411,13 @@ namespace Primordia.Gameplay
             float pullSpeed = eco != null ? eco.MagnetPullSpeed : 8.5f;
             float tier3Delay = eco != null ? eco.Tier3ChannelDelay : 1.2f;
 
+            for (int f = 0; f < _suctionFilaments.Count; f++)
+            {
+                if (_suctionFilaments[f] != null && _suctionFilaments[f].gameObject.activeSelf)
+                    _suctionFilaments[f].gameObject.SetActive(false);
+            }
+            int usedFilaments = 0;
+
             for (int i = 0; i < _nodes.Count; i++)
             {
                 PooledNode n = _nodes[i];
@@ -494,7 +522,42 @@ namespace Primordia.Gameplay
                         tf.localScale = Vector3.one * (n.baseScale * shrink);
                     }
                 }
+
+                // Renderizar filamento/zarcillo luminoso hacia nodos en succion o canalizacion Tier 3
+                bool showTendril = n.active && playerTf != null &&
+                    ((n.pulled && n.pulledByPlayer) || (n.tier == 3 && n.channelTimer > 0.02f));
+                if (showTendril && usedFilaments < _suctionFilaments.Count)
+                {
+                    DrawSuctionFilament(_suctionFilaments[usedFilaments++], playerPos, tf.position, n.baseColor, i);
+                }
             }
+        }
+
+        private static void DrawSuctionFilament(LineRenderer lr, Vector3 startPos, Vector3 endPos, Color nodeColor, int seedIdx)
+        {
+            if (lr == null) return;
+            if (!lr.gameObject.activeSelf)
+                lr.gameObject.SetActive(true);
+
+            Vector3 diff = endPos - startPos;
+            Vector3 perp = new Vector3(-diff.z, 0f, diff.x);
+            if (perp.sqrMagnitude > 0.001f) perp.Normalize();
+
+            float tBase = Time.time * 12.0f + seedIdx * 1.1f;
+            for (int p = 0; p < 6; p++)
+            {
+                float u = p / 5f;
+                Vector3 pos = Vector3.Lerp(startPos, endPos, u);
+                float wave = Mathf.Sin(u * Mathf.PI) * Mathf.Sin(tBase + u * 6.0f) * 0.28f;
+                pos += perp * wave;
+                pos.y += Mathf.Sin(u * Mathf.PI) * 0.14f;
+                lr.SetPosition(p, pos);
+            }
+
+            Color cStart = new Color(nodeColor.r, nodeColor.g, nodeColor.b, 0.72f);
+            Color cEnd = new Color(nodeColor.r, nodeColor.g, nodeColor.b, 0.22f);
+            lr.startColor = cStart;
+            lr.endColor = cEnd;
         }
 
         private void DetachNode(PooledNode n, Transform target, bool byPlayer, float speed)
@@ -520,6 +583,24 @@ namespace Primordia.Gameplay
 
             if (n.pulledByPlayer)
                 PlayerOrganismController.Instance?.NotifyNodeAbsorbed(n.tier);
+
+            // Hito 50% - Catalisis en Cadena: al absorber un Catalizador Tier 3, atrae nodos cercanos extra
+            EconomyManager eco = EconomyManager.Instance;
+            if (n.tier >= 3 && n.pulledByPlayer && eco != null && eco.HasMilestoneChainCatalysis && PlayerOrganismController.Instance != null)
+            {
+                float chainRadius = eco.AbsorptionRadius * 1.65f;
+                ShockwavePulseEffect.Instance?.SpawnPulse(collectWorldPos, chainRadius);
+                Transform pTf = PlayerOrganismController.Instance.transform;
+                float pullSpeed = eco.MagnetPullSpeed * 1.35f;
+                for (int i = 0; i < _nodes.Count; i++)
+                {
+                    PooledNode other = _nodes[i];
+                    if (!other.active || other.pulled || other == n) continue;
+                    Vector2 d2 = new Vector2(other.go.transform.position.x - collectWorldPos.x, other.go.transform.position.z - collectWorldPos.z);
+                    if (d2.magnitude <= chainRadius)
+                        DetachNode(other, pTf, byPlayer: true, pullSpeed);
+                }
+            }
 
             ShockwavePulseEffect.Instance?.SpawnCollectPop(collectWorldPos, n.baseColor);
             bool highFlow = EconomyManager.Instance != null && EconomyManager.Instance.IsHighFlow;
@@ -556,7 +637,8 @@ namespace Primordia.Gameplay
 
         private void UpdateAllies(float dt, EconomyManager eco)
         {
-            float allySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f;
+            float resonanceSpeedMult = eco != null && eco.HasMilestonePrimordialResonance ? 1.25f : 1.0f;
+            float allySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f * resonanceSpeedMult;
             float allyAbsorbR = Mathf.Max(1.65f, (eco != null ? eco.AbsorptionRadius : 2.4f) * 0.48f);
             float resist = eco != null ? eco.ResistanceFactor : 0f;
             float pullSpeed = (eco != null ? eco.MagnetPullSpeed : 8.5f) * 0.9f;

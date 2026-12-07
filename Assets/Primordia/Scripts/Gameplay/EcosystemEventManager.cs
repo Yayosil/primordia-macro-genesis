@@ -57,6 +57,23 @@ namespace Primordia.Gameplay
         public bool HasActiveEvent => _activeType != EcosystemEventType.None;
         public EcosystemEventType ActiveEventType => _activeType;
 
+        public event Action<EcosystemEventType> EventStarted;
+
+        public string ActiveEventShortCompassLabel
+        {
+            get
+            {
+                if (_activeType == EcosystemEventType.NutrientCyst)
+                {
+                    int scale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+                    return scale >= 2 ? "NÓDULO" : "QUISTE";
+                }
+                if (_activeType == EcosystemEventType.SporeCurrent)
+                    return "ESPORAS";
+                return string.Empty;
+            }
+        }
+
         public Vector3 ActiveEventWorldPos
         {
             get
@@ -207,6 +224,7 @@ namespace Primordia.Gameplay
             _cystGo.SetActive(true);
 
             PrimordiaAudio.Instance?.PlayEventAlert();
+            EventStarted?.Invoke(EcosystemEventType.NutrientCyst);
         }
 
         public void TriggerSporeCurrentEvent()
@@ -230,6 +248,7 @@ namespace Primordia.Gameplay
             _activeType = EcosystemEventType.SporeCurrent;
 
             PrimordiaAudio.Instance?.PlayEventAlert();
+            EventStarted?.Invoke(EcosystemEventType.SporeCurrent);
         }
 
         private void UpdateCystEvent(float dt)
