@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Mat_SolidMushroomSSS
+  m_Shader: {fileID: 4800000, guid: 000207ef42c0c914e838bd48f2e419e8, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: 7bc25d71fbafa424195fb73aac553b88, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 2800000, guid: c3fdd334c80201b4b90e285f7a578bef, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BendStrength: 0
+    - _BumpScale: 1.15
+    - _EmissionGain: 0.1
+    - _GroundAOStrength: 0.5
+    - _GroundY: 0.7
+    - _MaxHdr: 1.65
+    - _Metallic: 0.02
+    - _SSSStrength: 0.42
+    - _Smoothness: 0.52
+    - _TexScale: 1.6
+    - _TintStrength: 0.65
+    - _WetSpecStrength: 0.42
+    m_Colors:
+    - _BaseColor: {r: 0.34, g: 0.44, b: 0.36, a: 1}
+    - _EmissionColor: {r: 0.14, g: 0.62, b: 0.48, a: 1}
+    - _SSSColor: {r: 0.28, g: 0.96, b: 0.68, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

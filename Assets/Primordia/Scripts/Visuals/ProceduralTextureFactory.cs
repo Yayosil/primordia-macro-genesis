@@ -181,5 +181,141 @@ namespace Primordia.Visuals
             tex.Apply(true, false);
             return tex;
         }
+
+        /// <summary>Textura Albedo de tierra humeda y corteza micorrizica para Era III (Trilinear + Mipmaps).</summary>
+        public static Texture2D CreateMycelialSoilAlbedoTexture(int size = 512)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "Tex_MycelialSoilAlbedo",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 8
+            };
+
+            Color loam = new Color(0.56f, 0.58f, 0.54f, 1f);
+            Color crack = new Color(0.32f, 0.33f, 0.31f, 1f);
+            Color pebble = new Color(0.74f, 0.75f, 0.70f, 1f);
+            var pixels = new Color[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size;
+                    float v = y / (float)size;
+                    float n1 = Mathf.PerlinNoise(u * 6f, v * 6f);
+                    float n2 = Mathf.PerlinNoise(u * 18f + 4.1f, v * 18f + 2.7f);
+                    float ridge = Mathf.Abs(n1 - 0.5f) * 2f;
+                    float crackMask = 1f - Mathf.SmoothStep(0.04f, 0.14f, ridge);
+                    Color c = Color.Lerp(loam, pebble, n2 * 0.55f);
+                    c = Color.Lerp(c, crack, crackMask * 0.72f);
+                    c.a = 1f;
+                    pixels[y * size + x] = c;
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        /// <summary>Normal Map en espacio tangente para tierra, musgo y roca esculpida de Era III.</summary>
+        public static Texture2D CreateSoilRockNormalMap(int size = 512)
+        {
+            return BuildHeightNormalMap("Tex_SoilRockNormal", size, (u, v) =>
+            {
+                float h = Mathf.PerlinNoise(u * 7f, v * 7f) * 0.55f
+                        + Mathf.PerlinNoise(u * 19f + 3.2f, v * 19f + 1.4f) * 0.30f
+                        + Mathf.PerlinNoise(u * 42f + 7.5f, v * 42f + 5.1f) * 0.15f;
+                float crack = Mathf.Abs(Mathf.PerlinNoise(u * 6f + 1.1f, v * 6f + 2.4f) - 0.5f);
+                return h - (1f - Mathf.SmoothStep(0.02f, 0.11f, crack)) * 0.25f;
+            }, strength: 4.5f, aniso: 8);
+        }
+
+        /// <summary>Albedo organico moteado para quitina, piel humeda y sombreros fungicos PBR.</summary>
+        public static Texture2D CreateChitinAlbedoTexture(int size = 256)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "Tex_ChitinAlbedo",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4
+            };
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size;
+                    float v = y / (float)size;
+                    float band = Mathf.Sin(v * Mathf.PI * 10f) * 0.08f;
+                    float mottle = Mathf.PerlinNoise(u * 12f + 2f, v * 12f + 3f);
+                    float grain = Mathf.PerlinNoise(u * 36f, v * 36f);
+                    float lum = Mathf.Clamp01(0.76f + band + (mottle - 0.5f) * 0.24f + (grain - 0.5f) * 0.10f);
+                    pixels[y * size + x] = new Color(lum, lum, lum, 1f);
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        /// <summary>Normal Map para micro-relieve de quitina articulada y piel anfibia.</summary>
+        public static Texture2D CreateChitinNormalMap(int size = 256)
+        {
+            return BuildHeightNormalMap("Tex_ChitinNormal", size, (u, v) =>
+            {
+                float ridge = Mathf.Sin(v * Mathf.PI * 12f) * 0.12f;
+                float pore = Mathf.PerlinNoise(u * 20f + 1.7f, v * 20f + 2.9f) * 0.45f;
+                float micro = Mathf.PerlinNoise(u * 48f, v * 48f) * 0.20f;
+                return ridge + pore + micro;
+            }, strength: 3.4f, aniso: 4);
+        }
+
+        /// <summary>Normal Map radial de laminillas fungicas para hongos gigantes y trufas.</summary>
+        public static Texture2D CreateMushroomGillNormalMap(int size = 256)
+        {
+            return BuildHeightNormalMap("Tex_MushroomGillNormal", size, (u, v) =>
+            {
+                float gills = Mathf.Sin(u * Mathf.PI * 36f) * 0.28f;
+                float pores = Mathf.PerlinNoise(u * 16f, v * 16f) * 0.25f;
+                return gills + pores;
+            }, strength: 4.0f, aniso: 4);
+        }
+
+        private static Texture2D BuildHeightNormalMap(string assetName, int size, System.Func<float, float, float> heightFn, float strength, int aniso)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true, true)
+            {
+                name = assetName,
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = aniso
+            };
+
+            float step = 1f / size;
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float v = y / (float)size;
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size;
+                    float hL = heightFn(Mathf.Repeat(u - step, 1f), v);
+                    float hR = heightFn(Mathf.Repeat(u + step, 1f), v);
+                    float hD = heightFn(u, Mathf.Repeat(v - step, 1f));
+                    float hU = heightFn(u, Mathf.Repeat(v + step, 1f));
+                    Vector3 n = new Vector3((hL - hR) * strength, (hD - hU) * strength, 1f).normalized;
+                    pixels[y * size + x] = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
     }
 }

@@ -5,6 +5,7 @@ using Primordia.Audio;
 using Primordia.Core;
 using Primordia.Economy;
 using Primordia.Player;
+using Primordia.Scales;
 using Primordia.Visuals;
 
 namespace Primordia.Gameplay
@@ -83,7 +84,13 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh jellyBellMesh;
         [SerializeField] private Mesh mantaMesh;
         [SerializeField] private Mesh cometSporeMesh;
+        [SerializeField] private Mesh sporeClusterMesh;
+        [SerializeField] private Mesh hyphaMesh;
+        [SerializeField] private Mesh truffleMesh;
+        [SerializeField] private Mesh springtailMesh;
+        [SerializeField] private Mesh sporeBeetleMesh;
         [SerializeField] private Material nodeMaterial;
+        [SerializeField] private Material solidNodeMaterial;
         [SerializeField] private Material mantaMaterial;
         [SerializeField] private Material haloSoftMaterial;
         [SerializeField] private Material trailMaterial;
@@ -97,7 +104,13 @@ namespace Primordia.Gameplay
         private Mesh _jellyBellMesh;
         private Mesh _mantaMesh;
         private Mesh _cometSporeMesh;
+        private Mesh _sporeClusterMesh;
+        private Mesh _hyphaMesh;
+        private Mesh _truffleMesh;
+        private Mesh _springtailMesh;
+        private Mesh _sporeBeetleMesh;
         private Material _nodeMaterial;
+        private Material _solidNodeMaterial;
         private Material _mantaMaterial;
         private Material _haloSoftMaterial;
         private Material _trailMaterial;
@@ -134,7 +147,13 @@ namespace Primordia.Gameplay
             Material mantaMat = null,
             Material haloMat = null,
             Material trailMat = null,
-            Mesh cometM = null)
+            Mesh cometM = null,
+            Mesh sporeClusterM = null,
+            Mesh hyphaM = null,
+            Mesh truffleM = null,
+            Mesh springtailM = null,
+            Mesh beetleM = null,
+            Material solidMat = null)
         {
             sporeMesh = spMesh; _sporeMesh = spMesh;
             lipidMesh = lipMesh; _lipidMesh = lipMesh;
@@ -146,7 +165,19 @@ namespace Primordia.Gameplay
             mantaMesh = mantMesh; _mantaMesh = mantMesh;
             if (cometM != null) { cometSporeMesh = cometM; _cometSporeMesh = cometM; }
             else if (cometSporeMesh != null) { _cometSporeMesh = cometSporeMesh; }
+            if (sporeClusterM != null) { sporeClusterMesh = sporeClusterM; _sporeClusterMesh = sporeClusterM; }
+            else if (sporeClusterMesh != null) { _sporeClusterMesh = sporeClusterMesh; }
+            if (hyphaM != null) { hyphaMesh = hyphaM; _hyphaMesh = hyphaM; }
+            else if (hyphaMesh != null) { _hyphaMesh = hyphaMesh; }
+            if (truffleM != null) { truffleMesh = truffleM; _truffleMesh = truffleM; }
+            else if (truffleMesh != null) { _truffleMesh = truffleMesh; }
+            if (springtailM != null) { springtailMesh = springtailM; _springtailMesh = springtailM; }
+            else if (springtailMesh != null) { _springtailMesh = springtailMesh; }
+            if (beetleM != null) { sporeBeetleMesh = beetleM; _sporeBeetleMesh = beetleM; }
+            else if (sporeBeetleMesh != null) { _sporeBeetleMesh = sporeBeetleMesh; }
             nodeMaterial = nodeMat; _nodeMaterial = nodeMat;
+            if (solidMat != null) { solidNodeMaterial = solidMat; _solidNodeMaterial = solidMat; }
+            else if (solidNodeMaterial != null) { _solidNodeMaterial = solidNodeMaterial; }
             if (mantaMat != null) { mantaMaterial = mantaMat; _mantaMaterial = mantaMat; }
             else if (mantaMaterial != null) { _mantaMaterial = mantaMaterial; }
             if (haloMat != null) { haloSoftMaterial = haloMat; _haloSoftMaterial = haloMat; }
@@ -368,7 +399,7 @@ namespace Primordia.Gameplay
 
         public void ConfigureForScale(int scaleIndex, ScaleConfig cfg)
         {
-            _scaleIndex = Mathf.Clamp(scaleIndex, 1, 2);
+            _scaleIndex = Mathf.Clamp(scaleIndex, 1, 3);
             _cfg = cfg;
             EnsureInitializedFallback();
 
@@ -423,8 +454,20 @@ namespace Primordia.Gameplay
                 _jellyBellMesh = ProceduralMeshFactory.CreateJellyfishBellMesh(0.45f, 0.40f);
             if (_mantaMesh == null)
                 _mantaMesh = ProceduralMeshFactory.CreateMantaRayAllyMesh();
+            if (_sporeClusterMesh == null)
+                _sporeClusterMesh = sporeClusterMesh != null ? sporeClusterMesh : ProceduralSculptMeshFactory.CreateGoldenSporeClusterMesh();
+            if (_hyphaMesh == null)
+                _hyphaMesh = hyphaMesh != null ? hyphaMesh : ProceduralSculptMeshFactory.CreateCrystallineHyphaMesh();
+            if (_truffleMesh == null)
+                _truffleMesh = truffleMesh != null ? truffleMesh : ProceduralSculptMeshFactory.CreateBiolumTruffleMesh();
+            if (_springtailMesh == null)
+                _springtailMesh = springtailMesh != null ? springtailMesh : ProceduralSculptMeshFactory.CreateSpringtailBodyMesh();
+            if (_sporeBeetleMesh == null)
+                _sporeBeetleMesh = sporeBeetleMesh != null ? sporeBeetleMesh : ProceduralSculptMeshFactory.CreateSporeBeetleMesh();
             if (_nodeMaterial == null)
                 _nodeMaterial = new Material(Shader.Find("Primordia/MicrobeOrganism"));
+            if (_solidNodeMaterial == null)
+                _solidNodeMaterial = solidNodeMaterial != null ? solidNodeMaterial : new Material(Shader.Find("Primordia/SolidPBR"));
 
             EnsureSupportMaterials();
             BuildPools();
@@ -801,7 +844,9 @@ namespace Primordia.Gameplay
             if (n.pulledByPlayer)
             {
                 PlayerOrganismController.Instance?.NotifyNodeAbsorbed(n.tier);
-                string foodId = n.tier >= 3 ? "f_plasmid" : (n.tier == 2 ? "f_rna" : "f_atp");
+                string foodId = _scaleIndex >= 3
+                    ? (n.tier >= 3 ? "f3_truffle" : (n.tier == 2 ? "f3_hypha" : "f3_spore"))
+                    : (n.tier >= 3 ? "f_plasmid" : (n.tier == 2 ? "f_rna" : "f_atp"));
                 BiologicalCodex.Discover(foodId);
                 if (wasStreaming) BiologicalCodex.Discover("f_spore_current");
             }
@@ -878,12 +923,18 @@ namespace Primordia.Gameplay
                 if (colonyLvl >= 2 || eraLvl >= 6) return 1;
                 return 0;
             }
-            else
+            else if (_scaleIndex == 2)
             {
                 if (colonyLvl >= 4) return 2; // Todas Mantarrayas
                 if (eraLvl >= 10 && (slotIndex % 2 == 1 || colonyLvl >= 3)) return 2; // Mantarrayas nativas en Era II
                 if (eraLvl >= 2 || colonyLvl >= 2) return 1; // Micro-Medusas desde inicios de Era II
                 return 0;
+            }
+            else
+            {
+                if (colonyLvl >= 3 || eraLvl >= 12) return 2; // Escarabajos Esporiferos
+                if (eraLvl >= 6 && slotIndex % 2 == 1) return 2;
+                return 1; // Colembolos Luminosos en Era III
             }
         }
 
@@ -892,6 +943,8 @@ namespace Primordia.Gameplay
             if (_scaleIndex == 1)
             {
                 ally.mr.sharedMaterial = _nodeMaterial;
+                ally.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                ally.mr.receiveShadows = false;
                 if (visualTier == 0)
                 {
                     ally.mf.sharedMesh = _sporeMesh;
@@ -916,8 +969,10 @@ namespace Primordia.Gameplay
                 }
                 ally.mpb.SetFloat("_InstanceBoost", 0.45f + visualTier * 0.22f);
             }
-            else
+            else if (_scaleIndex == 2)
             {
+                ally.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                ally.mr.receiveShadows = false;
                 if (visualTier == 0)
                 {
                     ally.mr.sharedMaterial = _nodeMaterial;
@@ -955,6 +1010,39 @@ namespace Primordia.Gameplay
                     BiologicalCodex.Discover("a_manta");
                 }
             }
+            else
+            {
+                ally.mr.sharedMaterial = _solidNodeMaterial != null ? _solidNodeMaterial : _nodeMaterial;
+                ally.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                ally.mr.receiveShadows = true;
+                if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
+                if (visualTier >= 2)
+                {
+                    // Escarabajo Esporifero solido PBR
+                    ally.mf.sharedMesh = _sporeBeetleMesh;
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#1E9E6F"));
+                    ally.mpb.SetFloat("_InstanceBoost", 0.28f);
+                    ally.mpb.SetFloat("_InstanceEmission", 0.55f);
+                    if (ally.trail != null)
+                    {
+                        var g = new Gradient();
+                        g.SetKeys(
+                            new[] { new GradientColorKey(new Color(0.95f, 0.72f, 0.22f), 0f), new GradientColorKey(new Color(0.22f, 0.85f, 0.55f), 1f) },
+                            new[] { new GradientAlphaKey(0.42f, 0f), new GradientAlphaKey(0f, 1f) });
+                        ally.trail.colorGradient = g;
+                    }
+                    BiologicalCodex.Discover("a3_beetle");
+                }
+                else
+                {
+                    // Colembolo Luminoso saltarin PBR
+                    ally.mf.sharedMesh = _springtailMesh;
+                    ally.mpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#38D9A9"));
+                    ally.mpb.SetFloat("_InstanceBoost", 0.34f);
+                    ally.mpb.SetFloat("_InstanceEmission", 0.62f);
+                    BiologicalCodex.Discover("a3_springtail");
+                }
+            }
             ally.mr.SetPropertyBlock(ally.mpb);
         }
 
@@ -976,11 +1064,15 @@ namespace Primordia.Gameplay
                 if (!ally.go.activeSelf) continue;
 
                 int speciesKind = ResolveAllySpeciesKind(i, colLvl, eraLvl);
-                bool isManta = _scaleIndex >= 2 && speciesKind >= 2;
-                bool isMicroMedusa = _scaleIndex >= 2 && speciesKind == 1;
+                bool isManta = _scaleIndex == 2 && speciesKind >= 2;
+                bool isMicroMedusa = _scaleIndex == 2 && speciesKind == 1;
                 bool isTardigrade = _scaleIndex == 1 && speciesKind >= 2;
-                float baseAllyScale = _scaleIndex >= 2 ? (speciesKind == 2 ? 1.18f : 0.96f) : (speciesKind == 2 ? 0.90f : 0.74f);
-                float allySpeed = baseAllySpeed * (isManta ? 1.15f : 1.0f);
+                bool isBeetle = _scaleIndex >= 3 && speciesKind >= 2;
+                bool isSpringtail = _scaleIndex >= 3 && speciesKind < 2;
+                float baseAllyScale = _scaleIndex >= 3
+                    ? (isBeetle ? 0.96f : 0.88f)
+                    : (_scaleIndex == 2 ? (speciesKind == 2 ? 1.18f : 0.96f) : (speciesKind == 2 ? 0.90f : 0.74f));
+                float allySpeed = baseAllySpeed * (isManta ? 1.15f : (isSpringtail ? 1.18f : 1.0f));
 
                 Transform atf = ally.go.transform;
                 int targetIdx = ally.targetNodeIndex;
@@ -1014,8 +1106,20 @@ namespace Primordia.Gameplay
 
                 float tPhase = Time.time * ally.freqScale + ally.phase;
                 Vector3 nextPos = atf.position + moveDir * (allySpeed * dt);
-                float hoverAmp = isMicroMedusa ? 0.11f : 0.07f;
-                nextPos.y = _cfg.playPlaneHeight + 0.15f + Mathf.Sin(tPhase * 2.8f) * hoverAmp;
+                if (isSpringtail)
+                {
+                    float hop = Mathf.Abs(Mathf.Sin(tPhase * 4.4f));
+                    nextPos.y = _cfg.playPlaneHeight + 0.14f + hop * hop * 0.36f;
+                }
+                else if (isBeetle)
+                {
+                    nextPos.y = _cfg.playPlaneHeight + 0.15f + Mathf.Abs(Mathf.Sin(tPhase * 8.2f)) * 0.03f;
+                }
+                else
+                {
+                    float hoverAmp = isMicroMedusa ? 0.11f : 0.07f;
+                    nextPos.y = _cfg.playPlaneHeight + 0.15f + Mathf.Sin(tPhase * 2.8f) * hoverAmp;
+                }
                 atf.position = nextPos;
 
                 if (moveDir.sqrMagnitude > 0.01f)
@@ -1183,6 +1287,29 @@ namespace Primordia.Gameplay
                         continue;
                 }
 
+                if (_scaleIndex >= 2 && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+                {
+                    IReadOnlyList<Vector3> obsList = ScaleSpaceManager.Instance.ActiveRig.Obstacles;
+                    bool blockedByObstacle = false;
+                    if (obsList != null)
+                    {
+                        for (int o = 0; o < obsList.Count; o++)
+                        {
+                            Vector3 obs = obsList[o];
+                            float dxO = candidate.x - obs.x;
+                            float dzO = candidate.z - obs.y;
+                            float clearR = obs.z + 0.65f;
+                            if (dxO * dxO + dzO * dzO < clearR * clearR)
+                            {
+                                blockedByObstacle = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (blockedByObstacle)
+                        continue;
+                }
+
                 float nearestSqr = float.MaxValue;
                 for (int n = 0; n < _nodes.Count; n++)
                 {
@@ -1236,38 +1363,82 @@ namespace Primordia.Gameplay
             Vector2 d2 = UnityEngine.Random.insideUnitCircle.normalized;
             free.driftDir = new Vector3(d2.x, 0f, d2.y);
 
-            if (tier == 3)
+            if (_scaleIndex >= 3)
             {
-                free.mf.sharedMesh = _crystalMesh;
-                free.baseScale = 0.88f * scaleUnit;
-                free.baseColor = (UnityEngine.Random.value > 0.45f)
-                    ? PrimordiaPalette.Hex("#FFD166")
-                    : PrimordiaPalette.Hex("#A855F7");
-                if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
-                if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
-                if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(true);
-            }
-            else if (tier == 2)
-            {
-                free.mf.sharedMesh = _rnaHelixMesh != null ? _rnaHelixMesh : _lipidMesh;
-                free.baseScale = 0.92f * scaleUnit;
-                free.baseColor = PrimordiaPalette.S1BioEmerald;
-                if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
-                if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
-                if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
+                free.mr.sharedMaterial = _solidNodeMaterial != null ? _solidNodeMaterial : _nodeMaterial;
+                free.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                free.mr.receiveShadows = true;
+                if (tier == 3)
+                {
+                    free.mf.sharedMesh = _truffleMesh != null ? _truffleMesh : _crystalMesh;
+                    free.baseScale = 0.74f;
+                    free.baseColor = (UnityEngine.Random.value > 0.40f)
+                        ? PrimordiaPalette.Hex("#34D399")
+                        : PrimordiaPalette.Hex("#FFD166");
+                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(true);
+                }
+                else if (tier == 2)
+                {
+                    free.mf.sharedMesh = _hyphaMesh != null ? _hyphaMesh : _rnaHelixMesh;
+                    free.baseScale = 0.78f;
+                    free.baseColor = PrimordiaPalette.Hex("#2DD4BF");
+                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
+                }
+                else
+                {
+                    free.mf.sharedMesh = _sporeClusterMesh != null ? _sporeClusterMesh : _sporeMesh;
+                    free.baseScale = 0.68f;
+                    free.baseColor = PrimordiaPalette.Hex("#FBBF24");
+                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
+                }
+                free.mpb.SetColor("_InstanceTint", free.baseColor);
+                free.mpb.SetFloat("_InstanceBoost", tier == 3 ? 0.36f : (tier == 2 ? 0.28f : 0.22f));
+                free.mpb.SetFloat("_InstanceEmission", tier == 3 ? 0.85f : (tier == 2 ? 0.62f : 0.45f));
             }
             else
             {
-                free.mf.sharedMesh = _sporeMesh;
-                free.baseScale = 0.40f * scaleUnit;
-                free.baseColor = PrimordiaPalette.S1BioCyan;
-                if (free.haloInnerGo != null) free.haloInnerGo.SetActive(true);
-                if (free.haloOuterGo != null) free.haloOuterGo.SetActive(true);
-                if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
-            }
+                free.mr.sharedMaterial = _nodeMaterial;
+                free.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                free.mr.receiveShadows = false;
+                if (tier == 3)
+                {
+                    free.mf.sharedMesh = _crystalMesh;
+                    free.baseScale = 0.88f * scaleUnit;
+                    free.baseColor = (UnityEngine.Random.value > 0.45f)
+                        ? PrimordiaPalette.Hex("#FFD166")
+                        : PrimordiaPalette.Hex("#A855F7");
+                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(true);
+                }
+                else if (tier == 2)
+                {
+                    free.mf.sharedMesh = _rnaHelixMesh != null ? _rnaHelixMesh : _lipidMesh;
+                    free.baseScale = 0.92f * scaleUnit;
+                    free.baseColor = PrimordiaPalette.S1BioEmerald;
+                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
+                }
+                else
+                {
+                    free.mf.sharedMesh = _sporeMesh;
+                    free.baseScale = 0.40f * scaleUnit;
+                    free.baseColor = PrimordiaPalette.S1BioCyan;
+                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(true);
+                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(true);
+                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
+                }
 
-            free.mpb.SetColor("_InstanceTint", free.baseColor);
-            free.mpb.SetFloat("_InstanceBoost", tier == 3 ? 0.58f : (tier == 2 ? 0.42f : 0.30f));
+                free.mpb.SetColor("_InstanceTint", free.baseColor);
+                free.mpb.SetFloat("_InstanceBoost", tier == 3 ? 0.58f : (tier == 2 ? 0.42f : 0.30f));
+            }
             free.mr.SetPropertyBlock(free.mpb);
 
             free.go.transform.position = pos;

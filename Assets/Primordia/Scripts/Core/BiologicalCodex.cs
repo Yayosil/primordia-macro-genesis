@@ -67,13 +67,13 @@ namespace Primordia.Core
 
     /// <summary>
     /// BICHOPEDIA de PRIMORDIA: Macro-Genesis (extensible a futuras Eras).
-    /// Registro interactivo categorizado (27 especies y nutrientes + fichas de guia + visor Mi Organismo) con indicador ecologico de comida/aliado/amenaza y estado de novedades sin leer.
+    /// Registro interactivo categorizado (39 especies y nutrientes + 11 fichas de guia + visor Mi Organismo) con indicador ecologico de comida/aliado/amenaza y estado de novedades sin leer.
     /// </summary>
     public static class BiologicalCodex
     {
         private static readonly List<CodexEntry> EntriesList = new List<CodexEntry>
         {
-            // 1. TUS EVOLUCIONES (8 formas)
+            // 1. TUS EVOLUCIONES (12 formas: Eras I, II y III)
             new CodexEntry(
                 "s1_coacervate", "Coacervado", "ERA I", 1, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#E8FFFF",
@@ -106,8 +106,24 @@ namespace Primordia.Core
                 "s2_anomalocaris", "Anomalocaris Primordial", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#9E4DFF",
                 "Superdepredador ápice de Era II con ojos compuestos y 10 lóbulos nadadores; devora directamente Quetognatos e Hidras."),
+            new CodexEntry(
+                "s3_amphipod", "Anfípodo Saltador", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#D97706",
+                "Primer artrópodo anfibio colonizador de la tierra húmeda; sus 6 patas articuladas desbloquean el Salto Anfibio [E] para sortear rocas y telarañas."),
+            new CodexEntry(
+                "s3_isopod", "Isópodo Acorazado", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#34D399",
+                "Conquistador terrestre blindado con quitina PBR sólida y antenas sensoriales; resiste golpes y despierta Nodos Fúngicos con sus aterrizajes sísmicos."),
+            new CodexEntry(
+                "s3_salamander", "Salamandra Primordial", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#14B8A6",
+                "Tetrápodo anfibio ágil con branquias en penacho y cola balanceada; propaga rápido la Red Micorrízica y daña al Coloso Musgoso."),
+            new CodexEntry(
+                "s3_sovereign", "Soberano Micorrízico", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#84CC16",
+                "Forma ápice simbiótica de Era III coronada por un penacho fúngico bioluminiscente; devora Escolopendras y Arácnidos y deja huellas luminosas en tierra viva."),
 
-            // 2. COMIDA Y NUTRIENTES (5 recursos/eventos)
+            // 2. COMIDA Y NUTRIENTES (11 recursos/eventos)
             new CodexEntry(
                 "f_atp", "Moléculas de ATP", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#19F5D8",
@@ -137,11 +153,23 @@ namespace Primordia.Core
                 EcologicalRole.FoodNutrient, "#F59E0B",
                 "Masa fibrosa rica en nutrientes que desciende desde la superficie y libera sucesivas oleadas de biomasa de alto valor. Su olor atrae también a depredadores cercanos dispuestos a disputarse el festín."),
             new CodexEntry(
-                "f_catalytic_enzyme", "Enzima Catalítica", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                "f_catalytic_enzyme", "Enzima Catalítica", "ERA I–III", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#34F5B2",
                 "Catalizador bioquímico prismático poco común que brota aleatoriamente en la arena. Absorberlo multiplica temporalmente toda la biomasa y XP obtenidas, volviéndose más potente conforme madura la Era."),
+            new CodexEntry(
+                "f3_spore", "Esporas Doradas", "ERA III", 3, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#FBBF24",
+                "Cúmulos fúngicos terrestres ricos en energía primaria; brotan entre musgos húmedos de la periferia interior."),
+            new CodexEntry(
+                "f3_hypha", "Hifas Cristalinas", "ERA III", 3, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#2DD4BF",
+                "Filamentos minerales micorrízicos que transmiten azúcares por la tierra fértil; duplican el rendimiento frente a las esporas."),
+            new CodexEntry(
+                "f3_truffle", "Trufas Bioluminiscentes", "ERA III", 3, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#34D399",
+                "Cuerpos fructíferos densos enterrados bajo setas gigantes y raíces; otorgan altísima biomasa y alimentan la terraformación."),
 
-            // 3. SIMBIONTES (5 aliados y fauna inofensiva)
+            // 3. SIMBIONTES (7 aliados y fauna inofensiva)
             new CodexEntry(
                 "a_flagellate", "Micro-Flagelados Simbiontes", "ERA I", 1, BichopediaCategory.Symbionts, "SIMBIONTES",
                 EcologicalRole.HarmlessAlly, "#19F5D8",
@@ -162,8 +190,16 @@ namespace Primordia.Core
                 "a_plankton", "Micro-Plancton Ambiental", "ERA I–II", 0, BichopediaCategory.Symbionts, "SIMBIONTES",
                 EcologicalRole.HarmlessAlly, "#4DFF88",
                 "Cardúmenes microscópicos inofensivos que se dispersan grácilmente a tu paso dando vida al ecosistema subacuático."),
+            new CodexEntry(
+                "a3_springtail", "Colémbolos Luminosos", "ERA III", 3, BichopediaCategory.Symbionts, "SIMBIONTES",
+                EcologicalRole.HarmlessAlly, "#38D9A9",
+                "Pequeños artrópodos saltarines que brinkan sobre el mantillo recolectando esporas e hifas para tu organismo."),
+            new CodexEntry(
+                "a3_beetle", "Escarabajos Esporíferos", "ERA III", 3, BichopediaCategory.Symbionts, "SIMBIONTES",
+                EcologicalRole.HarmlessAlly, "#1E9E6F",
+                "Simbiontes acorazados de caparazón iridiscente que cosechan Trufas Bioluminiscentes y ayudan a erosionar al Coloso Musgoso."),
 
-            // 4. DEPREDADORES (4 especies hostiles caza-presa)
+            // 4. DEPREDADORES (6 especies hostiles caza-presa)
             new CodexEntry(
                 "p1_phage", "Bacteriófago T-Primordial", "ERA I", 1, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF2B4D",
@@ -180,8 +216,16 @@ namespace Primordia.Core
                 "p2_hydra", "Hidra Cazadora", "ERA II", 2, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF2E63",
                 "Cnidario agresivo de 7 tentáculos carmesí que se propulsa por chorro; el Vórtice la inmoviliza para ser devorada."),
+            new CodexEntry(
+                "p3_scolopendra", "Escolopendra de Musgo", "ERA III", 3, BichopediaCategory.Predators, "DEPREDADORES",
+                EcologicalRole.PredatorThreat, "#B91C1C",
+                "Miriápodo sólido de 6 segmentos articulados que serpentea bordeando rocas y raíces; queda aturdida por el impacto de Salto Anfibio [E]."),
+            new CodexEntry(
+                "p3_arachnid", "Arácnido de Ceniza", "ERA III", 3, BichopediaCategory.Predators, "DEPREDADORES",
+                EcologicalRole.PredatorThreat, "#9333EA",
+                "Cazador terrestre de 8 patas que despliega parches de telaraña pegajosa ralentizante; salta sobre ellas con [E] para destruirlas."),
 
-            // 5. LEVIATANES (2 colosos anticipo de siguiente Era)
+            // 5. LEVIATANES (3 colosos anticipo de siguiente Era)
             new CodexEntry(
                 "l1_metazoan_colossus", "Coloso Metazoo", "ERA I", 1, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#FF4AD8",
@@ -190,8 +234,12 @@ namespace Primordia.Core
                 "l2_eurypterid_colossus", "Coloso Eurípterido", "ERA II", 2, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#8C3BFF",
                 "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. Acelera hacia Núcleos Mutagénicos y puede ser herido desde tus formas avanzadas de Era II con Impulso Flagelar, Vórtice o simbiontes."),
+            new CodexEntry(
+                "l3_moss_colossus", "Coloso Musgoso", "ERA III", 3, BichopediaCategory.Leviathans, "LEVIATANES",
+                EcologicalRole.ColossalThreat, "#65A30D",
+                "Titán cuadrúpedo de roca y musgo vivo anticipo de la Era IV Silvestre. Cada pisada pesada levanta polvo y provoca microterremotos proporcionales a su cercanía, pudiendo ser atacado en tu fase avanzada de Era III."),
 
-            // 6. GUÍA Y HABILIDADES (7 fichas desbloqueadas desde el inicio)
+            // 6. GUÍA Y HABILIDADES (11 fichas desbloqueadas desde el inicio)
             new CodexEntry(
                 "g_movement", "Movimiento y Absorción", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#1FFFD5",
@@ -235,7 +283,17 @@ namespace Primordia.Core
             new CodexEntry(
                 "g_lethal", "Zonas Letales Exteriores", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#F43F5E",
-                "Salir más allá de la periferia expone tu membrana a Desecación UV (Era I) o Corrosión Anóxica (Era II). Si tu integridad colapsa, reaparecerás a salvo en el centro.",
+                "Salir más allá de la periferia expone tu membrana a Desecación UV (Era I), Corrosión Anóxica (Era II) o Desierto de Ceniza Seca (Era III). Si tu integridad colapsa, reaparecerás a salvo en el centro.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_mycorrhizal_network", "Red Micorrízica Viva", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#84CC16",
+                "En Era III hay 7 Nodos Madre Fúngicos dormidos. Pasa cerca o aterriza con Salto Anfibio [E] para despertarlos: iluminan vetas de suelo que otorgan +22% velocidad, hacen brotar nutrientes extra y terraforman el desierto en vergel vivo.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_amphibious_leap", "Salto Anfibio [E] e Impacto Sísmico", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#FBBF24",
+                "Habilidad exclusiva terrestre de Era III indicada por el 3er arco esmeralda-ámbar. Lanza una parábola aérea para franquear rocas, raíces, telarañas pegajosas y depredadores bajos, liberando al caer una onda sísmica aturdidora.",
                 isAlwaysUnlocked: true)
         };
 

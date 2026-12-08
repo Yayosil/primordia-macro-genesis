@@ -19,7 +19,11 @@ MonoBehaviour:
   scale2Name: "Cut\xEDcula Anticorrosiva"
   scale2Description: "Blinda la membrana en derrames \xE1cidos y reduce p\xE9rdidas ante depredadores."
   scale2AccentHex: '#F59E0B'
+  scale3Name: "Cut\xEDcula Terrestre"
+  scale3Description: "Endurece tu quitina frente a suelo \xE1cido, telara\xF1as y golpes de colosos."
+  scale3AccentHex: '#F59E0B'
   maxLevel: 5
   scale1BaseCost: 45
   scale2BaseCost: 450
+  scale3BaseCost: 4500
   costGrowth: 1.62

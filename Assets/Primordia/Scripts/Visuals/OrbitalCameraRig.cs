@@ -46,8 +46,12 @@ namespace Primordia.Visuals
         private float _transitionFovOffset;
         private float _evolutionZoomMult = 1f;
         private Vector3 _smoothedPivot = Vector3.zero;
+        private float _shakeIntensity;
+        private float _shakeRemaining;
+        private float _shakeDuration = 0.25f;
 
         public float CurrentEvolutionZoomMultiplier => _evolutionZoomMult;
+        public float LastAppliedShakeIntensity { get; private set; }
 
         public float CurrentFocusDistance => Vector3.Distance(
             virtualCamera != null ? virtualCamera.transform.position : transform.position,
@@ -100,6 +104,15 @@ namespace Primordia.Visuals
             _transitionFovOffset = fovDelta;
         }
 
+        public void AddCameraShake(float intensity, float duration = 0.24f)
+        {
+            if (intensity <= 0.001f) return;
+            _shakeIntensity = Mathf.Max(_shakeIntensity, intensity);
+            _shakeDuration = Mathf.Max(0.05f, duration);
+            _shakeRemaining = Mathf.Max(_shakeRemaining, _shakeDuration);
+            LastAppliedShakeIntensity = Mathf.Max(LastAppliedShakeIntensity, intensity);
+        }
+
         private Vector3 ResolveFollowTarget()
         {
             if (PlayerOrganismController.Instance != null)
@@ -125,6 +138,13 @@ namespace Primordia.Visuals
             float targetEvoZoom = ComputeTargetEvolutionZoom();
             _evolutionZoomMult = Mathf.Lerp(_evolutionZoomMult, targetEvoZoom, 1f - Mathf.Exp(-2.2f * dt));
 
+            if (_shakeRemaining > 0f)
+            {
+                _shakeRemaining = Mathf.Max(0f, _shakeRemaining - dt);
+                if (_shakeRemaining <= 0f)
+                    _shakeIntensity = 0f;
+            }
+
             ApplyTransform();
         }
 
@@ -143,10 +163,12 @@ namespace Primordia.Visuals
         private void HandleRotationAndZoom(float dt)
         {
             Keyboard kb = Keyboard.current;
+            bool lockEKeyForLeap = Primordia.Scales.ScaleSpaceManager.Instance != null
+                && Primordia.Scales.ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
             if (kb != null)
             {
                 if (kb.qKey.isPressed) _targetYaw -= keyOrbitSpeed * dt;
-                if (kb.eKey.isPressed) _targetYaw += keyOrbitSpeed * dt;
+                if (!lockEKeyForLeap && kb.eKey.isPressed) _targetYaw += keyOrbitSpeed * dt;
             }
 
             Mouse mouse = Mouse.current;
@@ -179,9 +201,23 @@ namespace Primordia.Visuals
             Quaternion rot = Quaternion.Euler(_pitch, _yaw, 0f);
             float effectiveDist = _distance * _evolutionZoomMult * _transitionZoomMult;
             Vector3 desiredPos = _smoothedPivot + rot * (Vector3.back * effectiveDist);
+            Vector3 lookTarget = _smoothedPivot;
+
+            if (_shakeRemaining > 0f && _shakeIntensity > 0.001f)
+            {
+                float frac = Mathf.Clamp01(_shakeRemaining / Mathf.Max(0.01f, _shakeDuration));
+                float amp = _shakeIntensity * frac * frac;
+                float sT = Time.unscaledTime * 54f;
+                Vector3 jolt = new Vector3(
+                    Mathf.Sin(sT) * amp,
+                    Mathf.Cos(sT * 1.37f) * amp * 0.72f,
+                    Mathf.Sin(sT * 0.83f + 1.2f) * amp);
+                desiredPos += jolt;
+                lookTarget += jolt * 0.45f;
+            }
 
             virtualCamera.transform.position = desiredPos;
-            virtualCamera.transform.LookAt(_smoothedPivot, Vector3.up);
+            virtualCamera.transform.LookAt(lookTarget, Vector3.up);
 
             var lens = virtualCamera.Lens;
             lens.FieldOfView = Mathf.Clamp(_baseFov + _transitionFovOffset, 26f, 82f);

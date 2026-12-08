@@ -44,7 +44,9 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh algaeMesh;
         [SerializeField] private Mesh anemoneMesh;
         [SerializeField] private Mesh planktonMesh;
+        [SerializeField] private Mesh fernMesh;
         [SerializeField] private Material floraMaterial;
+        [SerializeField] private Material solidFloraMaterial;
         [SerializeField] private Material planktonMaterial;
 
         private readonly List<BenthicFloraUnit> _flora = new List<BenthicFloraUnit>(FloraCount);
@@ -88,7 +90,9 @@ namespace Primordia.Gameplay
             Mesh anemMesh,
             Mesh plankMesh,
             Material floraMat,
-            Material plankMat)
+            Material plankMat,
+            Mesh frnMesh = null,
+            Material solFloraMat = null)
         {
             filamentMesh = filMesh;
             algaeMesh = algMesh;
@@ -96,6 +100,8 @@ namespace Primordia.Gameplay
             planktonMesh = plankMesh;
             floraMaterial = floraMat;
             planktonMaterial = plankMat;
+            if (frnMesh != null) fernMesh = frnMesh;
+            if (solFloraMat != null) solidFloraMaterial = solFloraMat;
             if (planktonMaterial != null)
                 planktonMaterial.enableInstancing = true;
             _initialized = true;
@@ -103,7 +109,7 @@ namespace Primordia.Gameplay
 
         public void ConfigureForScale(int scaleIndex, ScaleConfig cfg)
         {
-            _scaleIndex = Mathf.Clamp(scaleIndex, 1, 2);
+            _scaleIndex = Mathf.Clamp(scaleIndex, 1, 3);
             _cfg = cfg;
             EnsureInitialized();
             if (!_initialized || _cfg == null) return;
@@ -126,8 +132,11 @@ namespace Primordia.Gameplay
             mpbEra1.SetColor("_BaseColor", new Color(0.10f, 0.56f, 0.54f, 0.62f));
             var mpbEra2 = new MaterialPropertyBlock();
             mpbEra2.SetColor("_BaseColor", new Color(0.16f, 0.66f, 0.44f, 0.68f));
+            var mpbEra3 = new MaterialPropertyBlock();
+            mpbEra3.SetColor("_InstanceTint", new Color(0.18f, 0.56f, 0.24f, 1.0f));
+            mpbEra3.SetFloat("_InstanceBoost", 0.14f);
 
-            float rMin = _scaleIndex >= 2 ? 5.2f : 2.8f;
+            float rMin = _scaleIndex >= 3 ? 6.5f : (_scaleIndex == 2 ? 5.2f : 2.8f);
             float rMax = Mathf.Max(rMin + 2f, _cfg.playableRadius - 1.5f);
 
             for (int i = 0; i < FloraCount; i++)
@@ -135,26 +144,30 @@ namespace Primordia.Gameplay
                 float ang = (i / (float)FloraCount) * Mathf.PI * 2f + Mathf.Sin(i * 1.7f) * 0.25f;
                 float u = (i * 0.6180339887f) % 1f;
                 float r = Mathf.Lerp(rMin, rMax, Mathf.Sqrt(u));
-                Vector3 pos = new Vector3(Mathf.Cos(ang) * r, _scaleIndex >= 2 ? 0.08f : 0.02f, Mathf.Sin(ang) * r);
+                float yBase = _scaleIndex >= 3 ? _cfg.playPlaneHeight : (_scaleIndex == 2 ? 0.08f : 0.02f);
+                Vector3 pos = new Vector3(Mathf.Cos(ang) * r, yBase, Mathf.Sin(ang) * r);
 
-                Mesh chosenMesh = _scaleIndex == 1
-                    ? filamentMesh
-                    : ((i % 3 == 0 && anemoneMesh != null) ? anemoneMesh : algaeMesh);
+                Mesh chosenMesh = _scaleIndex >= 3
+                    ? (fernMesh != null ? fernMesh : algaeMesh)
+                    : (_scaleIndex == 1
+                        ? filamentMesh
+                        : ((i % 3 == 0 && anemoneMesh != null) ? anemoneMesh : algaeMesh));
 
                 var go = new GameObject($"Flora_{i}");
                 go.transform.SetParent(_floraRoot, false);
                 go.transform.localPosition = pos;
                 float yaw = i * 47f;
                 go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-                float sc = (_scaleIndex >= 2 ? 0.92f : 0.65f) + (i % 4) * 0.14f;
+                float sc = (_scaleIndex >= 3 ? 0.85f : (_scaleIndex == 2 ? 0.92f : 0.65f)) + (i % 4) * 0.14f;
                 go.transform.localScale = Vector3.one * sc;
 
                 go.AddComponent<MeshFilter>().sharedMesh = chosenMesh;
                 var mr = go.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = floraMaterial;
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                mr.receiveShadows = false;
-                mr.SetPropertyBlock(_scaleIndex == 1 ? mpbEra1 : mpbEra2);
+                bool useSolidPbr = _scaleIndex >= 3 && solidFloraMaterial != null;
+                mr.sharedMaterial = useSolidPbr ? solidFloraMaterial : floraMaterial;
+                mr.shadowCastingMode = useSolidPbr ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = useSolidPbr;
+                mr.SetPropertyBlock(useSolidPbr ? mpbEra3 : (_scaleIndex == 1 ? mpbEra1 : mpbEra2));
 
                 _flora.Add(new BenthicFloraUnit
                 {
@@ -194,9 +207,9 @@ namespace Primordia.Gameplay
                     phase = i * 0.42f
                 };
 
-                Color c = (i % 3 == 0)
-                    ? new Color(0.10f, 0.72f, 0.78f, 0.65f)
-                    : new Color(0.16f, 0.78f, 0.56f, 0.60f);
+                Color c = _scaleIndex >= 3
+                    ? ((i % 3 == 0) ? new Color(0.92f, 0.78f, 0.34f, 0.55f) : new Color(0.26f, 0.88f, 0.58f, 0.50f))
+                    : ((i % 3 == 0) ? new Color(0.10f, 0.72f, 0.78f, 0.65f) : new Color(0.16f, 0.78f, 0.56f, 0.60f));
                 _planktonTints[i] = c;
             }
             _planktonMpb.SetVectorArray("_InstanceTint", _planktonTints);

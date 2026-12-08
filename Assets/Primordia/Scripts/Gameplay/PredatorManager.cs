@@ -46,7 +46,7 @@ namespace Primordia.Gameplay
         }
 
         private enum PredState { Patrol, Telegraph, Lunge, Recover, Dead }
-        public enum RegularSpecies { Phage, Amoeba, Chaetognath, Hydra }
+        public enum RegularSpecies { Phage, Amoeba, Chaetognath, Hydra, Scolopendra, AshArachnid }
 
         [Serializable]
         public sealed class LeviathanProfile
@@ -58,6 +58,11 @@ namespace Primordia.Gameplay
             public float cruiseSpeed;
             public float contactRadius;
             public bool isSegmentedArthropod;
+            public bool isColossusQuadruped;
+            public bool hasHeavyFootsteps;
+            public float footstepInterval;
+            public float quakeMaxRadius;
+            public float quakeIntensity;
         }
 
         [Serializable]
@@ -96,7 +101,9 @@ namespace Primordia.Gameplay
                     baseScale = 7.8f,
                     cruiseSpeed = 2.60f,
                     contactRadius = 4.65f,
-                    isSegmentedArthropod = false
+                    isSegmentedArthropod = false,
+                    isColossusQuadruped = false,
+                    hasHeavyFootsteps = false
                 }
             },
             [2] = new EraPredatorProfile
@@ -118,7 +125,36 @@ namespace Primordia.Gameplay
                     baseScale = 8.4f,
                     cruiseSpeed = 3.05f,
                     contactRadius = 4.85f,
-                    isSegmentedArthropod = true
+                    isSegmentedArthropod = true,
+                    isColossusQuadruped = false,
+                    hasHeavyFootsteps = false
+                }
+            },
+            [3] = new EraPredatorProfile
+            {
+                scaleIndex = 3,
+                speciesEven = RegularSpecies.Scolopendra,
+                speciesOdd = RegularSpecies.AshArachnid,
+                maxActive = 5,
+                predatorScale = 1.38f,
+                patrolSpeed = 4.6f,
+                detectRadius = 11.5f,
+                lungeDistance = 9.5f,
+                contactHitRadius = 1.60f,
+                leviathan = new LeviathanProfile
+                {
+                    forScaleIndex = 3,
+                    codexId = "l3_moss_colossus",
+                    displayName = "Coloso Musgoso",
+                    baseScale = 2.45f,
+                    cruiseSpeed = 2.75f,
+                    contactRadius = 5.0f,
+                    isSegmentedArthropod = false,
+                    isColossusQuadruped = true,
+                    hasHeavyFootsteps = true,
+                    footstepInterval = 0.78f,
+                    quakeMaxRadius = 34.0f,
+                    quakeIntensity = 0.56f
                 }
             }
         };
@@ -165,12 +201,20 @@ namespace Primordia.Gameplay
             public Transform hydraBody;
             public readonly Transform[] hydraTentacles = new Transform[7];
 
+            public GameObject scolopendraRig;
+            public readonly Transform[] scolopendraSegs = new Transform[6];
+
+            public GameObject arachnidRig;
+            public Transform arachnidBody;
+            public readonly Transform[] arachnidLegs = new Transform[8];
+
             public PredState state;
             public float timer;
             public float attackCooldown;
             public float vulnerableTimer;
             public float stunTimer;
             public float wakeTimer;
+            public float webDropTimer;
             public Vector3 patrolTarget;
             public Vector3 lungeDir;
             public Vector3 velocity;
@@ -202,6 +246,15 @@ namespace Primordia.Gameplay
             public readonly Transform[] paddles = new Transform[12];
             public readonly Vector3[] trailHistory = new Vector3[72];
             public int historyHead;
+
+            // Era III: Coloso Musgoso cuadrupedo PBR solido
+            public GameObject colossusRig;
+            public Transform colossusBody;
+            public Transform colossusHeadTf;
+            public readonly Transform[] colossusLegs = new Transform[4];
+            public readonly Transform[] colossusFronds = new Transform[4];
+            public float footstepTimer;
+            public int footstepLegIndex;
 
             // Campo bioelectrico organico de area (sin circulos/aros geometricos)
             public GameObject areaFieldGo;
@@ -276,6 +329,16 @@ namespace Primordia.Gameplay
             public bool homing;
         }
 
+        private sealed class StickyWeb
+        {
+            public GameObject go;
+            public Transform tf;
+            public Vector3 pos;
+            public float radius;
+            public float life;
+            public bool active;
+        }
+
         [Header("Assets Procedurales")]
         [SerializeField] private Mesh bacteriophageMesh;
         [SerializeField] private Mesh chaetognathMesh;
@@ -308,10 +371,24 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh eurypteridPaddleMesh;
         [SerializeField] private Mesh detritusChunkMesh;
 
+        [Header("Assets Era III (PBR Solido)")]
+        [SerializeField] private Mesh scolopendraSegMesh;
+        [SerializeField] private Mesh arachnidBodyMesh;
+        [SerializeField] private Mesh arachnidLegMesh;
+        [SerializeField] private Mesh stickyWebMesh;
+        [SerializeField] private Mesh colossusBodyMesh;
+        [SerializeField] private Mesh colossusHeadMesh;
+        [SerializeField] private Mesh colossusLegMesh;
+        [SerializeField] private Mesh colossusFernMesh;
+        [SerializeField] private Material solidPredatorMaterial;
+        [SerializeField] private Material solidColossusMaterial;
+        [SerializeField] private Material stickyWebMaterial;
+
         private readonly List<RegularPredator> _predators = new List<RegularPredator>(MaxRegularPool);
         private readonly List<LeviathanActor> _leviathans = new List<LeviathanActor>(MaxLeviathans);
         private readonly List<Orb> _orbs = new List<Orb>(30);
         private readonly List<DuelDebrisStrike> _duelDebris = new List<DuelDebrisStrike>(8);
+        private readonly List<StickyWeb> _stickyWebs = new List<StickyWeb>(8);
         private ParticleSystem _wakeParticles;
         private PlayerOrganismController _subscribedPlayer;
 
@@ -357,6 +434,26 @@ namespace Primordia.Gameplay
         public int TotalDevoured { get; private set; }
         public int TotalLeviathansDefeated { get; private set; }
         public int TotalHitsTaken { get; private set; }
+        public bool CurrentEraLeviathanHasHeavyFootsteps
+        {
+            get
+            {
+                LeviathanProfile lp = GetProfileForScale(_scaleIndex);
+                return lp != null && lp.hasHeavyFootsteps;
+            }
+        }
+        public int TotalHeavyFootstepsDebug { get; private set; }
+        public float LastFootstepQuakeIntensityDebug { get; private set; }
+        public int ActiveStickyWebCount
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _stickyWebs.Count; i++)
+                    if (_stickyWebs[i].active) c++;
+                return c;
+            }
+        }
         public bool IsLeviathanDamageableNow => _scaleIndex >= 2 && EconomyManager.Instance != null && EconomyManager.Instance.CurrentTaxonomicStage >= 2;
         public LeviathanDuelPhase CurrentDuelPhase => _duelPhase;
         public bool IsLeviathanDuelActive => _duelPhase == LeviathanDuelPhase.Converging
@@ -511,6 +608,7 @@ namespace Primordia.Gameplay
             act.corpseDecay01 = 0f;
             if (act.medusaRig != null) act.medusaRig.transform.localRotation = Quaternion.identity;
             if (act.arthropodRig != null) act.arthropodRig.transform.localRotation = Quaternion.identity;
+            if (act.colossusRig != null) act.colossusRig.transform.localRotation = Quaternion.identity;
             if (act.profile != null && act.tf != null) act.tf.localScale = Vector3.one * act.profile.baseScale;
         }
 
@@ -619,6 +717,32 @@ namespace Primordia.Gameplay
             if (debrisChunkM != null) detritusChunkMesh = debrisChunkM;
         }
 
+        public void InitializeEra3Assets(
+            Mesh scolSegM,
+            Mesh arachBodyM,
+            Mesh arachLegM,
+            Mesh webM,
+            Mesh colBodyM,
+            Mesh colHeadM,
+            Mesh colLegM,
+            Mesh colFernM,
+            Material solidPredMat,
+            Material solidColMat,
+            Material webMat)
+        {
+            scolopendraSegMesh = scolSegM;
+            arachnidBodyMesh = arachBodyM;
+            arachnidLegMesh = arachLegM;
+            stickyWebMesh = webM;
+            colossusBodyMesh = colBodyM;
+            colossusHeadMesh = colHeadM;
+            colossusLegMesh = colLegM;
+            colossusFernMesh = colFernM;
+            solidPredatorMaterial = solidPredMat;
+            solidColossusMaterial = solidColMat;
+            stickyWebMaterial = webMat;
+        }
+
         private void EnsureInitialized()
         {
             if (_initialized) return;
@@ -642,6 +766,8 @@ namespace Primordia.Gameplay
                 _orbs.Add(CreateOrb(i));
             for (int i = 0; i < 8; i++)
                 _duelDebris.Add(CreateDuelDebrisStrike(i));
+            for (int i = 0; i < 8; i++)
+                _stickyWebs.Add(CreateStickyWeb(i));
 
             _duelArcMat = tendrilMaterial != null ? new Material(tendrilMaterial) : CreateTransparentUnlit(PrimordiaPalette.AnomalocarisGold);
             for (int i = 0; i < _duelBioArcs.Length; i++)
@@ -693,6 +819,41 @@ namespace Primordia.Gameplay
             }
             if (eurypteridPaddleMesh == null) eurypteridPaddleMesh = ProceduralMeshFactory.CreateEurypteridPaddleMesh(1.0f);
             if (detritusChunkMesh == null) detritusChunkMesh = ProceduralMeshFactory.CreateJaggedDetritusChunkMesh(1.0f);
+
+            if (scolopendraSegMesh == null) scolopendraSegMesh = ProceduralSculptMeshFactory.CreateScolopendraSegmentMesh(0.58f);
+            if (arachnidBodyMesh == null) arachnidBodyMesh = ProceduralSculptMeshFactory.CreateArachnidBodyMesh(0.88f);
+            if (arachnidLegMesh == null) arachnidLegMesh = ProceduralSculptMeshFactory.CreateArticulatedLegMesh(0.70f, 0.08f);
+            if (stickyWebMesh == null) stickyWebMesh = ProceduralSculptMeshFactory.CreateStickyWebDiscMesh(1.0f);
+            if (colossusBodyMesh == null) colossusBodyMesh = ProceduralSculptMeshFactory.CreateMossColossusBodyMesh(1.0f);
+            if (colossusHeadMesh == null) colossusHeadMesh = ProceduralSculptMeshFactory.CreateMossColossusHeadMesh(1.0f);
+            if (colossusLegMesh == null) colossusLegMesh = ProceduralSculptMeshFactory.CreateColossusPillarLegMesh(1.65f, 0.38f);
+            if (colossusFernMesh == null) colossusFernMesh = ProceduralSculptMeshFactory.CreateMultiFrondFernMesh(5, 1.05f);
+
+            Shader solidSh = Shader.Find("Primordia/SolidPBR");
+            if (solidPredatorMaterial == null && solidSh != null)
+            {
+                solidPredatorMaterial = new Material(solidSh) { enableInstancing = true };
+                solidPredatorMaterial.SetColor("_BaseColor", new Color(0.55f, 0.14f, 0.22f, 1f));
+                solidPredatorMaterial.SetFloat("_Smoothness", 0.62f);
+                solidPredatorMaterial.SetFloat("_Metallic", 0.12f);
+                solidPredatorMaterial.SetFloat("_BumpScale", 0.85f);
+            }
+            if (solidColossusMaterial == null && solidSh != null)
+            {
+                solidColossusMaterial = new Material(solidSh) { enableInstancing = true };
+                solidColossusMaterial.SetColor("_BaseColor", PrimordiaPalette.Leviathan3Moss);
+                solidColossusMaterial.SetFloat("_Smoothness", 0.42f);
+                solidColossusMaterial.SetFloat("_BumpScale", 1.15f);
+                solidColossusMaterial.SetFloat("_GroundAOStrength", 0.55f);
+            }
+            if (stickyWebMaterial == null)
+            {
+                Shader webSh = solidSh != null ? solidSh : Shader.Find("Primordia/SoftParticle");
+                stickyWebMaterial = new Material(webSh);
+                stickyWebMaterial.SetColor("_BaseColor", new Color(0.78f, 0.86f, 0.82f, 1f));
+                stickyWebMaterial.SetColor("_EmissionColor", new Color(0.28f, 0.48f, 0.38f, 1f));
+                stickyWebMaterial.SetFloat("_Smoothness", 0.35f);
+            }
 
             Shader organism = Shader.Find("Primordia/MicrobeOrganism");
             if (predatorMaterial == null && organism != null)
@@ -792,7 +953,7 @@ namespace Primordia.Gameplay
             }
         }
 
-        private static MeshRenderer AddPart(string name, Transform parent, Mesh mesh, Material mat, Vector3 pos, Vector3 scale, List<MeshRenderer> collector = null)
+        private static MeshRenderer AddPart(string name, Transform parent, Mesh mesh, Material mat, Vector3 pos, Vector3 scale, List<MeshRenderer> collector = null, bool castShadows = false)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -801,10 +962,30 @@ namespace Primordia.Gameplay
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
+            mr.shadowCastingMode = castShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = castShadows;
             collector?.Add(mr);
             return mr;
+        }
+
+        private StickyWeb CreateStickyWeb(int idx)
+        {
+            var go = new GameObject($"StickyWeb_{idx}");
+            go.transform.SetParent(_root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = stickyWebMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = stickyWebMaterial;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = true;
+            go.SetActive(false);
+            return new StickyWeb
+            {
+                go = go,
+                tf = go.transform,
+                radius = 2.35f,
+                life = 0f,
+                active = false
+            };
         }
 
         private RegularPredator CreateRegularPredator(int idx)
@@ -870,6 +1051,34 @@ namespace Primordia.Gameplay
                 var tent = AddPart($"HydraTentacle_{t}", rp.hydraRig.transform, flagellumMesh, predatorMaterial,
                     new Vector3(Mathf.Cos(ang) * 0.18f, Mathf.Sin(ang) * 0.14f, 0.42f), Vector3.one * 0.95f, rp.renderers).transform;
                 rp.hydraTentacles[t] = tent;
+            }
+
+            // 5. Sub-rig Escolopendra de Musgo (6 segmentos PBR solidos con sombras reales)
+            rp.scolopendraRig = new GameObject("ScolopendraRig");
+            rp.scolopendraRig.transform.SetParent(root.transform, false);
+            for (int s = 0; s < 6; s++)
+            {
+                float taper = s == 0 ? 1.15f : Mathf.Lerp(1.04f, 0.56f, s / 5f);
+                var seg = AddPart($"ScolSeg_{s}", rp.scolopendraRig.transform, scolopendraSegMesh, solidPredatorMaterial,
+                    new Vector3(0f, 0.16f, 0.85f - s * 0.36f), Vector3.one * taper, rp.renderers, castShadows: true).transform;
+                rp.scolopendraSegs[s] = seg;
+            }
+
+            // 6. Sub-rig Aracnido de Ceniza (cefalotorax + abdomen + 8 patas articuladas)
+            rp.arachnidRig = new GameObject("AshArachnidRig");
+            rp.arachnidRig.transform.SetParent(root.transform, false);
+            rp.arachnidBody = AddPart("ArachnidBody", rp.arachnidRig.transform, arachnidBodyMesh, solidPredatorMaterial,
+                new Vector3(0f, 0.28f, 0f), Vector3.one, rp.renderers, castShadows: true).transform;
+            for (int leg = 0; leg < 8; leg++)
+            {
+                float side = (leg % 2 == 0) ? -1f : 1f;
+                int pair = leg / 2;
+                float zOff = Mathf.Lerp(0.32f, -0.34f, pair / 3f);
+                float yaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
+                var legTf = AddPart($"ArachnidLeg_{leg}", rp.arachnidRig.transform, arachnidLegMesh, solidPredatorMaterial,
+                    new Vector3(side * 0.28f, 0.24f, zOff), Vector3.one * 1.05f, rp.renderers, castShadows: true).transform;
+                legTf.localRotation = Quaternion.Euler(0f, yaw, side * -12f);
+                rp.arachnidLegs[leg] = legTf;
             }
 
             // Linea de telegrafia carmesi
@@ -970,6 +1179,39 @@ namespace Primordia.Gameplay
                 var pad = AddPart($"Paddle_{k}", anchor, eurypteridPaddleMesh, leviathanMaterial,
                     new Vector3(side * 0.36f, -0.02f, 0f), new Vector3(side * (pair == 0 ? 1.15f : 0.85f), 1f, 1f), act.bodyRenderers).transform;
                 act.paddles[k] = pad;
+            }
+
+            // Rig 3: Coloso Musgoso (PBR solido con sombras direccionales reales + 4 patas pilar + frondas)
+            act.colossusRig = new GameObject("ColossusMossRig");
+            act.colossusRig.transform.SetParent(root.transform, false);
+            act.colossusBody = AddPart("MossColossusBody", act.colossusRig.transform, colossusBodyMesh, solidColossusMaterial,
+                new Vector3(0f, 1.38f, 0f), Vector3.one, act.bodyRenderers, castShadows: true).transform;
+            act.colossusHeadTf = AddPart("MossColossusHead", act.colossusRig.transform, colossusHeadMesh, solidColossusMaterial,
+                new Vector3(0f, 1.28f, 1.85f), Vector3.one, act.bodyRenderers, castShadows: true).transform;
+
+            Vector3[] legAnchors =
+            {
+                new Vector3(-0.92f, 1.40f,  0.92f),
+                new Vector3( 0.92f, 1.40f,  0.92f),
+                new Vector3(-0.88f, 1.38f, -1.02f),
+                new Vector3( 0.88f, 1.38f, -1.02f)
+            };
+            for (int leg = 0; leg < 4; leg++)
+            {
+                float side = (leg % 2 == 0) ? -1f : 1f;
+                var legTf = AddPart($"MossPillarLeg_{leg}", act.colossusRig.transform, colossusLegMesh, solidColossusMaterial,
+                    legAnchors[leg], Vector3.one, act.bodyRenderers, castShadows: true).transform;
+                legTf.localRotation = Quaternion.Euler(0f, side < 0f ? 180f : 0f, 0f);
+                act.colossusLegs[leg] = legTf;
+            }
+            for (int f = 0; f < 4; f++)
+            {
+                float side = (f % 2 == 0) ? -1f : 1f;
+                float zOff = f < 2 ? 0.45f : -0.65f;
+                var frond = AddPart($"MossBackFrond_{f}", act.colossusBody, colossusFernMesh, solidColossusMaterial,
+                    new Vector3(side * 0.46f, 0.82f, zOff), Vector3.one * 0.72f, act.bodyRenderers, castShadows: true).transform;
+                frond.localRotation = Quaternion.Euler(14f, side * 35f, side * 18f);
+                act.colossusFronds[f] = frond;
             }
 
             root.SetActive(false);
@@ -1113,12 +1355,20 @@ namespace Primordia.Gameplay
             _scaleIndex = Mathf.Max(1, scaleIndex);
             _cfg = cfg;
             EraElapsedSeconds = 0f;
+            TotalHeavyFootstepsDebug = 0;
+            LastFootstepQuakeIntensityDebug = 0f;
             _leviathanNotifiedThisEra = false;
             _targetActiveFromTimer = 2;
             ResetLeviathanDuelState();
 
             for (int i = 0; i < _orbs.Count; i++)
                 DeactivateOrb(_orbs[i]);
+
+            for (int i = 0; i < _stickyWebs.Count; i++)
+            {
+                _stickyWebs[i].active = false;
+                if (_stickyWebs[i].go != null) _stickyWebs[i].go.SetActive(false);
+            }
 
             for (int i = 0; i < _leviathans.Count; i++)
             {
@@ -1159,6 +1409,8 @@ namespace Primordia.Gameplay
             rp.amoebaRig.SetActive(rp.species == RegularSpecies.Amoeba);
             rp.chaetRig.SetActive(rp.species == RegularSpecies.Chaetognath);
             rp.hydraRig.SetActive(rp.species == RegularSpecies.Hydra);
+            if (rp.scolopendraRig != null) rp.scolopendraRig.SetActive(rp.species == RegularSpecies.Scolopendra);
+            if (rp.arachnidRig != null) rp.arachnidRig.SetActive(rp.species == RegularSpecies.AshArachnid);
             Array.Clear(rp.chaetSegmentYaws, 0, rp.chaetSegmentYaws.Length);
         }
 
@@ -1179,6 +1431,8 @@ namespace Primordia.Gameplay
                 RegularSpecies.Amoeba => "p1_amoeba",
                 RegularSpecies.Chaetognath => "p2_chaetognath",
                 RegularSpecies.Hydra => "p2_hydra",
+                RegularSpecies.Scolopendra => "p3_scolopendra",
+                RegularSpecies.AshArachnid => "p3_arachnid",
                 _ => "p1_phage"
             };
         }
@@ -1203,6 +1457,7 @@ namespace Primordia.Gameplay
             p.vulnerableTimer = 0f;
             p.stunTimer = 0f;
             p.wakeTimer = 0f;
+            p.webDropTimer = UnityEngine.Random.Range(4.0f, 8.5f);
             p.velocity = Vector3.zero;
             p.vortexPull = Vector3.zero;
             p.patrolTarget = RandomPointInHuntBand();
@@ -1337,13 +1592,13 @@ namespace Primordia.Gameplay
             act.angle = startAngle;
             act.angularSpeed = prof.cruiseSpeed / Mathf.Max(10f, (_cfg.zone1Radius + OuterRadius) * 0.52f);
             act.wakeTimer = 0f;
-            act.areaRadius = prof.isSegmentedArthropod ? 15.8f : 14.2f;
+            act.areaRadius = prof.isColossusQuadruped ? 16.5f : (prof.isSegmentedArthropod ? 15.8f : 14.2f);
             act.areaCooldown = UnityEngine.Random.Range(12f, 16f);
             act.areaChargeTimer = 0f;
             act.areaDischargeTimer = 0f;
             act.areaDamageApplied = false;
             act.overloadTimer = 0f;
-            act.maxHp = _scaleIndex >= 2 ? 1200f : 900f;
+            act.maxHp = _scaleIndex >= 3 ? 1600f : (_scaleIndex >= 2 ? 1200f : 900f);
             act.currentHp = act.maxHp;
             act.hitFlashTimer = 0f;
             act.dashHitCooldown = 0f;
@@ -1355,14 +1610,18 @@ namespace Primordia.Gameplay
             act.telegraphTimer = 0f;
             act.lungeTimer = 0f;
             act.calmRetreatTimer = 0f;
+            act.footstepTimer = prof.hasHeavyFootsteps ? prof.footstepInterval * 0.45f : 0f;
+            act.footstepLegIndex = 0;
             ResetLeviathanVisualPose(act);
             if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
             if (act.hpBarRoot != null) act.hpBarRoot.SetActive(false);
 
-            act.medusaRig.SetActive(!prof.isSegmentedArthropod);
+            bool showMedusa = !prof.isSegmentedArthropod && !prof.isColossusQuadruped;
+            act.medusaRig.SetActive(showMedusa);
             act.arthropodRig.SetActive(prof.isSegmentedArthropod);
             for (int p = 0; p < act.plates.Length; p++)
                 if (act.plates[p] != null) act.plates[p].gameObject.SetActive(prof.isSegmentedArthropod);
+            if (act.colossusRig != null) act.colossusRig.SetActive(prof.isColossusQuadruped);
 
             Vector3 spawnPos = EvaluateLeviathanPath(act, startAngle);
             act.tf.position = spawnPos;
@@ -1413,11 +1672,116 @@ namespace Primordia.Gameplay
                 {
                     LeviathanActor act = _leviathans[i];
                     if (!act.active || act.tf == null) continue;
-                    Vector3 targetPos = act.headTf != null ? act.headTf.position : act.tf.position;
+                    Vector3 targetPos = act.profile != null && act.profile.isColossusQuadruped
+                        ? (act.colossusHeadTf != null ? act.colossusHeadTf.position : act.tf.position)
+                        : (act.headTf != null ? act.headTf.position : act.tf.position);
                     float distCenter = Vector2.Distance(new Vector2(center.x, center.z), new Vector2(act.tf.position.x, act.tf.position.z));
                     float distHead = Vector2.Distance(new Vector2(center.x, center.z), new Vector2(targetPos.x, targetPos.z));
                     if (Mathf.Min(distCenter, distHead) <= radius * 1.10f)
                         DamageLeviathan(act, vortexDmg, targetPos, isVortex: true);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ Salto Anfibio [E] y Telaranas (Era III)
+
+        public void TriggerSeismicLeapImpact(Vector3 center, float radius, float damage)
+        {
+            for (int i = 0; i < _predators.Count; i++)
+            {
+                RegularPredator p = _predators[i];
+                if (p.state == PredState.Dead || !p.root.activeSelf) continue;
+                Vector3 to = p.tf.position - center;
+                to.y = 0f;
+                float d = to.magnitude;
+                if (d > radius + 0.65f) continue;
+
+                p.stunTimer = 1.8f;
+                p.vulnerableTimer = Mathf.Max(p.vulnerableTimer, 4.0f);
+                p.state = PredState.Recover;
+                p.timer = 1.8f;
+                p.warnLine.gameObject.SetActive(false);
+                p.velocity = (d > 0.01f ? to / d : UnityEngine.Random.insideUnitSphere) * 8.5f;
+                PopupRequested?.Invoke("¡ATURDIDO!", p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#84CC16"));
+            }
+
+            // Destruir telaranas pegajosas dentro del impacto sismico
+            for (int i = 0; i < _stickyWebs.Count; i++)
+            {
+                StickyWeb w = _stickyWebs[i];
+                if (!w.active) continue;
+                if (Vector2.Distance(new Vector2(center.x, center.z), new Vector2(w.pos.x, w.pos.z)) <= radius + 1.5f)
+                {
+                    w.active = false;
+                    if (w.go != null) w.go.SetActive(false);
+                }
+            }
+
+            if (IsLeviathanDamageableNow && damage > 0f)
+            {
+                for (int i = 0; i < _leviathans.Count; i++)
+                {
+                    LeviathanActor act = _leviathans[i];
+                    if (!act.active || act.tf == null) continue;
+                    Vector3 targetPos = act.profile != null && act.profile.isColossusQuadruped
+                        ? (act.colossusHeadTf != null ? act.colossusHeadTf.position : act.tf.position)
+                        : (act.headTf != null ? act.headTf.position : act.tf.position);
+                    float d = Mathf.Min(
+                        Vector2.Distance(new Vector2(center.x, center.z), new Vector2(act.tf.position.x, act.tf.position.z)),
+                        Vector2.Distance(new Vector2(center.x, center.z), new Vector2(targetPos.x, targetPos.z)));
+                    if (d <= radius + 3.2f)
+                        DamageLeviathan(act, damage, targetPos, isVortex: false);
+                }
+            }
+        }
+
+        public bool IsPlayerInStickyWeb(Vector3 worldPos)
+        {
+            if (_scaleIndex < 3) return false;
+            Vector2 pXZ = new Vector2(worldPos.x, worldPos.z);
+            for (int i = 0; i < _stickyWebs.Count; i++)
+            {
+                StickyWeb w = _stickyWebs[i];
+                if (!w.active) continue;
+                if (Vector2.Distance(pXZ, new Vector2(w.pos.x, w.pos.z)) <= w.radius)
+                    return true;
+            }
+            return false;
+        }
+
+        private void SpawnStickyWeb(Vector3 worldPos)
+        {
+            StickyWeb free = null;
+            for (int i = 0; i < _stickyWebs.Count; i++)
+            {
+                if (!_stickyWebs[i].active)
+                {
+                    free = _stickyWebs[i];
+                    break;
+                }
+            }
+            if (free == null) return;
+            free.active = true;
+            free.life = 14f;
+            free.radius = 2.35f;
+            free.pos = new Vector3(worldPos.x, PlaneY + 0.04f, worldPos.z);
+            free.tf.position = free.pos;
+            free.tf.rotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
+            free.tf.localScale = Vector3.one * free.radius;
+            free.go.SetActive(true);
+        }
+
+        private void UpdateStickyWebs(float dt)
+        {
+            for (int i = 0; i < _stickyWebs.Count; i++)
+            {
+                StickyWeb w = _stickyWebs[i];
+                if (!w.active) continue;
+                w.life -= dt;
+                if (w.life <= 0f)
+                {
+                    w.active = false;
+                    if (w.go != null) w.go.SetActive(false);
                 }
             }
         }
@@ -1449,6 +1813,7 @@ namespace Primordia.Gameplay
                 UpdateRegularPredator(_predators[i], dt, player, playerPos, playerInSanctuary, apex);
 
             ApplySoftPredatorSeparation(dt);
+            UpdateStickyWebs(dt);
 
             UpdateLeviathanDuelLifecycle(dt, player, playerPos, playerInSanctuary);
             EnsurePlayerEventSubscription();
@@ -1578,8 +1943,8 @@ namespace Primordia.Gameplay
                     PopupRequested?.Invoke("¡EMPUJE!", p.tf.position + Vector3.up * 1.45f, PrimordiaPalette.Hex("#FFD166"));
                 }
             }
-            // Dano real por contacto directo con depredador regular no-vulnerable (nunca durante Dash Knockback)
-            else if (!vulnerable && p.stunTimer <= 0f && player != null && !player.IsInvulnerable && !player.IsDashKnockbackActive && !playerInSanctuary && hitRegular)
+            // Dano real por contacto directo con depredador regular no-vulnerable (nunca durante Dash Knockback ni Salto Anfibio en el aire)
+            else if (!vulnerable && p.stunTimer <= 0f && player != null && !player.IsInvulnerable && !player.IsLeaping && !player.IsDashKnockbackActive && !playerInSanctuary && hitRegular)
             {
                 p.lungeDir = bodyDist > 0.01f ? (playerPos - hitCenter).normalized : p.tf.forward;
                 ApplyHitToPlayer(hitCenter, p.lungeDir, player, playerPos, isLeviathan: false);
@@ -1706,7 +2071,36 @@ namespace Primordia.Gameplay
             Vector3 next = p.tf.position + (p.velocity + p.vortexPull) * dt;
             p.vortexPull *= Mathf.Exp(-2.2f * dt);
             next = ClampToHuntBand(next);
-            next.y = PlaneY + Mathf.Sin(Time.time * 2.2f + p.phase) * 0.08f;
+            if (_scaleIndex >= 2 && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+            {
+                IReadOnlyList<Vector3> obsList = ScaleSpaceManager.Instance.ActiveRig.Obstacles;
+                if (obsList != null)
+                {
+                    for (int o = 0; o < obsList.Count; o++)
+                    {
+                        Vector3 obs = obsList[o];
+                        Vector2 diff = new Vector2(next.x - obs.x, next.z - obs.y);
+                        float d = diff.magnitude;
+                        float minD = obs.z + 0.62f;
+                        if (d < minD)
+                        {
+                            Vector2 dirOut = d > 0.001f ? diff / d : new Vector2(1f, 0f);
+                            next.x = obs.x + dirOut.x * minD;
+                            next.z = obs.y + dirOut.y * minD;
+                        }
+                    }
+                }
+            }
+            if (_scaleIndex >= 3 && p.species == RegularSpecies.AshArachnid && (p.state == PredState.Patrol || p.state == PredState.Recover))
+            {
+                p.webDropTimer -= dt;
+                if (p.webDropTimer <= 0f)
+                {
+                    p.webDropTimer = UnityEngine.Random.Range(7.5f, 11.5f);
+                    SpawnStickyWeb(next);
+                }
+            }
+            next.y = PlaneY + (_scaleIndex >= 3 ? 0.04f : Mathf.Sin(Time.time * 2.2f + p.phase) * 0.08f);
             p.tf.position = next;
 
             Vector3 faceDir = p.state == PredState.Telegraph ? p.lungeDir : p.velocity;
@@ -1755,6 +2149,8 @@ namespace Primordia.Gameplay
                 RegularSpecies.Amoeba => 1.12f,
                 RegularSpecies.Hydra => 1.15f,
                 RegularSpecies.Chaetognath => 0.85f,
+                RegularSpecies.Scolopendra => 0.86f,
+                RegularSpecies.AshArachnid => 1.08f,
                 _ => 0.95f
             };
             effectiveRadius = baseBodyR + playerRadius * 0.45f;
@@ -1767,6 +2163,23 @@ namespace Primordia.Gameplay
                     Transform seg = p.chaetSegments[s];
                     if (seg == null) continue;
                     float segR = Mathf.Lerp(0.82f, 0.48f, s / 4f) + playerRadius * 0.45f;
+                    float d = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(seg.position.x, seg.position.z));
+                    if (d < minDist)
+                    {
+                        minDist = d;
+                        sourcePos = seg.position;
+                        effectiveRadius = segR;
+                    }
+                    if (d < segR) return true;
+                }
+            }
+            else if (p.species == RegularSpecies.Scolopendra)
+            {
+                for (int s = 0; s < p.scolopendraSegs.Length; s += 2)
+                {
+                    Transform seg = p.scolopendraSegs[s];
+                    if (seg == null) continue;
+                    float segR = Mathf.Lerp(0.88f, 0.50f, s / 5f) + playerRadius * 0.45f;
                     float d = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(seg.position.x, seg.position.z));
                     if (d < minDist)
                     {
@@ -1886,6 +2299,42 @@ namespace Primordia.Gameplay
                     }
                     break;
                 }
+                case RegularSpecies.Scolopendra:
+                {
+                    float slither = 8.2f + speedNorm * 11f;
+                    for (int s = 0; s < 6; s++)
+                    {
+                        Transform seg = p.scolopendraSegs[s];
+                        if (seg == null) continue;
+                        float amp = Mathf.Lerp(6f, 24f, s / 5f) * (vulnerable ? 0.65f : 1f);
+                        float yaw = Mathf.Sin(t * slither - s * 0.82f) * amp;
+                        seg.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                        seg.localPosition = new Vector3(Mathf.Sin(t * slither - s * 0.82f) * 0.08f * s, 0.16f, 0.85f - s * 0.36f);
+                    }
+                    break;
+                }
+                case RegularSpecies.AshArachnid:
+                {
+                    if (p.arachnidBody != null)
+                    {
+                        float crouch = p.state == PredState.Telegraph ? 0.16f : 0.28f;
+                        p.arachnidBody.localPosition = new Vector3(0f, crouch, 0f);
+                    }
+                    float stepRate = p.state == PredState.Lunge ? 24f : 9.5f + speedNorm * 10f;
+                    for (int leg = 0; leg < 8; leg++)
+                    {
+                        Transform legTf = p.arachnidLegs[leg];
+                        if (legTf == null) continue;
+                        float side = (leg % 2 == 0) ? -1f : 1f;
+                        int pair = leg / 2;
+                        float baseYaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
+                        float legPhase = t * stepRate + ((leg + pair) % 2) * Mathf.PI;
+                        float swing = Mathf.Sin(legPhase) * (p.state == PredState.Telegraph ? 8f : 22f);
+                        float lift = Mathf.Max(0f, Mathf.Cos(legPhase)) * 16f;
+                        legTf.localRotation = Quaternion.Euler(lift, baseYaw + swing * side, side * -12f);
+                    }
+                    break;
+                }
             }
         }
 
@@ -1897,6 +2346,8 @@ namespace Primordia.Gameplay
                 RegularSpecies.Amoeba => PrimordiaPalette.AmoebaAmber,
                 RegularSpecies.Chaetognath => PrimordiaPalette.PredatorVolcanic,
                 RegularSpecies.Hydra => PrimordiaPalette.HydraCrimson,
+                RegularSpecies.Scolopendra => PrimordiaPalette.Hex("#8E2430"),
+                RegularSpecies.AshArachnid => PrimordiaPalette.Hex("#5B2B68"),
                 _ => PrimordiaPalette.PredatorCrimson
             };
             float boost = 0.62f;
@@ -1931,6 +2382,8 @@ namespace Primordia.Gameplay
 
             p.mpb.SetColor("_InstanceTint", tint);
             p.mpb.SetFloat("_InstanceBoost", boost);
+            if (_scaleIndex >= 3)
+                p.mpb.SetFloat("_InstanceEmission", boost * 0.45f);
             for (int i = 0; i < p.renderers.Count; i++)
                 if (p.renderers[i] != null) p.renderers[i].SetPropertyBlock(p.mpb);
         }
@@ -2001,9 +2454,11 @@ namespace Primordia.Gameplay
                 act.tf.position = new Vector3(prevPos.x + step.x, targetPos.y, prevPos.z + step.z);
                 act.angle = Mathf.Atan2(act.tf.position.z, act.tf.position.x);
 
-                Vector3 mouthPos = act.profile.isSegmentedArthropod
-                    ? (act.headTf != null ? act.headTf.position : act.tf.position)
-                    : (act.medusaBell != null ? act.medusaBell.position : act.tf.position);
+                Vector3 mouthPos = act.profile.isColossusQuadruped
+                    ? (act.colossusHeadTf != null ? act.colossusHeadTf.position : act.tf.position)
+                    : (act.profile.isSegmentedArthropod
+                        ? (act.headTf != null ? act.headTf.position : act.tf.position)
+                        : (act.medusaBell != null ? act.medusaBell.position : act.tf.position));
                 float consumeDist = Vector2.Distance(new Vector2(mouthPos.x, mouthPos.z), new Vector2(nuc.x, nuc.z));
                 if (consumeDist <= (act.profile.isSegmentedArthropod ? 4.4f : 3.8f))
                 {
@@ -2102,9 +2557,15 @@ namespace Primordia.Gameplay
                 act.tf.rotation = Quaternion.Slerp(act.tf.rotation, look, 1f - Mathf.Exp((hostile ? -6.2f : -3.5f) * dt));
             }
 
-            Color cPrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell;
-            Color cRib = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib;
-            Color cTrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle;
+            Color cPrim = act.profile.isColossusQuadruped
+                ? PrimordiaPalette.Leviathan3Moss
+                : (act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell);
+            Color cRib = act.profile.isColossusQuadruped
+                ? PrimordiaPalette.Leviathan3Glow
+                : (act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib);
+            Color cTrim = act.profile.isColossusQuadruped
+                ? PrimordiaPalette.MycelialVein
+                : (act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle);
             if (hostile)
             {
                 float hPulse = 0.30f + 0.14f * Mathf.Sin(Time.time * 6.5f + act.phase);
@@ -2202,7 +2663,73 @@ namespace Primordia.Gameplay
             float rate = Mathf.Max(0.15f, act.animRateMult);
             float archAmp = act.spineArchAmp;
 
-            if (!act.profile.isSegmentedArthropod)
+            if (act.profile.isColossusQuadruped)
+            {
+                if (act.colossusRig != null)
+                {
+                    float lumberRoll = act.rollDeg + Mathf.Sin(t * 2.1f * rate) * (act.corpseDecay01 > 0.01f ? 0f : 3.2f);
+                    float lumberPitch = act.pitchDeg + Mathf.Cos(t * 4.2f * rate) * (act.corpseDecay01 > 0.01f ? 0f : 2.1f);
+                    act.colossusRig.transform.localRotation = Quaternion.Euler(lumberPitch, 0f, lumberRoll);
+                }
+
+                for (int leg = 0; leg < act.colossusLegs.Length; leg++)
+                {
+                    Transform legTf = act.colossusLegs[leg];
+                    if (legTf == null) continue;
+                    // Pares diagonales (0,3 y 1,2) en fase opuesta
+                    float phaseOff = (leg == 0 || leg == 3) ? 0f : Mathf.PI;
+                    float cycle = t * 4.0f * rate + phaseOff;
+                    float swing = act.corpseDecay01 > 0.01f ? 4f : Mathf.Sin(cycle) * 22f;
+                    float lift = act.corpseDecay01 > 0.01f ? 0f : Mathf.Max(0f, Mathf.Cos(cycle)) * 8f;
+                    legTf.localRotation = Quaternion.Euler(swing, 0f, (leg % 2 == 0 ? 1f : -1f) * lift);
+                }
+
+                for (int f = 0; f < act.colossusFronds.Length; f++)
+                {
+                    Transform fr = act.colossusFronds[f];
+                    if (fr == null) continue;
+                    float side = (f % 2 == 0) ? -1f : 1f;
+                    float sway = Mathf.Sin(t * 2.8f + f * 1.1f) * 9f;
+                    fr.localRotation = Quaternion.Euler(14f + sway, side * 35f, side * (18f + sway * 0.5f));
+                }
+
+                if (act.profile.hasHeavyFootsteps && act.corpseDecay01 <= 0.001f)
+                {
+                    act.footstepTimer -= dt * rate;
+                    if (act.footstepTimer <= 0f)
+                    {
+                        act.footstepTimer = Mathf.Max(0.35f, act.profile.footstepInterval);
+                        int legIdx = act.footstepLegIndex % act.colossusLegs.Length;
+                        act.footstepLegIndex = (act.footstepLegIndex + 1) % act.colossusLegs.Length;
+                        Transform footTf = act.colossusLegs[legIdx];
+                        Vector3 stepPos = footTf != null
+                            ? footTf.TransformPoint(new Vector3(0f, -1.55f, 0f))
+                            : act.tf.position;
+                        stepPos.y = PlaneY + 0.06f;
+
+                        EmitWakeParticle(stepPos, Vector3.up + UnityEngine.Random.insideUnitSphere * 0.5f, PrimordiaPalette.Hex("#6B5B45"), 0.44f);
+                        EmitWakeParticle(stepPos, -act.tf.forward + UnityEngine.Random.insideUnitSphere * 0.4f, PrimordiaPalette.Leviathan3Glow, 0.28f);
+
+                        Vector3 pPos = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+                        float dPlayer = Vector2.Distance(new Vector2(stepPos.x, stepPos.z), new Vector2(pPos.x, pPos.z));
+                        float raw = Mathf.Clamp01(1f - dPlayer / Mathf.Max(1f, act.profile.quakeMaxRadius));
+                        float atten = raw * raw;
+                        if (atten > 0.01f)
+                        {
+                            float qInt = act.profile.quakeIntensity * atten;
+                            PrimordiaAudio.Instance?.PlayLeviathanHeavyFootstep(atten);
+                            OrbitalCameraRig.Instance?.AddCameraShake(qInt, 0.22f);
+                            LastFootstepQuakeIntensityDebug = qInt;
+                        }
+                        else
+                        {
+                            LastFootstepQuakeIntensityDebug = 0f;
+                        }
+                        TotalHeavyFootstepsDebug++;
+                    }
+                }
+            }
+            else if (!act.profile.isSegmentedArthropod)
             {
                 if (act.medusaRig != null)
                 {
@@ -2331,6 +2858,8 @@ namespace Primordia.Gameplay
                 float boost = (0.55f + pulseWave * 0.45f + overload01 * 0.52f + hit01 * 0.90f) * (1f - decay01 * 0.88f);
                 act.mpb.SetColor("_InstanceTint", segCol);
                 act.mpb.SetFloat("_InstanceBoost", boost);
+                if (act.profile.isColossusQuadruped)
+                    act.mpb.SetFloat("_InstanceEmission", boost * 0.42f);
                 mr.SetPropertyBlock(act.mpb);
             }
         }
@@ -2525,9 +3054,15 @@ namespace Primordia.Gameplay
             if (act == null || !act.active || act.profile == null) return;
             if (_duelPhase == LeviathanDuelPhase.CorpseDissolve && !isLoser) return;
 
-            Color cPrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell;
-            Color cRib = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib;
-            Color cTrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle;
+            Color cPrim = act.profile.isColossusQuadruped
+                ? PrimordiaPalette.Leviathan3Moss
+                : (act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell);
+            Color cRib = act.profile.isColossusQuadruped
+                ? PrimordiaPalette.Leviathan3Glow
+                : (act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib);
+            Color cTrim = act.profile.isColossusQuadruped
+                ? PrimordiaPalette.MycelialVein
+                : (act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle);
 
             // Parpadeo erratico y daño visual progresivo en el perdedor durante el duelo
             if (isLoser)
@@ -2674,7 +3209,7 @@ namespace Primordia.Gameplay
                     PrimordiaAudio.Instance?.PlayDetritusImpact();
                     ShockwavePulseEffect.Instance?.SpawnCollectPop(s.targetPos, PrimordiaPalette.PredatorCrimson);
                     ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(s.targetPos, 2.3f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.PredatorCrimson, 14, 1.6f, 5.2f);
-                    if (player != null && !player.IsInvulnerable && !playerInSanctuary)
+                    if (player != null && !player.IsInvulnerable && !player.IsLeaping && !playerInSanctuary)
                     {
                         float d = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(s.targetPos.x, s.targetPos.z));
                         if (d <= 2.15f)
@@ -3117,6 +3652,36 @@ namespace Primordia.Gameplay
 
             Vector2 probeXZ = new Vector2(probePos.x, probePos.z);
             float scale = act.profile.baseScale;
+
+            if (act.profile.isColossusQuadruped)
+            {
+                Vector3 cBody = act.colossusBody != null ? act.colossusBody.position : act.tf.position;
+                float cBodyR = scale * 1.15f + probeRadius * 0.45f;
+                if (Vector2.Distance(probeXZ, new Vector2(cBody.x, cBody.z)) < cBodyR)
+                {
+                    closestSource = cBody;
+                    return true;
+                }
+                Vector3 cHead = act.colossusHeadTf != null ? act.colossusHeadTf.position : act.tf.position;
+                float cHeadR = scale * 0.72f + probeRadius * 0.45f;
+                if (Vector2.Distance(probeXZ, new Vector2(cHead.x, cHead.z)) < cHeadR)
+                {
+                    closestSource = cHead;
+                    return true;
+                }
+                for (int leg = 0; leg < act.colossusLegs.Length; leg++)
+                {
+                    Transform legTf = act.colossusLegs[leg];
+                    if (legTf == null) continue;
+                    float legR = scale * 0.45f + probeRadius * 0.35f;
+                    if (Vector2.Distance(probeXZ, new Vector2(legTf.position.x, legTf.position.z)) < legR)
+                    {
+                        closestSource = legTf.position;
+                        return true;
+                    }
+                }
+                return false;
+            }
 
             if (!act.profile.isSegmentedArthropod)
             {

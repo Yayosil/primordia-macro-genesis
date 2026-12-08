@@ -58,7 +58,7 @@ namespace Primordia.Core
             PrimordiaSaveData save = SaveSystem.Instance != null ? SaveSystem.Instance.LoadIfExists() : null;
             if (save != null)
             {
-                startScale = Mathf.Clamp(save.activeScaleIndex, 1, 2);
+                startScale = Mathf.Clamp(save.activeScaleIndex, 1, 3);
                 BiologicalCodex.LoadIds(save.discoveredCodexIds, save.seenCodexIds);
                 EconomyManager.Instance?.ApplyLoadedState(
                     save.biomass, save.totalBiomass, save.playTimeSeconds,
@@ -70,7 +70,8 @@ namespace Primordia.Core
                     save.eraStates,
                     save.demoEndShown,
                     save.scale2DisplayLevelOffset,
-                    save.scale2DisplayOffsetInitialized);
+                    save.scale2DisplayOffsetInitialized,
+                    save.leapAbilityLevel);
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
                 PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated);
                 if (PrimordiaAudio.Instance != null)
@@ -317,7 +318,8 @@ namespace Primordia.Core
             if (!EconomyManager.Instance.CanExpandScale) return;
 
             EconomyManager.Instance.ConsumeAscensionCost();
-            ScaleSpaceManager.Instance.TransitionToScale(2);
+            int nextScale = Mathf.Clamp(EconomyManager.Instance.CurrentScaleIndex + 1, 2, ScaleSpaceManager.Instance.MaxRegisteredScaleIndex);
+            ScaleSpaceManager.Instance.TransitionToScale(nextScale);
             SaveSystem.Instance?.SaveNow();
             PrimordiaAudio.Instance?.PlayScaleExpansion();
         }
@@ -390,6 +392,8 @@ namespace Primordia.Core
                     UI.PrimordiaHUD.Instance?.SelectMutagenicCard(0);
                 else if (kb.digit2Key.wasPressedThisFrame)
                     UI.PrimordiaHUD.Instance?.SelectMutagenicCard(1);
+                else if (kb.digit3Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectMutagenicCard(2);
                 return;
             }
 
@@ -412,6 +416,8 @@ namespace Primordia.Core
                         InspectScale(1);
                     else if (kb.digit2Key.wasPressedThisFrame)
                         InspectScale(2);
+                    else if (kb.digit3Key.wasPressedThisFrame)
+                        InspectScale(3);
                 }
 
                 if (DevModeEnabled || Application.isEditor)

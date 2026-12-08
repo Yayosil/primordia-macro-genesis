@@ -35,14 +35,23 @@ namespace Primordia.Economy
         public string scale2Description;
         public string scale2AccentHex = "#56FF9F";
 
+        [Header("Identidad Escala 3 (Micorrizica / Terrestre PBR)")]
+        public string scale3Name;
+        [TextArea(2, 3)]
+        public string scale3Description;
+        public string scale3AccentHex = "#34F5B2";
+
         [Header("Progresion Calibrada")]
         public int maxLevel = 5;
         public double scale1BaseCost = 18.0;
         public double scale2BaseCost = 450.0;
+        public double scale3BaseCost = 1400.0;
         public double costGrowth = 1.58;
 
         public string GetDisplayName(int scaleIndex)
         {
+            if (scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Name))
+                return scale3Name;
             if (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Name))
                 return scale2Name;
             return scale1Name;
@@ -50,6 +59,8 @@ namespace Primordia.Economy
 
         public string GetDescription(int scaleIndex)
         {
+            if (scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Description))
+                return scale3Description;
             if (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Description))
                 return scale2Description;
             return scale1Description;
@@ -57,13 +68,15 @@ namespace Primordia.Economy
 
         public Color GetAccentColor(int scaleIndex)
         {
-            string hex = (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2AccentHex)) ? scale2AccentHex : scale1AccentHex;
+            string hex = (scaleIndex >= 3 && !string.IsNullOrEmpty(scale3AccentHex))
+                ? scale3AccentHex
+                : ((scaleIndex >= 2 && !string.IsNullOrEmpty(scale2AccentHex)) ? scale2AccentHex : scale1AccentHex);
             return PrimordiaPalette.Hex(hex);
         }
 
         public double GetCost(int scaleIndex, int currentLevel)
         {
-            double baseCost = scaleIndex >= 2 ? scale2BaseCost : scale1BaseCost;
+            double baseCost = scaleIndex >= 3 ? scale3BaseCost : (scaleIndex >= 2 ? scale2BaseCost : scale1BaseCost);
             return Math.Ceiling(baseCost * Math.Pow(costGrowth, Math.Max(0, currentLevel)));
         }
     }

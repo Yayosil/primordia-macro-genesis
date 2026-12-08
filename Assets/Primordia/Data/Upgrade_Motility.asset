@@ -19,7 +19,11 @@ MonoBehaviour:
   scale2Name: "Nado Hidrodin\xE1mico"
   scale2Description: "Potencia la nataci\xF3n colonial y el impulso hidrodin\xE1mico."
   scale2AccentHex: '#19F5D8'
+  scale3Name: "Locomoci\xF3n Tetr\xE1poda"
+  scale3Description: "Impulsa tu zancada en tierra firme y el empuje sobre vetas micorr\xEDzicas."
+  scale3AccentHex: '#34D399'
   maxLevel: 5
   scale1BaseCost: 18
   scale2BaseCost: 180
+  scale3BaseCost: 1800
   costGrowth: 1.58

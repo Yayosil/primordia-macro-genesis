@@ -184,14 +184,14 @@ namespace Primordia.Gameplay
 
             if (_cystActive)
             {
-                string name = scale >= 2 ? "NÓDULO ALGAL GIGANTE" : "QUISTE NUTRITIVO";
+                string name = scale >= 3 ? "NÓDULO FÚNGICO" : (scale == 2 ? "NÓDULO ALGAL GIGANTE" : "QUISTE NUTRITIVO");
                 float prog = Mathf.Clamp01(_cystDrainTimer / CystDrainDuration);
                 int pct = Mathf.RoundToInt(prog * 100f);
                 buffer.Add(new ActiveEventSlotInfo
                 {
                     Type = EcosystemEventType.NutrientCyst,
                     WorldPos = _cystPos,
-                    ShortLabel = scale >= 2 ? "NÓDULO" : "QUISTE",
+                    ShortLabel = scale >= 3 ? "FÚNGICO" : (scale == 2 ? "NÓDULO" : "QUISTE"),
                     BannerText = pct > 0 ? $"EVENTO: {name} · DRENANDO ({pct}%)" : $"EVENTO: {name} · ACÉRCATE PARA DRENAR",
                     AccentColor = PrimordiaPalette.Hex("#FFD166"),
                     Progress01 = prog,
@@ -208,8 +208,8 @@ namespace Primordia.Gameplay
                 {
                     Type = EcosystemEventType.SporeCurrent,
                     WorldPos = pos,
-                    ShortLabel = "ESPORAS",
-                    BannerText = $"EVENTO: CORRIENTE DE ESPORAS · {sec}s",
+                    ShortLabel = scale >= 3 ? "RÁFAGA" : "ESPORAS",
+                    BannerText = scale >= 3 ? $"EVENTO: RÁFAGA DE ESPORAS · {sec}s" : $"EVENTO: CORRIENTE DE ESPORAS · {sec}s",
                     AccentColor = PrimordiaPalette.UiAccentCyan,
                     Progress01 = 1f - u,
                     Order = _sporeOrder
@@ -218,8 +218,8 @@ namespace Primordia.Gameplay
 
             if (_detritusActive)
             {
-                string detName = scale >= 2 ? "SEDIMENTO RICO / HOJARASCA" : "CAÍDA DE DETRITO ORGÁNICO";
-                string shortLbl = scale >= 2 ? "SEDIMENTO" : "DETRITO";
+                string detName = scale >= 3 ? "CAÍDA DE CORTEZA / DETRITO" : (scale == 2 ? "SEDIMENTO RICO / HOJARASCA" : "CAÍDA DE DETRITO ORGÁNICO");
+                string shortLbl = scale >= 3 ? "CORTEZA" : (scale == 2 ? "SEDIMENTO" : "DETRITO");
                 string text;
                 float prog;
                 if (_detritusFallingTimer > 0f)
@@ -1060,7 +1060,10 @@ namespace Primordia.Gameplay
 
             bool canDash = eco.DashAbilityLevel < EconomyManager.MaxAbilityLevel;
             bool canVortex = eco.VortexAbilityLevel < EconomyManager.MaxAbilityLevel;
-            if (canDash && canVortex)
+            bool canLeap = scale >= 3 && eco.LeapAbilityLevel < EconomyManager.MaxAbilityLevel;
+            int upgradeChoices = (canDash ? 1 : 0) + (canVortex ? 1 : 0) + (canLeap ? 1 : 0);
+
+            if (upgradeChoices >= 2)
             {
                 PrimordiaGameController.Instance?.OpenMutagenicChoiceModal();
             }
@@ -1070,7 +1073,7 @@ namespace Primordia.Gameplay
                 eco.GrantMutagenicDashUpgrade();
                 MutagenicBannerRequested?.Invoke(
                     $"IMPULSO FLAGELAR MEJORADO · NVL {prev} → {eco.DashAbilityLevel}",
-                    "Vórtice ya está al máximo · Impulso potenciado sin pausa.",
+                    "Otras habilidades activas al máximo · Impulso potenciado sin pausa.",
                     PrimordiaPalette.UiAccentEmerald);
             }
             else if (canVortex)
@@ -1079,8 +1082,17 @@ namespace Primordia.Gameplay
                 eco.GrantMutagenicVortexUpgrade();
                 MutagenicBannerRequested?.Invoke(
                     $"VÓRTICE DE ABSORCIÓN MEJORADO · NVL {prev} → {eco.VortexAbilityLevel}",
-                    "Impulso ya está al máximo · Vórtice ampliado sin pausa.",
+                    "Otras habilidades activas al máximo · Vórtice ampliado sin pausa.",
                     PrimordiaPalette.MedusaMagenta);
+            }
+            else if (canLeap)
+            {
+                int prev = eco.LeapAbilityLevel;
+                eco.GrantMutagenicLeapUpgrade();
+                MutagenicBannerRequested?.Invoke(
+                    $"SALTO ANFIBIO MEJORADO · NVL {prev} → {eco.LeapAbilityLevel}",
+                    "Impulso y Vórtice al máximo · Salto Sísmico potenciado sin pausa.",
+                    PrimordiaPalette.Hex("#84CC16"));
             }
             else
             {

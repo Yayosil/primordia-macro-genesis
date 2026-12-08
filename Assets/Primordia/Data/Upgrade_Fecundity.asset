@@ -19,7 +19,11 @@ MonoBehaviour:
   scale2Name: "Floraci\xF3n Algal"
   scale2Description: Aumenta de forma marcada el brote de nutrientes en el estanque.
   scale2AccentHex: '#56FF9F'
+  scale3Name: "Esporulaci\xF3n del Mantillo"
+  scale3Description: "Multiplica el brote de esporas, hifas y trufas por toda la red f\xFAngica."
+  scale3AccentHex: '#4ADE80'
   maxLevel: 5
   scale1BaseCost: 60
   scale2BaseCost: 620
+  scale3BaseCost: 6200
   costGrowth: 1.64

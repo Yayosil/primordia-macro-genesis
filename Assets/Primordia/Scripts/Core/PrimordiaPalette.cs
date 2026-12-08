@@ -78,6 +78,19 @@ namespace Primordia.Core
         public static readonly Color Leviathan2Trim = Hex("#FFAE33");
         public static readonly Color Leviathan2Glow = Hex("#2CFF9E");
 
+        // III. Era Micorrizica (PBR Solido)
+        public static readonly Color AmphipodAmber = Hex("#D97706");
+        public static readonly Color AmphipodChitin = Hex("#F59E0B");
+        public static readonly Color IsopodSlate = Hex("#475569");
+        public static readonly Color IsopodFungi = Hex("#34F5B2");
+        public static readonly Color SalamanderTeal = Hex("#0D9488");
+        public static readonly Color SalamanderGills = Hex("#F472B6");
+        public static readonly Color SovereignMoss = Hex("#16A34A");
+        public static readonly Color SovereignCrest = Hex("#FACC15");
+        public static readonly Color Leviathan3Moss = Hex("#3F6212");
+        public static readonly Color Leviathan3Glow = Hex("#4ADE80");
+        public static readonly Color MycelialVein = Hex("#2DD4BF");
+
         // Etiquetas ecologicas de Bichopedia
         public static readonly Color RoleFood = Hex("#38F59C");
         public static readonly Color RoleAlly = Hex("#24E5D8");
@@ -86,11 +99,21 @@ namespace Primordia.Core
         public static readonly Color RoleEdiblePrey = Hex("#4CFFFC");
         public static readonly Color RoleColossal = Hex("#FF2B4D");
 
-        /// <summary>Color protagonista dominante de cada forma (Era 1-2, etapa 0-3).</summary>
+        /// <summary>Color protagonista dominante de cada forma (Era 1-3, etapa 0-3).</summary>
         public static Color GetSpeciesPrimary(int scaleIndex, int stage)
         {
             int s = Mathf.Clamp(stage, 0, 3);
-            if (scaleIndex >= 2)
+            if (scaleIndex >= 3)
+            {
+                switch (s)
+                {
+                    case 0: return AmphipodAmber;
+                    case 1: return IsopodSlate;
+                    case 2: return SalamanderTeal;
+                    default: return SovereignMoss;
+                }
+            }
+            if (scaleIndex == 2)
             {
                 switch (s)
                 {
@@ -113,7 +136,17 @@ namespace Primordia.Core
         public static Color GetSpeciesAccent(int scaleIndex, int stage)
         {
             int s = Mathf.Clamp(stage, 0, 3);
-            if (scaleIndex >= 2)
+            if (scaleIndex >= 3)
+            {
+                switch (s)
+                {
+                    case 0: return AmphipodChitin;
+                    case 1: return IsopodFungi;
+                    case 2: return SalamanderGills;
+                    default: return SovereignCrest;
+                }
+            }
+            if (scaleIndex == 2)
             {
                 switch (s)
                 {

@@ -40,6 +40,20 @@ namespace Primordia.Editor
         public Mesh cometSporeMesh;
         public Mesh detritusChunkMesh;
 
+        // Era III (PBR Solido)
+        public Mesh sporeClusterMesh;
+        public Mesh hyphaMesh;
+        public Mesh truffleMesh;
+        public Mesh springtailMesh;
+        public Mesh sporeBeetleMesh;
+        public Mesh scolopendraSegMesh;
+        public Mesh arachnidBodyMesh;
+        public Mesh articulatedLegMesh;
+        public Mesh colossusBodyMesh;
+        public Mesh colossusHeadMesh;
+        public Mesh colossusLegMesh;
+        public Mesh multiFrondFernMesh;
+
         public Material matOrganism;
         public Material matCuticle;
         public Material matDiatomCrystal;
@@ -47,6 +61,8 @@ namespace Primordia.Editor
         public Material matPredatorCrimson;
         public Material matPredatorAmoeba;
         public Material matLeviathanColossus;
+        public Material matSolidPBR;
+        public Material matSolidColossus;
     }
 
     public static class PrimordiaCodexIconBaker
@@ -83,8 +99,8 @@ namespace Primordia.Editor
             keyGo.transform.rotation = Quaternion.Euler(46f, -32f, 0f);
             var keyLight = keyGo.AddComponent<Light>();
             keyLight.type = LightType.Directional;
-            keyLight.color = new Color(0.85f, 0.96f, 1.0f, 1f);
-            keyLight.intensity = 1.35f;
+            keyLight.color = new Color(0.95f, 0.98f, 1.0f, 1f);
+            keyLight.intensity = 1.60f;
             keyLight.cullingMask = 1 << StudioLayer;
 
             var rimGo = new GameObject("StudioRimLight");
@@ -210,6 +226,14 @@ namespace Primordia.Editor
                     return ClonePlayerForm(visualRoot, "Era2_2_Nudibranch", new Vector3(36f, -38f, 0f));
                 case "s2_anomalocaris":
                     return ClonePlayerForm(visualRoot, "Era2_3_Anomalocaris", new Vector3(36f, -36f, 0f));
+                case "s3_amphipod":
+                    return ClonePlayerForm(visualRoot, "Era3_0_Amphipod", new Vector3(34f, -36f, 0f));
+                case "s3_isopod":
+                    return ClonePlayerForm(visualRoot, "Era3_1_Isopod", new Vector3(34f, -34f, 0f));
+                case "s3_salamander":
+                    return ClonePlayerForm(visualRoot, "Era3_2_Salamander", new Vector3(32f, -38f, 0f));
+                case "s3_sovereign":
+                    return ClonePlayerForm(visualRoot, "Era3_3_Sovereign", new Vector3(32f, -34f, 0f));
 
                 // 2. Comida y Nutrientes
                 case "f_atp":
@@ -297,6 +321,33 @@ namespace Primordia.Editor
                     AddPiece(root.transform, "CatalyticDoubleHelix", helixMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.92f, PrimordiaPalette.Hex("#34F5B2"), 1.32f);
                     return root;
                 }
+                case "f3_spore":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(28f, -24f, 12f);
+                    Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
+                    Mesh m = a.sporeClusterMesh != null ? a.sporeClusterMesh : a.sphereMesh;
+                    AddPiece(root.transform, "SporeCluster", m, mat, Vector3.zero, Quaternion.identity, Vector3.one * 1.15f, PrimordiaPalette.Hex("#FBBF24"), 0.45f, 0.65f);
+                    return root;
+                }
+                case "f3_hypha":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(26f, 22f, -10f);
+                    Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
+                    Mesh m = a.hyphaMesh != null ? a.hyphaMesh : a.rnaHelixMesh;
+                    AddPiece(root.transform, "Hypha", m, mat, Vector3.zero, Quaternion.identity, Vector3.one * 1.10f, PrimordiaPalette.Hex("#2DD4BF"), 0.50f, 0.72f);
+                    return root;
+                }
+                case "f3_truffle":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(24f, -20f, 8f);
+                    Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
+                    Mesh m = a.truffleMesh != null ? a.truffleMesh : a.crystalMesh;
+                    AddPiece(root.transform, "Truffle", m, mat, Vector3.zero, Quaternion.identity, Vector3.one * 1.18f, PrimordiaPalette.Hex("#34D399"), 0.55f, 0.85f);
+                    return root;
+                }
 
                 // 3. Simbiontes
                 case "a_flagellate":
@@ -352,6 +403,24 @@ namespace Primordia.Editor
                         Color col = (i % 2 == 0) ? PrimordiaPalette.S1BioEmerald : PrimordiaPalette.S1BioCyan;
                         AddPiece(root.transform, $"Plankton_{i}", a.bacillusMesh, a.matOrganism, pts[i], Quaternion.Euler(0f, 38f, 12f), Vector3.one * 0.44f, col, 1.05f);
                     }
+                    return root;
+                }
+                case "a3_springtail":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(28f, -38f, 0f);
+                    Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
+                    Mesh m = a.springtailMesh != null ? a.springtailMesh : a.tardigradeMesh;
+                    AddPiece(root.transform, "Springtail", m, mat, Vector3.zero, Quaternion.identity, Vector3.one * 1.25f, PrimordiaPalette.Hex("#38D9A9"), 0.45f, 0.62f);
+                    return root;
+                }
+                case "a3_beetle":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(34f, -34f, 0f);
+                    Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
+                    Mesh m = a.sporeBeetleMesh != null ? a.sporeBeetleMesh : a.tardigradeMesh;
+                    AddPiece(root.transform, "SporeBeetle", m, mat, Vector3.zero, Quaternion.identity, Vector3.one * 1.15f, PrimordiaPalette.Hex("#1E9E6F"), 0.45f, 0.55f);
                     return root;
                 }
 
@@ -410,6 +479,41 @@ namespace Primordia.Editor
                     }
                     return root;
                 }
+                case "p3_scolopendra":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(32f, -38f, 0f);
+                    Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
+                    Mesh segM = a.scolopendraSegMesh != null ? a.scolopendraSegMesh : a.eurySegMesh;
+                    for (int s = 0; s < 5; s++)
+                    {
+                        float curve = Mathf.Sin(s * 0.72f) * 0.16f;
+                        float taper = s == 0 ? 1.12f : Mathf.Lerp(1.0f, 0.62f, s / 4f);
+                        AddPiece(root.transform, $"ScolSeg_{s}", segM, mat, new Vector3(curve, 0f, 0.72f - s * 0.36f), Quaternion.identity, Vector3.one * taper, PrimordiaPalette.Hex("#991B1B"), 0.45f, 0.35f);
+                    }
+                    return root;
+                }
+                case "p3_arachnid":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(32f, -34f, 0f);
+                    Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
+                    Mesh bodyM = a.arachnidBodyMesh != null ? a.arachnidBodyMesh : a.amoebaCoreMesh;
+                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, PrimordiaPalette.Hex("#5B2B68"), 0.45f, 0.38f);
+                    if (a.articulatedLegMesh != null)
+                    {
+                        for (int l = 0; l < 8; l++)
+                        {
+                            float side = l % 2 == 0 ? -1f : 1f;
+                            int pair = l / 2;
+                            float zOff = Mathf.Lerp(0.32f, -0.34f, pair / 3f);
+                            float yaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
+                            AddPiece(root.transform, $"Leg_{l}", a.articulatedLegMesh, mat,
+                                new Vector3(side * 0.28f, 0f, zOff), Quaternion.Euler(0f, yaw, side * -14f), Vector3.one, PrimordiaPalette.Hex("#6D28D9"), 0.42f, 0.35f);
+                        }
+                    }
+                    return root;
+                }
 
                 // 5. Leviatanes
                 case "l1_metazoan_colossus":
@@ -453,6 +557,34 @@ namespace Primordia.Editor
                             Quaternion.Euler(0f, side * -18f, 0f),
                             new Vector3(side * 1.15f, 1.15f, 1.15f),
                             pair == 0 ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan2Glow, 1.05f);
+                    }
+                    return root;
+                }
+                case "l3_moss_colossus":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(24f, -36f, 0f);
+                    Material mat = a.matSolidColossus != null ? a.matSolidColossus : (a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism);
+                    Mesh bodyM = a.colossusBodyMesh != null ? a.colossusBodyMesh : a.euryHeadMesh;
+                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, PrimordiaPalette.Leviathan3Moss, 0.50f, 0.28f);
+                    if (a.colossusHeadMesh != null)
+                        AddPiece(root.transform, "Head", a.colossusHeadMesh, mat, new Vector3(0f, -0.10f, 1.75f), Quaternion.identity, Vector3.one, PrimordiaPalette.Leviathan3Glow, 0.55f, 0.35f);
+                    if (a.colossusLegMesh != null)
+                    {
+                        Vector3[] legs =
+                        {
+                            new Vector3(-0.90f, 0.05f,  0.88f),
+                            new Vector3( 0.90f, 0.05f,  0.88f),
+                            new Vector3(-0.86f, 0.05f, -0.96f),
+                            new Vector3( 0.86f, 0.05f, -0.96f)
+                        };
+                        for (int l = 0; l < legs.Length; l++)
+                            AddPiece(root.transform, $"Leg_{l}", a.colossusLegMesh, mat, legs[l], Quaternion.Euler(0f, l % 2 == 0 ? 180f : 0f, 0f), Vector3.one, PrimordiaPalette.Leviathan3Moss, 0.45f, 0.22f);
+                    }
+                    if (a.multiFrondFernMesh != null)
+                    {
+                        AddPiece(root.transform, "FrondL", a.multiFrondFernMesh, mat, new Vector3(-0.42f, 0.82f, 0.20f), Quaternion.Euler(14f, -32f, -16f), Vector3.one * 0.70f, PrimordiaPalette.Leviathan3Glow, 0.65f, 0.35f);
+                        AddPiece(root.transform, "FrondR", a.multiFrondFernMesh, mat, new Vector3( 0.42f, 0.82f, -0.35f), Quaternion.Euler(14f,  32f,  16f), Vector3.one * 0.70f, PrimordiaPalette.Leviathan3Glow, 0.65f, 0.35f);
                     }
                     return root;
                 }
@@ -504,7 +636,7 @@ namespace Primordia.Editor
             }
         }
 
-        private static void AddPiece(Transform parent, string name, Mesh mesh, Material mat, Vector3 pos, Quaternion rot, Vector3 scale, Color? tint, float boost)
+        private static void AddPiece(Transform parent, string name, Mesh mesh, Material mat, Vector3 pos, Quaternion rot, Vector3 scale, Color? tint, float boost, float emission = 0f)
         {
             if (mesh == null || mat == null) return;
             var go = new GameObject(name);
@@ -522,6 +654,8 @@ namespace Primordia.Editor
                 var mpb = new MaterialPropertyBlock();
                 mpb.SetColor("_InstanceTint", tint.Value);
                 mpb.SetFloat("_InstanceBoost", boost);
+                if (emission > 0f)
+                    mpb.SetFloat("_InstanceEmission", emission);
                 mr.SetPropertyBlock(mpb);
             }
         }

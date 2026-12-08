@@ -74,6 +74,9 @@ namespace Primordia.Audio
         private AudioClip _duelImpactClip;
         private AudioClip _branchMasteredClip;
         private AudioClip _apexPredatorClip;
+        private AudioClip _leapLaunchClip;
+        private AudioClip _leapLandClip;
+        private AudioClip _heavyFootstepClip;
         private float _lastPopTime;
         private float _lastAllyPopTime;
 
@@ -443,6 +446,28 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_apexPredatorClip, 0.98f * sfxVolume);
         }
 
+        public void PlaySeismicLeapLaunch()
+        {
+            if (_muted || _sfxSource == null || _leapLaunchClip == null) return;
+            _sfxSource.pitch = Random.Range(0.95f, 1.06f);
+            _sfxSource.PlayOneShot(_leapLaunchClip, 0.85f * sfxVolume);
+        }
+
+        public void PlaySeismicLeapLanding()
+        {
+            if (_muted || _sfxSource == null || _leapLandClip == null) return;
+            _sfxSource.pitch = Random.Range(0.92f, 1.02f);
+            _sfxSource.PlayOneShot(_leapLandClip, 0.96f * sfxVolume);
+        }
+
+        public void PlayLeviathanHeavyFootstep(float attenuation01)
+        {
+            float att = Mathf.Clamp01(attenuation01);
+            if (_muted || _sfxSource == null || _heavyFootstepClip == null || att <= 0.02f) return;
+            _sfxSource.pitch = Random.Range(0.84f, 0.98f);
+            _sfxSource.PlayOneShot(_heavyFootstepClip, (0.28f + 0.70f * att) * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -494,6 +519,9 @@ namespace Primordia.Audio
             _duelImpactClip = CreateDuelImpactClip("Primordia_DuelImpact", sr, 0.46f);
             _branchMasteredClip = CreateBranchMasteredClip("Primordia_BranchMastered", sr, 1.38f);
             _apexPredatorClip = CreateApexPredatorClip("Primordia_ApexPredator", sr, 1.52f);
+            _leapLaunchClip = CreateLiquidPulse("Primordia_LeapLaunch", sr, 0.24f, 130f, 440f, 0.65f);
+            _leapLandClip = CreateDetritusImpactClip("Primordia_SeismicLeapLand", sr, 0.52f);
+            _heavyFootstepClip = CreateHeavyFootstepClip("Primordia_HeavyFootstep", sr, 0.44f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -1013,6 +1041,31 @@ namespace Primordia.Audio
                     }
                 }
                 data[i] = Mathf.Clamp((punch + brass + crest) * 0.92f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateHeavyFootstepClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double phase = 0.0;
+            uint rng = 0x517CC1B7u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float freq = Mathf.Lerp(78f, 24f, Mathf.Pow(u, 0.55f));
+                phase += (2.0 * System.Math.PI * freq) / sr;
+                float subEnv = Mathf.Clamp01(u / 0.025f) * Mathf.Exp(-u * 6.8f);
+                float sub = Mathf.Sin((float)phase) * subEnv * 0.85f;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.07f);
+                float crunch = lp * Mathf.Exp(-u * 9.5f) * 0.45f;
+                data[i] = Mathf.Clamp(sub + crunch, -0.95f, 0.95f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

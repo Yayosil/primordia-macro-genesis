@@ -19,7 +19,11 @@ MonoBehaviour:
   scale2Name: "Digesti\xF3n Simbi\xF3tica"
   scale2Description: "Optimiza de golpe el rendimiento metab\xF3lico de cada nutriente."
   scale2AccentHex: '#4DFF88'
+  scale3Name: "Simbiosis Micorr\xEDzica"
+  scale3Description: "Multiplica la energ\xEDa y XP extra\xEDda de esporas doradas, hifas y trufas."
+  scale3AccentHex: '#84CC16'
   maxLevel: 5
   scale1BaseCost: 32
   scale2BaseCost: 320
+  scale3BaseCost: 3200
   costGrowth: 1.62

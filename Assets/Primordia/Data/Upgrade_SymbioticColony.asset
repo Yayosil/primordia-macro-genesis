@@ -19,7 +19,11 @@ MonoBehaviour:
   scale2Name: Enjambre Colonial
   scale2Description: Despliega pares de aliados evolutivos (hasta Mantarrayas Abisales).
   scale2AccentHex: '#A855F7'
+  scale3Name: "Gremio Ed\xE1fico"
+  scale3Description: "Recluta col\xE9mbolos saltarines y escarabajos espor\xEDferos en tu colonia."
+  scale3AccentHex: '#A855F7'
   maxLevel: 5
   scale1BaseCost: 85
   scale2BaseCost: 880
+  scale3BaseCost: 8800
   costGrowth: 1.66

@@ -71,11 +71,12 @@ namespace Primordia.Scales
                 EconomyManager.Instance.UpgradePurchased -= OnUpgradePurchased;
         }
 
-        public void RegisterScaleRigs(ScaleRig rig1, ScaleRig rig2)
+        public void RegisterScaleRigs(ScaleRig rig1, ScaleRig rig2, ScaleRig rig3 = null)
         {
             scaleRigs = new ScaleRig[5];
             scaleRigs[0] = rig1;
             scaleRigs[1] = rig2;
+            scaleRigs[2] = rig3;
         }
 
         public void RegisterScaleRig(int scaleIndex1Based, ScaleRig rig)
@@ -123,6 +124,8 @@ namespace Primordia.Scales
                 OrbitalCameraRig.Instance?.ConfigureForScale(active.Config, snapImmediately: true);
                 VolumeAtmosphereController.Instance?.SetScaleImmediate(active.Config);
                 EcosystemEventManager.Instance?.ResetForScale();
+                if (active is Scale3MycorrhizalRig rig3Active)
+                    rig3Active.ResetNetworkForScale();
             }
 
             ScaleChanged?.Invoke(_activeScaleIndex);
@@ -168,6 +171,8 @@ namespace Primordia.Scales
                 AmbientEcosystemController.Instance?.ConfigureForScale(toIdx, toCfg);
             PredatorManager.Instance?.ConfigureForScale(toIdx, toCfg);
                 EcosystemEventManager.Instance?.ResetForScale();
+                if (toRig is Scale3MycorrhizalRig rig3Target)
+                    rig3Target.ResetNetworkForScale();
             }
 
             float elapsed = 0f;

@@ -12,7 +12,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 11;
+        public int saveVersion = 12;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
@@ -32,6 +32,7 @@ namespace Primordia.Persistence
         public List<EconomyManager.EraRuntimeState> eraStates = new List<EconomyManager.EraRuntimeState>();
         public int dashAbilityLevel = 1;
         public int vortexAbilityLevel = 1;
+        public int leapAbilityLevel = 1;
         public int mutagenicPityStep;
         public bool demoEndShown;
         public int totalPredatorsDevoured;
@@ -115,7 +116,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 11,
+                saveVersion = 12,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
@@ -135,6 +136,7 @@ namespace Primordia.Persistence
                 eraStates = eco.ExportAllEraStates(),
                 dashAbilityLevel = eco.DashAbilityLevel,
                 vortexAbilityLevel = eco.VortexAbilityLevel,
+                leapAbilityLevel = eco.LeapAbilityLevel,
                 mutagenicPityStep = Primordia.Gameplay.EcosystemEventManager.Instance != null ? Primordia.Gameplay.EcosystemEventManager.Instance.MutagenicStepIndex : 0,
                 demoEndShown = eco.DemoEndShown,
                 totalPredatorsDevoured = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.TotalDevoured : 0,

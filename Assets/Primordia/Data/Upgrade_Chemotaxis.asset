@@ -19,7 +19,11 @@ MonoBehaviour:
   scale2Name: "Red de Absorci\xF3n"
   scale2Description: "Ampl\xEDa tu campo sensorial para atraer ATP, ARN y pl\xE1smidos."
   scale2AccentHex: '#38BDF8'
+  scale3Name: Antenas Quimiosensoriales
+  scale3Description: "Extiende el radio de absorci\xF3n para esporas, hifas y trufas bajo el mantillo."
+  scale3AccentHex: '#2DD4BF'
   maxLevel: 5
   scale1BaseCost: 24
   scale2BaseCost: 240
+  scale3BaseCost: 2400
   costGrowth: 1.6

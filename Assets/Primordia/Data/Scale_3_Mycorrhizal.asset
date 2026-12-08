@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6799920c9a0ea6345858b6e77cac837f, type: 3}
+  m_Name: Scale_3_Mycorrhizal
+  m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.ScaleConfig
+  scaleIndex: 3
+  shortName: "III. ERA MICORR\xCDZICA \xB7 CONQUISTA TERRESTRE"
+  subtitle: "Mantillo Micorr\xEDzico \u2014 Colonizaci\xF3n Terrestre"
+  baseNodeYield: 12
+  ascensionBiomassRequired: 6000000
+  playableRadius: 39
+  zone1Radius: 11.5
+  zone2Radius: 24.5
+  playPlaneHeight: 0.7
+  backgroundColor: {r: 0.03, g: 0.045, b: 0.036, a: 1}
+  fogColor: {r: 0.055, g: 0.082, b: 0.064, a: 1}
+  fogDensity: 0.0068
+  ambientSky: {r: 0.18, g: 0.25, b: 0.19, a: 1}
+  ambientEquator: {r: 0.1, g: 0.14, b: 0.1, a: 1}
+  ambientGround: {r: 0.04, g: 0.05, b: 0.04, a: 1}
+  baseBloomIntensity: 0.34
+  useMacroDepthOfField: 0
+  dofAperture: 11
+  dofFocalLength: 38
+  defaultDistance: 26
+  minDistance: 16
+  maxDistance: 42
+  baseFov: 46
+  pitchMin: 36
+  pitchMax: 68
+  defaultPitch: 52
+  defaultYaw: 24
