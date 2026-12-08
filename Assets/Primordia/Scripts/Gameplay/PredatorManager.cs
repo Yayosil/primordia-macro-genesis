@@ -1666,7 +1666,8 @@ namespace Primordia.Gameplay
             Vector3 prevPos = act.tf.position;
             EcosystemEventManager evt = EcosystemEventManager.Instance;
             bool huntNucleus = evt != null && evt.HasActiveMutagenicNucleus;
-            float raceMult = huntNucleus ? 2.0f : 1.0f;
+            // Hotfix v0.2.1: recorte exacto del 50% en velocidad de carrera respecto al 2.0x de v0.2 (1.00x = justa desde todo el mapa)
+            float raceMult = 1.0f;
             act.lastSpeedMultiplier = raceMult;
             float speedScale = (charging ? 0.38f : (discharging ? 0.55f : 1.0f)) * overloadSpeedMult * raceMult;
             Vector3 targetPos;
@@ -1791,8 +1792,8 @@ namespace Primordia.Gameplay
                     if (pad == null) continue;
                     int pair = k / 2;
                     float side = (k % 2 == 0) ? -1f : 1f;
-                    float animRate = huntNucleus ? 8.8f : 5.2f;
-                    float rowYaw = Mathf.Sin(t * animRate - pair * 0.75f) * (huntNucleus ? 36f : 28f);
+                    float animRate = huntNucleus ? 6.6f : 5.2f;
+                    float rowYaw = Mathf.Sin(t * animRate - pair * 0.75f) * (huntNucleus ? 32f : 28f);
                     float rowRoll = Mathf.Cos(t * animRate - pair * 0.75f) * 14f;
                     pad.localRotation = Quaternion.Euler(0f, side * rowYaw, side * rowRoll);
                 }

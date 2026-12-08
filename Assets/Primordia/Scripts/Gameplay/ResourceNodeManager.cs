@@ -537,8 +537,12 @@ namespace Primordia.Gameplay
 
             EconomyManager eco = EconomyManager.Instance;
             float support = eco != null ? Mathf.Max(1.0f, eco.AdaptiveFoodSupportMultiplier) : 1.0f;
-            int maxNodes = eco != null ? Mathf.Clamp(Mathf.RoundToInt(eco.MaxActiveNodes * support), 25, PoolSize - 24) : 64;
-            float respawnInterval = (eco != null ? eco.NodeRespawnInterval : 0.9f) / support;
+            int maxNodes = eco != null
+                ? EconomyManager.ComputeMaxActiveNodes(_scaleIndex, eco.FecundityLevel, eco.EraLevel, eco.MutagenicFrenzyDensityMultiplier, support)
+                : (_scaleIndex >= 2 ? 66 : 48);
+            float respawnInterval = eco != null
+                ? EconomyManager.ComputeNodeRespawnInterval(_scaleIndex, eco.FecundityLevel, eco.EraLevel, eco.MutagenicFrenzyDensityMultiplier, support)
+                : (_scaleIndex >= 2 ? 0.68f : 0.85f);
 
             _respawnTimer += dt;
             if (_respawnTimer >= respawnInterval)
@@ -548,7 +552,7 @@ namespace Primordia.Gameplay
                 if (curAmbient < maxNodes)
                 {
                     TrySpawnOneNode();
-                    if (curAmbient < maxNodes * 0.74f && CountAmbientNodes() < maxNodes)
+                    if (curAmbient < maxNodes * 0.50f && CountAmbientNodes() < maxNodes)
                         TrySpawnOneNode();
                 }
             }
@@ -557,6 +561,8 @@ namespace Primordia.Gameplay
             UpdateNodes(dt, eco);
             UpdateAllies(dt, eco);
         }
+
+        public int ActiveAmbientNodeCount => CountAmbientNodes();
 
         private int CountAmbientNodes()
         {
@@ -934,9 +940,9 @@ namespace Primordia.Gameplay
             int colLvl = eco != null ? eco.SymbioticColonyLevel : 0;
             int eraLvl = eco != null ? eco.EraLevel : 1;
 
-            float resonanceSpeedMult = eco != null && eco.HasMilestonePrimordialResonance ? 1.25f : 1.0f;
-            float baseAllySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f * resonanceSpeedMult;
-            float allyAbsorbR = Mathf.Max(1.65f, (eco != null ? eco.AbsorptionRadius : 2.4f) * 0.48f);
+            float resonanceSpeedMult = eco != null && eco.HasMilestonePrimordialResonance ? 1.12f : 1.0f;
+            float baseAllySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.38f * resonanceSpeedMult;
+            float allyAbsorbR = Mathf.Max(1.05f, (eco != null ? eco.AbsorptionRadius : 2.4f) * 0.22f);
             float resist = eco != null ? eco.ResistanceFactor : 0f;
             float pullSpeed = (eco != null ? eco.MagnetPullSpeed : 8.5f) * 0.9f;
 
@@ -1043,7 +1049,7 @@ namespace Primordia.Gameplay
         {
             int bestIdx = -1;
             float bestSqr = float.MaxValue;
-            int maxTierAllowed = resist >= 0.35f ? 3 : 2;
+            int maxTierAllowed = resist >= 0.65f ? 3 : 2;
 
             for (int i = 0; i < _nodes.Count; i++)
             {
@@ -1082,13 +1088,13 @@ namespace Primordia.Gameplay
             int tier;
             float rMin;
             float rMax;
-            if (roll < 0.17f + highTierBonus * 0.45f)
+            if (roll < 0.12f + highTierBonus * 0.35f)
             {
                 tier = 3;
                 rMin = _cfg.zone2Radius + 0.5f;
                 rMax = _cfg.playableRadius - 1.3f;
             }
-            else if (roll < 0.54f + highTierBonus)
+            else if (roll < 0.42f + highTierBonus * 0.80f)
             {
                 tier = 2;
                 rMin = _cfg.zone1Radius + 0.4f;
@@ -1101,35 +1107,90 @@ namespace Primordia.Gameplay
                 rMax = _cfg.zone1Radius - 0.4f;
             }
 
-            Vector3 pos;
+            Vector3 pos = Vector3.zero;
             float support = eco != null ? eco.AdaptiveFoodSupportMultiplier : 1.0f;
             bool frenzy = eco != null && eco.IsMutagenicFrenzyActive;
             float nearBias = _scaleIndex >= 2
-                ? ((support > 1.05f || frenzy) ? 0.65f : 0.52f)
-                : ((support > 1.05f || frenzy) ? 0.40f : 0.12f);
+                ? ((support > 1.05f || frenzy) ? 0.38f : 0.22f)
+                : ((support > 1.05f || frenzy) ? 0.24f : 0.08f);
 
-            if (UnityEngine.Random.value < nearBias && PlayerOrganismController.Instance != null)
+            float minNodeSpacing = _scaleIndex >= 2 ? 2.5f : 2.1f;
+            float minSpacingSqr = minNodeSpacing * minNodeSpacing;
+            float minPlayerDist = _scaleIndex >= 2 ? 7.0f : 5.5f;
+            float minPlayerSqr = minPlayerDist * minPlayerDist;
+            Vector3 playerPos = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+            bool hasPlayer = PlayerOrganismController.Instance != null;
+
+            bool accepted = false;
+            Vector3 bestCandidate = Vector3.zero;
+            float bestMinNeighborSqr = -1f;
+
+            for (int attempt = 0; attempt < 8; attempt++)
             {
-                Vector3 pp = PlayerOrganismController.Instance.transform.position;
-                float minRing = _scaleIndex >= 2 ? 10.0f : 6.5f;
-                float maxRing = _scaleIndex >= 2 ? 36.0f : 14.5f;
-                float nearDist = UnityEngine.Random.Range(minRing, maxRing);
-                float nearAng = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-                pos = new Vector3(pp.x + Mathf.Cos(nearAng) * nearDist, _cfg.playPlaneHeight, pp.z + Mathf.Sin(nearAng) * nearDist);
-                float maxAllowedR = Mathf.Max(4f, _cfg.playableRadius - 1.5f);
-                Vector2 xz = new Vector2(pos.x, pos.z);
-                if (xz.magnitude > maxAllowedR)
+                Vector3 candidate;
+                if (attempt < 5 && UnityEngine.Random.value < nearBias && hasPlayer)
                 {
-                    xz = xz.normalized * maxAllowedR;
-                    pos.x = xz.x;
-                    pos.z = xz.y;
+                    float minRing = _scaleIndex >= 2 ? 11.0f : 7.5f;
+                    float maxRing = _scaleIndex >= 2 ? 28.0f : 18.0f;
+                    float nearDist = UnityEngine.Random.Range(minRing, maxRing);
+                    float nearAng = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    candidate = new Vector3(playerPos.x + Mathf.Cos(nearAng) * nearDist, _cfg.playPlaneHeight, playerPos.z + Mathf.Sin(nearAng) * nearDist);
+                    float maxAllowedR = Mathf.Max(4f, _cfg.playableRadius - 1.5f);
+                    Vector2 xz = new Vector2(candidate.x, candidate.z);
+                    if (xz.magnitude > maxAllowedR)
+                    {
+                        xz = xz.normalized * maxAllowedR;
+                        candidate.x = xz.x;
+                        candidate.z = xz.y;
+                    }
+                }
+                else
+                {
+                    float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float dist = Mathf.Sqrt(UnityEngine.Random.Range(rMin * rMin, Mathf.Max(rMin * rMin + 1f, rMax * rMax)));
+                    candidate = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
+                }
+
+                if (hasPlayer)
+                {
+                    float dxP = candidate.x - playerPos.x;
+                    float dzP = candidate.z - playerPos.z;
+                    if (dxP * dxP + dzP * dzP < minPlayerSqr)
+                        continue;
+                }
+
+                float nearestSqr = float.MaxValue;
+                for (int n = 0; n < _nodes.Count; n++)
+                {
+                    PooledNode other = _nodes[n];
+                    if (!other.active || other.isStreaming) continue;
+                    Vector3 op = other.go.transform.position;
+                    float dx = candidate.x - op.x;
+                    float dz = candidate.z - op.z;
+                    float dSqr = dx * dx + dz * dz;
+                    if (dSqr < nearestSqr) nearestSqr = dSqr;
+                }
+
+                if (nearestSqr > bestMinNeighborSqr)
+                {
+                    bestMinNeighborSqr = nearestSqr;
+                    bestCandidate = candidate;
+                }
+
+                if (nearestSqr >= minSpacingSqr)
+                {
+                    pos = candidate;
+                    accepted = true;
+                    break;
                 }
             }
-            else
+
+            if (!accepted)
             {
-                float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-                float dist = Mathf.Sqrt(UnityEngine.Random.Range(rMin * rMin, Mathf.Max(rMin * rMin + 1f, rMax * rMax)));
-                pos = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
+                if (bestMinNeighborSqr >= minSpacingSqr * 0.55f)
+                    pos = bestCandidate;
+                else
+                    return;
             }
 
             ConfigureNodeAppearance(free, tier, pos);

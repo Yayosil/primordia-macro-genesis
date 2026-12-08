@@ -28,6 +28,14 @@ El jugador controla directamente a su organismo y navega libremente por arenas b
 
 ## Registro de Estado Actual e Hitos
 
+### Completado — Hotfix Demo v0.2.1 (Calibración Real de XP, Fecundidad Condicional y Carrera de Leviatanes -50%)
+- [x] **Fecundidad Automática Estrictamente Condicional y Techos Saludables:**
+  - El apoyo pasivo `+10%` cada 5 niveles solo protege cuando `FecundityBranchLevel == 0` (o actúa como piso parcial en niveles `1..2`); a partir de `FecundityBranchLevel >= 3` se desactiva por completo (`AutoFecundityMultiplier = 1.00x`).
+  - Curvas de rendimientos decrecientes en **Fecundidad** (`~2.12x`) y **Rendimiento / Valor de Biomasa** (`~2.16x`), topes rígidos de nodos activos (`105` en Era I / `145` en Era II sin Frenesí) y espaciado mínimo entre nodos recién creados para impedir saturación visual en el mapa.
+- [x] **Carrera de Leviatanes `-50%` (`1.00x`) y Anti Auto-Level:**
+  - Reducida al `50%` exacto la velocidad efectiva de carrera de los Leviatanes hacia el **Núcleo Mutagénico** (`2.00x → 1.00x`), manteniendo desvío de trayectoria, alerta cromática y captura territorial justa.
+  - Recolecciones de simbiontes calibradas al `55%` del valor manual y **desacopladas del Flujo Metabólico (`x2.5`)**, que solo escala y se sostiene por acciones directas del jugador; `EstimateRuntimeXpPerSecond` sincronizado con tasas reales de barrido/respawn (`~38–45 min` build optimizada, `~48–56 min` equilibrada, `~55–65 min` subóptima).
+
 ### Completado — Demo Jugable v0.2 (Correcciones Post-Playtest Eras I y II)
 - [x] **Ritmo Era II (`Nvl 20 → 45`), Fecundidad Automática Cada 5 Niveles y Frenesí Mutagénico (`x5` / `60s`):**
   - Fecundidad pasiva automática acumulativa cada múltiplo de 5 niveles en la Era (`Nvl 5, 10, 15...` suman `+10%` de tasa de aparición y tope de nodos), piscina ampliada en `ResourceNodeManager` (`PoolSize = 340`), sesgo de reaparición en el anillo activo de Era II (`10m–36m`) y rampa de rendimiento Tier 2/3 calibrada para avanzar `Nvl 20 → 45` en ~60–95 s/nivel incluso con builds promedio (`saveVersion = 10`).

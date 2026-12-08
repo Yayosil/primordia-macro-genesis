@@ -13,6 +13,13 @@ namespace Primordia.Economy
         ChemotacticResonance = 2
     }
 
+    public enum BuildCalibrationProfile
+    {
+        Normal = 0,
+        OptimizedFecMeta = 1,
+        SuboptimalZeroFecMeta = 2
+    }
+
     public sealed class LevelUpOffer
     {
         public bool IsOverflow;
@@ -281,9 +288,7 @@ namespace Primordia.Economy
 
         public float MagnetPullSpeed => 8.5f + ChemotaxisLevel * 0.90f;
 
-        public double NodeYieldMultiplier =>
-            (1.0 + MetabolismLevel * 0.42 + MetabolismLevel * MetabolismLevel * 0.04) *
-            (1.0 + GetOverflowStacks(OverflowBonusId.MetabolicOverdrive) * 0.06);
+        public double NodeYieldMultiplier => ComputeYieldMultiplier(MetabolismLevel, GetOverflowStacks(OverflowBonusId.MetabolicOverdrive));
 
         public float ToxicSpeedMultiplier => Mathf.Lerp(0.38f, 1.0f, ResistanceLevel / 14f);
 
@@ -291,33 +296,68 @@ namespace Primordia.Economy
 
         public float ResistanceFactor => Mathf.Clamp01(ResistanceLevel / 14f);
 
-        public int AutoFecundityTiers => EraLevel / 5;
-        public float AutoFecundityMultiplier => 1.0f + AutoFecundityTiers * 0.10f;
+        public int AutoFecundityTiers => FecundityLevel >= 3 ? 0 : (EraLevel / 5);
+        public float AutoFecundityMultiplier => ComputeAutoFecundityMultiplier(FecundityLevel, EraLevel);
+        public float EffectiveFecundityMultiplier => ComputeEffectiveFecundityMultiplier(FecundityLevel, EraLevel);
 
-        public int MaxActiveNodes
+        public static float ComputeFecundityBranchMultiplier(int fecLevel)
         {
-            get
-            {
-                int perLevel = CurrentScaleIndex >= 2 ? 10 : 8;
-                int baseCap = (CurrentScaleIndex >= 2 ? 92 : 64) + FecundityLevel * perLevel;
-                return Mathf.RoundToInt(baseCap * AutoFecundityMultiplier * MutagenicFrenzyDensityMultiplier);
-            }
+            int l = Mathf.Clamp(fecLevel, 0, 14);
+            // Rendimientos decrecientes: L0=1.00, L1=1.246, L2=1.425, L3=1.560, L7=1.882, L14=2.124
+            return 1.0f + 1.55f * (l / (l + 5.3f));
         }
 
-        public float NodeRespawnInterval
+        public static float ComputeAutoFecundityMultiplier(int fecLevel, int eraLevel)
         {
-            get
-            {
-                float baseInterval = CurrentScaleIndex >= 2
-                    ? Mathf.Lerp(0.66f, 0.15f, FecundityLevel / 14f)
-                    : Mathf.Lerp(0.90f, 0.22f, FecundityLevel / 14f);
-                return Mathf.Max(0.06f, baseInterval / (AutoFecundityMultiplier * MutagenicFrenzyDensityMultiplier));
-            }
+            // Estrictamente desactivado cuando el jugador invierte >= 3 en Fecundidad (0% extra)
+            if (fecLevel >= 3) return 1.0f;
+            float safetyFloor = 1.0f + (Mathf.Max(1, eraLevel) / 5) * 0.10f;
+            if (fecLevel <= 0) return safetyFloor;
+            float branchMult = ComputeFecundityBranchMultiplier(fecLevel);
+            return branchMult < safetyFloor ? (safetyFloor / branchMult) : 1.0f;
         }
+
+        public static float ComputeEffectiveFecundityMultiplier(int fecLevel, int eraLevel)
+        {
+            return ComputeFecundityBranchMultiplier(fecLevel) * ComputeAutoFecundityMultiplier(fecLevel, eraLevel);
+        }
+
+        public static double ComputeYieldMultiplier(int metabolismLevel, int overflowStacks = 0)
+        {
+            int l = Mathf.Clamp(metabolismLevel, 0, 14);
+            // Rendimientos decrecientes: L0=1.00x, L4=1.55x, L7=1.78x, L14=2.10x (techo controlado)
+            double branchMult = 1.0 + 1.85 * (l / (l + 9.5));
+            double overMult = 1.0 + Math.Max(0, overflowStacks) * 0.04;
+            return branchMult * overMult;
+        }
+
+        public static int ComputeMaxActiveNodes(int eraIndex, int fecLevel, int eraLevel, float frenzyDensityMult = 1.0f, float adaptiveSupportMult = 1.0f)
+        {
+            float baseNodes = eraIndex >= 2 ? 60f : 44f;
+            float effFec = ComputeEffectiveFecundityMultiplier(fecLevel, eraLevel);
+            int normalCap = eraIndex >= 2 ? 132 : 96;
+            int boostedCap = eraIndex >= 2 ? 165 : 122;
+            int baseTarget = Mathf.Min(normalCap, Mathf.RoundToInt(baseNodes * effFec));
+            float boost = Mathf.Max(1.0f, frenzyDensityMult) * Mathf.Max(1.0f, adaptiveSupportMult);
+            return Mathf.Min(boostedCap, Mathf.RoundToInt(baseTarget * boost));
+        }
+
+        public static float ComputeNodeRespawnInterval(int eraIndex, int fecLevel, int eraLevel, float frenzyDensityMult = 1.0f, float adaptiveSupportMult = 1.0f)
+        {
+            float baseInt = eraIndex >= 2 ? 0.96f : 1.15f;
+            float minInt = eraIndex >= 2 ? 0.36f : 0.42f;
+            float effFec = ComputeEffectiveFecundityMultiplier(fecLevel, eraLevel);
+            float mult = effFec * Mathf.Max(1.0f, frenzyDensityMult) * Mathf.Max(1.0f, adaptiveSupportMult);
+            return Mathf.Max(minInt, baseInt / Mathf.Max(0.5f, mult));
+        }
+
+        public int MaxActiveNodes => ComputeMaxActiveNodes(CurrentScaleIndex, FecundityLevel, EraLevel, MutagenicFrenzyDensityMultiplier, 1.0f);
+
+        public float NodeRespawnInterval => ComputeNodeRespawnInterval(CurrentScaleIndex, FecundityLevel, EraLevel, MutagenicFrenzyDensityMultiplier, 1.0f);
 
         public float HighTierBonusProbability =>
-            Mathf.Clamp01(FecundityLevel / 14f) * 0.28f +
-            (CurrentScaleIndex >= 2 ? Mathf.Clamp01((EraLevel - 17) / 22f) * 0.24f : 0f);
+            Mathf.Clamp01(FecundityLevel / 14f) * 0.14f +
+            (CurrentScaleIndex >= 2 ? Mathf.Clamp01((EraLevel - 17) / 26f) * 0.10f : 0f);
 
         public static int ComputeNaturalSymbiontFloor(int eraIndex, int eraLevel)
         {
@@ -382,7 +422,7 @@ namespace Primordia.Economy
         public bool HasMilestoneFlowVortex => EraLevel >= 34;
         public bool HasMilestonePrimordialResonance => EraLevel >= AscensionTargetLevel;
         public float AbilityCooldownMultiplier => HasMilestoneOsmosis ? 0.75f : 1.0f;
-        public double SymbioticAllyEfficiencyMultiplier => HasMilestonePrimordialResonance ? 2.0 : 1.0;
+        public double SymbioticAllyEfficiencyMultiplier => HasMilestonePrimordialResonance ? 1.30 : 1.0;
 
         public bool AllBranchesMastered => MasteredBranchCount >= TotalBranches;
 
@@ -583,8 +623,8 @@ namespace Primordia.Economy
         {
             double tierMult = tier switch
             {
-                3 => 8.5,
-                2 => 3.0,
+                3 => 4.2,
+                2 => 2.1,
                 _ => 1.0
             };
 
@@ -597,13 +637,11 @@ namespace Primordia.Economy
                 CollectComboStep = activeChain ? Mathf.Min(7, CollectComboStep + 1) : 0;
             }
 
-            double flowMult = MetabolicFlowMultiplier;
-            double allyMult = collectedByPlayer ? 1.0 : (0.65 * SymbioticAllyEfficiencyMultiplier);
-            double era2Maturity = (CurrentScaleIndex >= 2 && EraLevel >= 18)
-                ? (1.0 + Math.Min(0.65, (EraLevel - 17) * 0.024))
-                : 1.0;
+            // Anti auto-level: aliados aportan 55% y NO heredan ni sostienen Flujo x2.5
+            double flowMult = collectedByPlayer ? MetabolicFlowMultiplier : 1.0;
+            double allyMult = collectedByPlayer ? 1.0 : (0.55 * SymbioticAllyEfficiencyMultiplier);
             double frenzyMult = MutagenicFrenzyBiomassMultiplier;
-            double amount = BaseNodeYield * tierMult * NodeYieldMultiplier * era2Maturity * allyMult * flowMult * frenzyMult;
+            double amount = BaseNodeYield * tierMult * NodeYieldMultiplier * allyMult * flowMult * frenzyMult;
 
             Biomass += amount;
             TotalBiomass += amount;
@@ -662,71 +700,112 @@ namespace Primordia.Economy
 
         public static double GetTargetSecondsForLevel(int eraIndex, int currentLevel)
         {
-            if (currentLevel >= AscensionTargetLevel) return eraIndex >= 2 ? 74.0 : 85.0;
+            if (currentLevel >= AscensionTargetLevel) return 82.0;
             int lvl = Mathf.Clamp(currentLevel, 1, AscensionTargetLevel - 1);
-            if (eraIndex >= 2)
+            if (lvl <= 9) return 18.0 + (lvl - 1) * 3.4;
+            if (lvl <= 19) return 49.0 + (lvl - 10) * 2.5;
+            if (lvl <= 33) return 74.0 + (lvl - 20) * 1.4;
+            return Math.Max(78.0, 94.0 - (lvl - 34) * 1.2);
+        }
+
+        public static double EstimateRuntimeXpPerSecond(int eraIndex, int currentLevel, BuildCalibrationProfile profile)
+        {
+            int lvl = Mathf.Clamp(currentLevel, 1, AscensionTargetLevel);
+            double points = Math.Max(0, lvl - 1);
+
+            double mot, chemo, meta, fec, allies;
+            if (profile == BuildCalibrationProfile.OptimizedFecMeta)
             {
-                if (lvl <= 9) return 18.0 + (lvl - 1) * 2.6;
-                if (lvl <= 19) return 40.0 + (lvl - 10) * 1.9;
-                if (lvl <= 33) return 58.0 + (lvl - 20) * 0.85;
-                return Math.Max(56.0, 68.0 - (lvl - 34) * 1.0);
+                meta = Math.Min(14.0, points * 0.48);
+                fec = Math.Min(14.0, points * 0.42);
+                double rem = Math.Max(0.0, points - meta - fec);
+                mot = Math.Min(14.0, rem * 0.50);
+                chemo = Math.Min(14.0, rem * 0.50);
+                allies = ComputeNaturalSymbiontFloor(eraIndex, lvl);
             }
-            if (lvl <= 9) return 20.0 + (lvl - 1) * 3.5;
-            if (lvl <= 20) return 52.0 + (lvl - 10) * 3.2;
-            if (lvl <= 33) return 86.0 + (lvl - 21) * 1.8;
-            return Math.Max(82.0, 106.0 - (lvl - 34) * 1.8);
+            else if (profile == BuildCalibrationProfile.SuboptimalZeroFecMeta)
+            {
+                meta = 0.0;
+                fec = 0.0;
+                double perOther = Math.Min(14.0, points * 0.36);
+                mot = perOther;
+                chemo = perOther;
+                allies = Math.Max(ComputeNaturalSymbiontFloor(eraIndex, lvl), Math.Min(14.0, points * 0.28));
+            }
+            else
+            {
+                double each = Math.Min(14.0, points / 6.0);
+                mot = each;
+                chemo = each;
+                meta = each;
+                fec = each;
+                allies = Math.Max(ComputeNaturalSymbiontFloor(eraIndex, lvl), each);
+            }
+
+            double arenaR = eraIndex >= 2 ? 32.5 : 26.0;
+            double area = Math.PI * arenaR * arenaR;
+            int fecRounded = (int)Math.Round(fec);
+            int metaRounded = (int)Math.Round(meta);
+            float adaptive = profile == BuildCalibrationProfile.SuboptimalZeroFecMeta && lvl >= 4 ? 1.35f : 1.0f;
+
+            double activeNodes = ComputeMaxActiveNodes(eraIndex, fecRounded, lvl, 1.0f, adaptive);
+            double density = activeNodes / area;
+            double moveSpeed = eraIndex >= 2 ? (7.8 + mot * 0.78) : (6.0 + mot * 0.58);
+            double absRadius = (eraIndex >= 2 ? (3.1 + chemo * 0.44) : (2.4 + chemo * 0.34)) * (lvl >= 34 ? 1.15 : 1.0);
+            double respawnInt = ComputeNodeRespawnInterval(eraIndex, fecRounded, lvl, 1.0f, adaptive);
+
+            // Calibrado contra tasa real de barrido en Play Mode (Era 1 y Era 2)
+            double navEff = eraIndex >= 2 ? 0.92 : 1.18;
+            double sweptNodesPerSec = moveSpeed * (2.0 * absRadius) * density * navEff;
+            double eventAndActiveBoost = ((eraIndex >= 2 ? 1.24 : 1.18) + (lvl >= 23 ? 0.12 : 0.0)) * (1.0 + (adaptive - 1.0) * 0.45);
+            double maxSustainableSupply = (eraIndex >= 2 ? 1.48 : 1.95) / Math.Max(0.05, respawnInt);
+            double playerNodesPerSec = Math.Min(maxSustainableSupply, sweptNodesPerSec * eventAndActiveBoost);
+
+            double highTier = Math.Min(1.0, Math.Max(0.0, fec / 14.0)) * 0.14 +
+                (eraIndex >= 2 ? Math.Min(1.0, Math.Max(0.0, (lvl - 17) / 26.0)) * 0.10 : 0.0);
+            double p3 = 0.12 + highTier * 0.35;
+            double p2 = (0.42 + highTier * 0.80) - p3;
+            double p1 = Math.Max(0.0, 1.0 - p2 - p3);
+            double rawAvgTier = p1 * 1.0 + p2 * 2.1 + p3 * 4.2;
+            double zoneReach = 0.85 + 0.15 * Math.Min(1.0, (lvl - 1) / 22.0);
+            double avgTier = 1.0 + (rawAvgTier - 1.0) * zoneReach;
+
+            double avgFlow = 1.72 + Math.Min(0.65, (lvl - 1) * 0.022);
+            double allyNodesPerSec = Math.Min(maxSustainableSupply * 0.30, allies * (0.14 + density * 2.8));
+            double yieldMult = ComputeYieldMultiplier(metaRounded, 0);
+            double eraBase = eraIndex >= 2 ? 3.5 : 1.0;
+
+            return eraBase * yieldMult * (playerNodesPerSec * avgTier * avgFlow + allyNodesPerSec * (avgTier * 0.80) * 0.55);
         }
 
         public static double EstimateExpectedXpPerSecond(int eraIndex, int currentLevel)
         {
-            int lvl = Mathf.Clamp(currentLevel, 1, AscensionTargetLevel);
-            double eraBase = eraIndex >= 2 ? 3.5 : 1.0;
-            double autoFecRateMult = 1.0 + (lvl / 5) * 0.10 * 0.32;
-
-            if (eraIndex >= 2)
-            {
-                // Calibracion sobre build promedio/suboptima para evitar cuellos de botella tras Nvl 20
-                double meta = Math.Min(10.0, (lvl - 1) * 0.115);
-                double chemo = Math.Min(10.0, (lvl - 1) * 0.110);
-                double fec = Math.Min(7.0, (lvl - 1) * 0.075);
-                double allies = Math.Max(ComputeNaturalSymbiontFloor(2, lvl), Math.Min(10.0, (lvl - 1) * 0.11));
-
-                double yieldMult = 1.0 + meta * 0.42 + meta * meta * 0.04;
-                double era2Maturity = lvl >= 18 ? (1.0 + Math.Min(0.65, (lvl - 17) * 0.024)) : 1.0;
-                double earlyDensityBoost = 1.0 + 0.65 * Math.Max(0.0, 1.0 - (lvl - 1) / 12.0);
-                double pickupRate = (0.48 + 0.032 * chemo + 0.036 * fec) * autoFecRateMult * (1.0 + Math.Min(0.45, (lvl - 1) * 0.01)) * earlyDensityBoost;
-                double avgTier = 1.45 + (lvl - 1) * 0.032;
-                double avgFlow = 1.22 + Math.Min(0.68, (lvl - 1) * 0.017);
-                double allyEfficiency = lvl >= AscensionTargetLevel ? 2.0 : 1.0;
-                double allyRate = allies * 0.22 * 1.45 * allyEfficiency;
-
-                return eraBase * yieldMult * era2Maturity * (pickupRate * avgTier * avgFlow + allyRate);
-            }
-            else
-            {
-                double meta = Math.Min(14.0, (lvl - 1) * 0.16);
-                double chemo = Math.Min(14.0, (lvl - 1) * 0.15);
-                double fec = Math.Min(14.0, (lvl - 1) * 0.14);
-                double allies = Math.Max(ComputeNaturalSymbiontFloor(1, lvl), Math.Min(14.0, (lvl - 1) * 0.14));
-
-                double yieldMult = 1.0 + meta * 0.42 + meta * meta * 0.04;
-                double earlyDensityBoost = 1.0 + 0.72 * Math.Max(0.0, 1.0 - (lvl - 1) / 12.0);
-                double pickupRate = (0.42 + 0.032 * chemo + 0.038 * fec) * autoFecRateMult * (1.0 + Math.Min(0.45, (lvl - 1) * 0.01)) * earlyDensityBoost;
-                double avgTier = 1.35 + (lvl - 1) * 0.025;
-                double avgFlow = 1.20 + Math.Min(0.70, (lvl - 1) * 0.018);
-                double allyEfficiency = lvl >= AscensionTargetLevel ? 2.0 : 1.0;
-                double allyRate = allies * 0.22 * 1.45 * allyEfficiency;
-
-                return eraBase * yieldMult * (pickupRate * avgTier * avgFlow + allyRate);
-            }
+            return EstimateRuntimeXpPerSecond(eraIndex, currentLevel, BuildCalibrationProfile.Normal);
         }
 
         public static double GetXpRequiredForNextLevel(int eraIndex, int currentLevel)
         {
             double seconds = GetTargetSecondsForLevel(eraIndex, currentLevel);
             double xpPerSec = EstimateExpectedXpPerSecond(eraIndex, currentLevel);
-            double minFloor = currentLevel <= 1 ? (eraIndex >= 2 ? 85.0 : 25.0) : 20.0;
+            double minFloor = currentLevel <= 1 ? (eraIndex >= 2 ? 140.0 : 45.0) : 40.0;
             return Math.Max(minFloor, Math.Round(seconds * xpPerSec));
+        }
+
+        public static float EstimateEraMinutesForProfile(int eraIndex, BuildCalibrationProfile profile, out float minutesToLevel10)
+        {
+            double sec10 = 0.0;
+            double secTotal = 0.0;
+            for (int lvl = 1; lvl < AscensionTargetLevel; lvl++)
+            {
+                double req = GetXpRequiredForNextLevel(eraIndex, lvl);
+                double rate = EstimateRuntimeXpPerSecond(eraIndex, lvl, profile);
+                double dt = req / Math.Max(0.05, rate);
+                secTotal += dt;
+                if (lvl < 10)
+                    sec10 += dt;
+            }
+            minutesToLevel10 = (float)(sec10 / 60.0);
+            return (float)(secTotal / 60.0);
         }
 
         public static float EstimateEra2SuboptimalMinutes(out float avgSecondsLvl20To45)
@@ -737,19 +816,8 @@ namespace Primordia.Economy
             for (int lvl = 1; lvl < AscensionTargetLevel; lvl++)
             {
                 double req = GetXpRequiredForNextLevel(2, lvl);
-                double meta = Math.Min(8.5, (lvl - 1) * 0.095);
-                double chemo = Math.Min(9.0, (lvl - 1) * 0.10);
-                double allies = ComputeNaturalSymbiontFloor(2, lvl) + Math.Min(4.0, (lvl - 1) * 0.04);
-                double autoFec = 1.0 + (lvl / 5) * 0.10 * 0.32;
-                double yieldMult = 1.0 + meta * 0.42 + meta * meta * 0.04;
-                double era2Maturity = lvl >= 18 ? (1.0 + Math.Min(0.65, (lvl - 17) * 0.024)) : 1.0;
-                double earlyDensity = 1.0 + 0.65 * Math.Max(0.0, 1.0 - (lvl - 1) / 12.0);
-                double pickupRate = (0.46 + 0.032 * chemo) * autoFec * (1.0 + Math.Min(0.40, (lvl - 1) * 0.009)) * earlyDensity;
-                double avgTier = 1.42 + (lvl - 1) * 0.030;
-                double avgFlow = 1.20 + Math.Min(0.60, (lvl - 1) * 0.015);
-                double allyRate = allies * 0.22 * 1.45;
-                double rate = 3.5 * yieldMult * era2Maturity * (pickupRate * avgTier * avgFlow + allyRate);
-                double dt = req / Math.Max(0.1, rate);
+                double rate = EstimateRuntimeXpPerSecond(2, lvl, BuildCalibrationProfile.SuboptimalZeroFecMeta);
+                double dt = req / Math.Max(0.05, rate);
                 secTotal += dt;
                 if (lvl >= 20)
                 {
@@ -763,19 +831,7 @@ namespace Primordia.Economy
 
         public static float EstimateEraProgressionMinutes(int eraIndex, out float minutesToLevel10)
         {
-            double sec10 = 0.0;
-            double secTotal = 0.0;
-            for (int lvl = 1; lvl < AscensionTargetLevel; lvl++)
-            {
-                double req = GetXpRequiredForNextLevel(eraIndex, lvl);
-                double rate = EstimateExpectedXpPerSecond(eraIndex, lvl);
-                double dt = req / Math.Max(0.05, rate);
-                secTotal += dt;
-                if (lvl < 10)
-                    sec10 += dt;
-            }
-            minutesToLevel10 = (float)(sec10 / 60.0);
-            return (float)(secTotal / 60.0);
+            return EstimateEraMinutesForProfile(eraIndex, BuildCalibrationProfile.Normal, out minutesToLevel10);
         }
 
         public List<UpgradeBranchDefinition> RollPassiveUpgradeChoices(int maxCount = 3)
@@ -1320,9 +1376,8 @@ namespace Primordia.Economy
                         : string.Format(CultureInfo.InvariantCulture, "Radio imán: {0:0.00} → {1:0.00} m", rCur, rNext);
 
                 case UpgradeBranchId.Metabolism:
-                    double overMult = 1.0 + GetOverflowStacks(OverflowBonusId.MetabolicOverdrive) * 0.06;
                     double mCur = NodeYieldMultiplier;
-                    double mNext = (1.0 + (cur + 1) * 0.42 + (cur + 1) * (cur + 1) * 0.04) * overMult;
+                    double mNext = ComputeYieldMultiplier(cur + 1, GetOverflowStacks(OverflowBonusId.MetabolicOverdrive));
                     return atMax
                         ? string.Format(CultureInfo.InvariantCulture, "Rendimiento: {0:0.00}x (MAX)", mCur)
                         : string.Format(CultureInfo.InvariantCulture, "Rendimiento: {0:0.00}x → {1:0.00}x", mCur, mNext);
@@ -1335,7 +1390,7 @@ namespace Primordia.Economy
 
                 case UpgradeBranchId.Fecundity:
                     int nCur = MaxActiveNodes;
-                    int nNext = 64 + (cur + 1) * 8;
+                    int nNext = ComputeMaxActiveNodes(CurrentScaleIndex, cur + 1, EraLevel, MutagenicFrenzyDensityMultiplier, 1.0f);
                     string fLbl = CurrentScaleIndex >= 2 ? "Floración algal" : "Densidad sustrato";
                     return atMax ? $"{fLbl}: {nCur} (MAX)" : $"{fLbl}: {nCur} → {nNext}";
 
