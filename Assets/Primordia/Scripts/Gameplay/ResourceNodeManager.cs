@@ -849,16 +849,16 @@ namespace Primordia.Gameplay
         {
             if (_scaleIndex == 1)
             {
-                if (colonyLvl >= 10) return 2; // Todos Tardigrados
-                if (eraLvl >= 22 && slotIndex >= 1) return 2; // Progreso natural desbloquea Tardigrado en Forma 3
-                if (colonyLvl >= 5 || eraLvl >= 12) return 1;
+                if (colonyLvl >= 4) return 2; // Todos Tardigrados
+                if (eraLvl >= 12 && slotIndex >= 1) return 2; // Progreso natural desbloquea Tardigrado en Forma 3
+                if (colonyLvl >= 2 || eraLvl >= 6) return 1;
                 return 0;
             }
             else
             {
-                if (colonyLvl >= 10) return 2; // Todas Mantarrayas
-                if (eraLvl >= 15 && (slotIndex % 2 == 1 || colonyLvl >= 7)) return 2; // Mantarrayas nativas en Era II
-                if (eraLvl >= 3 || colonyLvl >= 4) return 1; // Micro-Medusas desde inicios de Era II
+                if (colonyLvl >= 4) return 2; // Todas Mantarrayas
+                if (eraLvl >= 10 && (slotIndex % 2 == 1 || colonyLvl >= 3)) return 2; // Mantarrayas nativas en Era II
+                if (eraLvl >= 2 || colonyLvl >= 2) return 1; // Micro-Medusas desde inicios de Era II
                 return 0;
             }
         }

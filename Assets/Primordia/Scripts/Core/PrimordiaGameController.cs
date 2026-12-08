@@ -68,7 +68,9 @@ namespace Primordia.Core
                     save.scale2EraLevel, save.scale2LevelXp, save.scale2SkillPoints,
                     save.scale1Overflow, save.scale2Overflow,
                     save.eraStates,
-                    save.demoEndShown);
+                    save.demoEndShown,
+                    save.scale2DisplayLevelOffset,
+                    save.scale2DisplayOffsetInitialized);
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
                 PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated);
                 if (PrimordiaAudio.Instance != null)
@@ -404,7 +406,17 @@ namespace Primordia.Core
 
                 if (DevModeEnabled || Application.isEditor)
                 {
-                    if (kb.f4Key.wasPressedThisFrame)
+                    if (kb.f2Key.wasPressedThisFrame)
+                    {
+                        EcosystemEventManager.Instance?.SpawnCatalyticEnzymeDebug();
+                        PrimordiaAudio.Instance?.PlayUiClick();
+                    }
+                    else if (kb.f3Key.wasPressedThisFrame)
+                    {
+                        PredatorManager.Instance?.TriggerLeviathanDuelDebug();
+                        PrimordiaAudio.Instance?.PlayUiClick();
+                    }
+                    else if (kb.f4Key.wasPressedThisFrame)
                     {
                         EcosystemEventManager.Instance?.SpawnMutagenicNucleusDebug();
                         PrimordiaAudio.Instance?.PlayUiClick();
@@ -427,6 +439,8 @@ namespace Primordia.Core
                         EconomyManager.Instance?.GrantDebugLevelUp(1, openCardModal: true, autoDistributePassives: false);
                     else if (kb.f10Key.wasPressedThisFrame)
                         EconomyManager.Instance?.GrantDebugLevelUp(10, openCardModal: true, autoDistributePassives: false);
+                    else if (kb.f11Key.wasPressedThisFrame)
+                        EcosystemEventManager.Instance?.TriggerDetritusFallEvent();
                 }
             }
         }

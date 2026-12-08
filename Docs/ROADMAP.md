@@ -28,6 +28,20 @@ El jugador controla directamente a su organismo y navega libremente por arenas b
 
 ## Registro de Estado Actual e Hitos
 
+### Completado — Demo v0.3 (Eras `~20–25 min`, Nivel Visual Continuo, Cartas Nvl 5, Caída de Detrito, Eventos Dobles, Enzima Catalítica, Duelo 3D de Leviatanes y Visor 3D `MI ORGANISMO`)
+- [x] **Ramas Pasivas Condensadas (`0..5`), Curva `~20–25 min` y Nivel Visual Continuo (`DisplayLevel`):**
+  - Condensadas las 6 ramas pasivas de `14` a **`5` niveles potentes** (`MaxPassiveBranchLevel = 5`), manteniendo los techos saludables de Fecundidad (`~2.12x`), Rendimiento (`~2.10x`), Velocidad (`1.70x`), Radio (`2.20x`), Resistencia (`100%`) y Colonia Simbiótica (`0..10` aliados).
+  - Fecundidad automática estrictamente condicional adaptada al nuevo rango (`fec == 0`: activa `+12%` cada 4 niveles locales hasta 5 pasos; `fec == 1`: piso parcial solo si queda debajo; `fec >= 2`: estrictamente `1.00x`).
+  - Separación entre **`EraLocalLevel` (`1..22`, ~22.5 min por Era)** —evoluciones `1/6/12/17`, hitos `6/12/17/22`, ascensión y cierre en `22`— y **`DisplayLevel` continuo** (`EraDisplayLevelOffset + EraLocalLevel`) mostrado en HUD, cartas, `FIN DE LA DEMO` y `MI ORGANISMO` (sin reinicio a `NVL 1` al ascender a Era II ni spoiler de límite). Persistencia `saveVersion = 11` retrocompatible (`v2..v10`).
+- [x] **`CAÍDA DE DETRITO`, Eventos Dobles (`~25%`) y `ENZIMA CATALÍTICA` (`x2/x3/x4`, atajo `F2`):**
+  - Tercer micro-evento dinámico (*Caída de Detrito Orgánico* / *Sedimento Rico*): caída 3D con sombra en expansión $\rightarrow$ choque hidrodinámico $\rightarrow$ 22s emitiendo oleadas de nutrientes Tier 2/3 y atrayendo depredadores regulares cercanos (nunca Leviatanes).
+  - Eventos dobles simultáneos (`~25%` por ciclo) en sectores separados `>= 22m`, con 2 brújulas direccionales independientes sin solaparse y banner `¡DOBLE EVENTO EN EL ECOSISTEMA!`.
+  - **Enzima Catalítica** prismática esmeralda-dorada (spawn aleatorio independiente o `F2`): multiplica Biomasa y XP durante `60s` escalando con el tiempo de Era (`0:00–6:00` $\rightarrow$ `x2`, `6:00–14:00` $\rightarrow$ `x3`, `14:00+` $\rightarrow$ `x4`), aplicando `Mathf.Max(Frenesí, Enzima)` para impedir explosiones multiplicativas.
+- [x] **Duelo Territorial 3D Animado entre Leviatanes (`F3`) + Timers `60s / 180s`:**
+  - Leviatanes aparecen a `60s` y `180s` de iniciada la Era. Tras compartir arena pueden iniciar un duelo territorial de ~70–85s (o instantáneo con `F3`): Fase A de careo/órbita en `S`, Fase B de embestidas con anticipación, hitstop, latigazo, arcos bioeléctricos y desprendimiento de biomasa, y Fase C de muerte lateral (`~74°`) dejando un **cadáver 3D real disolviéndose durante `28s`** rodeado de botín de alta biomasa.
+- [x] **Nueva Pestaña `MI ORGANISMO` (Visor 3D en Vivo) y Bestiario `27/27`:**
+  - 7ª pestaña en la Bichopedia con estudio `RenderTexture` en vivo (Layer `30`, rotación por arrastre y animación orgánica con `Time.unscaledDeltaTime`), mapa radial de 6 ramas con `5` orbes luminosos (`X/5`), habilidades activas y retratos horneados subidos a `27/27` (sumando *Caída de Detrito* y *Enzima Catalítica*).
+
 ### Completado — Hotfix Demo v0.2.1 (Calibración Real de XP, Fecundidad Condicional y Carrera de Leviatanes -50%)
 - [x] **Fecundidad Automática Estrictamente Condicional y Techos Saludables:**
   - El apoyo pasivo `+10%` cada 5 niveles solo protege cuando `FecundityBranchLevel == 0` (o actúa como piso parcial en niveles `1..2`); a partir de `FecundityBranchLevel >= 3` se desactiva por completo (`AutoFecundityMultiplier = 1.00x`).

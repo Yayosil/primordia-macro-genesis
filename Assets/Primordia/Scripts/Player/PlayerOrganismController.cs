@@ -979,7 +979,7 @@ namespace Primordia.Player
             float eraScale = _activeScale >= 2 ? 1.18f : 1.0f;
             float idleFactor = 1f - Mathf.Clamp01(CurrentSpeed / 1.4f);
             float idleBreath = 1f + Mathf.Sin(Time.time * 2.6f) * 0.032f * idleFactor;
-            float targetBodyScale = eraScale * (1.0f + (metabolism / 14f) * 0.42f) * idleBreath;
+            float targetBodyScale = eraScale * (1.0f + (metabolism / (float)EconomyManager.MaxPassiveBranchLevel) * 0.42f) * idleBreath;
             if (_metamorphosisTimer > 0f)
             {
                 float mWave = Mathf.Sin((_metamorphosisTimer / 0.65f) * Mathf.PI);
@@ -1085,7 +1085,7 @@ namespace Primordia.Player
 
                 if (hasCuticle && _cuticleMpb != null)
                 {
-                    float rRatio = resistance / 14f;
+                    float rRatio = Mathf.Clamp01(resistance / (float)EconomyManager.MaxPassiveBranchLevel);
                     Color tint = Color.Lerp(PrimordiaPalette.S1BioCyan, PrimordiaPalette.Hex("#7DD3FC"), rRatio);
                     if (highFlow) tint = Color.Lerp(tint, PrimordiaPalette.Hex("#FFD166"), 0.35f);
                     _cuticleMpb.SetColor("_InstanceTint", tint);
@@ -1097,7 +1097,7 @@ namespace Primordia.Player
             // Doble estela cromatica reactiva (nucleo primario + velo exterior acento)
             if (liquidTrail != null)
             {
-                float mRatio = motility / 14f;
+                float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
                 float dashWidthFactor = IsDashing ? Mathf.Lerp(1.75f, 2.75f, dashLvlT) : (highFlow ? 1.55f : 1.0f);
                 liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (IsDashing ? Mathf.Lerp(1.1f, 1.5f, dashLvlT) : (highFlow ? 1.25f : 1f));
                 liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.60f : 0.44f) * dashWidthFactor;
@@ -1113,7 +1113,7 @@ namespace Primordia.Player
 
             if (outerLiquidTrail != null)
             {
-                float mRatio = motility / 14f;
+                float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
                 float outerWidth = IsSlipstreaming ? Mathf.Lerp(1.1f, 2.2f, dashLvlT) : (highFlow ? 1.05f : 0.65f);
                 outerLiquidTrail.time = Mathf.Lerp(0.65f, 1.55f, mRatio) * (IsSlipstreaming ? 1.35f : 1f);
                 outerLiquidTrail.widthMultiplier = (_activeScale >= 2 ? 1.05f : 0.78f) * outerWidth;
@@ -1156,7 +1156,7 @@ namespace Primordia.Player
             }
         }
 
-        private static void ResolveChildTint(int scale, int stage, string childName, int idx, out Color tint, out float boost)
+        public static void ResolveChildTint(int scale, int stage, string childName, int idx, out Color tint, out float boost)
         {
             if (scale >= 2)
             {

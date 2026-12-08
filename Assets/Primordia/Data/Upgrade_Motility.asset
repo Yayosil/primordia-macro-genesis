@@ -14,12 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 0
   scale1Name: "Propulsi\xF3n Flagelar"
-  scale1Description: "Aumenta la velocidad y acerca tu pr\xF3xima evoluci\xF3n taxon\xF3mica."
+  scale1Description: Aumenta significativamente la velocidad y acorta la estela de escape.
   scale1AccentHex: '#19F5D8'
   scale2Name: "Nado Hidrodin\xE1mico"
-  scale2Description: "Despliega nataci\xF3n colonial y acelera la simbiog\xE9nesis."
+  scale2Description: "Potencia la nataci\xF3n colonial y el impulso hidrodin\xE1mico."
   scale2AccentHex: '#19F5D8'
-  maxLevel: 14
+  maxLevel: 5
   scale1BaseCost: 18
   scale2BaseCost: 180
   costGrowth: 1.58

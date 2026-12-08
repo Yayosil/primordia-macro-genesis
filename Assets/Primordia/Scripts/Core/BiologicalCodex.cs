@@ -10,7 +10,8 @@ namespace Primordia.Core
         Symbionts = 2,
         Predators = 3,
         Leviathans = 4,
-        Guide = 5
+        Guide = 5,
+        MyOrganism = 6
     }
 
     public enum EcologicalRole
@@ -66,7 +67,7 @@ namespace Primordia.Core
 
     /// <summary>
     /// BICHOPEDIA de PRIMORDIA: Macro-Genesis (extensible a futuras Eras).
-    /// Registro interactivo categorizado (25 especies y nutrientes + 7 fichas de guia) con indicador ecologico de comida/aliado/amenaza y estado de novedades sin leer.
+    /// Registro interactivo categorizado (27 especies y nutrientes + fichas de guia + visor Mi Organismo) con indicador ecologico de comida/aliado/amenaza y estado de novedades sin leer.
     /// </summary>
     public static class BiologicalCodex
     {
@@ -131,6 +132,14 @@ namespace Primordia.Core
                 "f_mutagenic_nucleus", "Núcleo Mutagénico", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#FF6BF2",
                 "Cristal bioenergético dorado-magenta que emerge periódicamente en la arena. Recógelo antes que los Leviatanes para potenciar tus habilidades activas o desatar un Frenesí Mutagénico si ya están al máximo."),
+            new CodexEntry(
+                "f_detritus_fall", "Caída de Detrito / Sedimento", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#F59E0B",
+                "Masa fibrosa rica en nutrientes que desciende desde la superficie y libera sucesivas oleadas de biomasa de alto valor. Su olor atrae también a depredadores cercanos dispuestos a disputarse el festín."),
+            new CodexEntry(
+                "f_catalytic_enzyme", "Enzima Catalítica", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
+                EcologicalRole.FoodNutrient, "#34F5B2",
+                "Catalizador bioquímico prismático poco común que brota aleatoriamente en la arena. Absorberlo multiplica temporalmente toda la biomasa y XP obtenidas, volviéndose más potente conforme madura la Era."),
 
             // 3. SIMBIONTES (5 aliados y fauna inofensiva)
             new CodexEntry(
@@ -206,7 +215,17 @@ namespace Primordia.Core
             new CodexEntry(
                 "g_mutagenic", "Núcleos Mutagénicos vs. Leviatanes", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FFD166",
-                "De vez en cuando brota un Núcleo Mutagénico en la arena y los Leviatanes duplican su velocidad para devorarlo. ¡Alcánzalo primero para potenciar tus habilidades o desatar un Frenesí Mutagénico masivo!",
+                "De vez en cuando brota un Núcleo Mutagénico en la arena y los Leviatanes acuden hacia él para devorarlo. ¡Alcánzalo primero para potenciar tus habilidades o desatar un Frenesí Mutagénico masivo!",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_events", "Eventos, Detrito y Enzimas", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#34F5B2",
+                "El ecosistema alterna Quistes Nutritivos, Corrientes de Esporas y Caídas de Detrito (capaces de ocurrir en eventos dobles simultáneos). Además, las Enzimas Catalíticas multiplican temporalmente tu cosecha energética.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_leviathan_duel", "Duelos Territoriales de Leviatanes", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#FF4AD8",
+                "Cuando dos colosos comparten territorio pueden enfrentarse en un duelo salvaje. Durante el choque desprenden fragmentos jugosos de biomasa y, al caer uno, su cadáver ofrece un rico saqueo antes de disolverse.",
                 isAlwaysUnlocked: true),
             new CodexEntry(
                 "g_predators", "Depredadores y Fase Ápice", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
@@ -306,6 +325,7 @@ namespace Primordia.Core
                 BichopediaCategory.Predators => "DEPREDADORES",
                 BichopediaCategory.Leviathans => "LEVIATANES",
                 BichopediaCategory.Guide => "GUÍA Y HABILIDADES",
+                BichopediaCategory.MyOrganism => "MI ORGANISMO",
                 _ => "BICHOPEDIA"
             };
         }

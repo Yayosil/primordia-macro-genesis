@@ -12,7 +12,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 10;
+        public int saveVersion = 11;
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
@@ -27,6 +27,8 @@ namespace Primordia.Persistence
         public int scale2EraLevel = 1;
         public double scale2LevelXp;
         public int scale2SkillPoints;
+        public int scale2DisplayLevelOffset;
+        public bool scale2DisplayOffsetInitialized;
         public List<EconomyManager.EraRuntimeState> eraStates = new List<EconomyManager.EraRuntimeState>();
         public int dashAbilityLevel = 1;
         public int vortexAbilityLevel = 1;
@@ -113,7 +115,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 10,
+                saveVersion = 11,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
@@ -128,6 +130,8 @@ namespace Primordia.Persistence
                 scale2EraLevel = s2Level,
                 scale2LevelXp = s2Xp,
                 scale2SkillPoints = s2Points,
+                scale2DisplayLevelOffset = eco.Scale2DisplayLevelOffset,
+                scale2DisplayOffsetInitialized = eco.Scale2DisplayOffsetInitialized,
                 eraStates = eco.ExportAllEraStates(),
                 dashAbilityLevel = eco.DashAbilityLevel,
                 vortexAbilityLevel = eco.VortexAbilityLevel,
@@ -164,13 +168,80 @@ namespace Primordia.Persistence
                 if (string.IsNullOrEmpty(json))
                     return null;
                 PrimordiaSaveData data = JsonUtility.FromJson<PrimordiaSaveData>(json);
-                return data != null && data.saveVersion >= 2 ? data : null;
+                if (data == null || data.saveVersion < 2)
+                    return null;
+                if (data.saveVersion < 11)
+                    MigrateLegacySaveToV11(data);
+                return data;
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[PRIMORDIA] Error al leer partida local: {ex.Message}");
                 return null;
             }
+        }
+
+        private static void MigrateLegacySaveToV11(PrimordiaSaveData data)
+        {
+            if (data.scale1Levels != null)
+            {
+                for (int i = 0; i < data.scale1Levels.Length; i++)
+                    data.scale1Levels[i] = RemapBranchLevel0To14To0To5(data.scale1Levels[i]);
+            }
+            if (data.scale2Levels != null)
+            {
+                for (int i = 0; i < data.scale2Levels.Length; i++)
+                    data.scale2Levels[i] = RemapBranchLevel0To14To0To5(data.scale2Levels[i]);
+            }
+
+            data.scale1EraLevel = RemapEraLevel1To45To1To22(data.scale1EraLevel);
+            data.scale2EraLevel = RemapEraLevel1To45To1To22(data.scale2EraLevel);
+            if (!data.scale2DisplayOffsetInitialized && (data.activeScaleIndex >= 2 || data.scale2EraLevel > 1))
+            {
+                data.scale2DisplayLevelOffset = Mathf.Max(data.scale1EraLevel - 1, EconomyManager.AscensionTargetLevel - 1);
+                data.scale2DisplayOffsetInitialized = true;
+            }
+
+            if (data.eraStates != null)
+            {
+                for (int i = 0; i < data.eraStates.Count; i++)
+                {
+                    EconomyManager.EraRuntimeState st = data.eraStates[i];
+                    if (st == null) continue;
+                    if (st.branchLevels != null)
+                    {
+                        for (int b = 0; b < st.branchLevels.Length; b++)
+                            st.branchLevels[b] = RemapBranchLevel0To14To0To5(st.branchLevels[b]);
+                    }
+                    st.eraLevel = RemapEraLevel1To45To1To22(st.eraLevel);
+                    if (st.scaleIndex == 1)
+                    {
+                        st.displayLevelOffset = 0;
+                        st.displayOffsetInitialized = true;
+                    }
+                    else if (!st.displayOffsetInitialized && (data.activeScaleIndex >= st.scaleIndex || st.eraLevel > 1))
+                    {
+                        st.displayLevelOffset = data.scale2DisplayLevelOffset > 0
+                            ? data.scale2DisplayLevelOffset
+                            : Mathf.Max(data.scale1EraLevel - 1, EconomyManager.AscensionTargetLevel - 1);
+                        st.displayOffsetInitialized = true;
+                    }
+                }
+            }
+
+            data.saveVersion = 11;
+        }
+
+        private static int RemapBranchLevel0To14To0To5(int oldLvl)
+        {
+            if (oldLvl <= 0) return 0;
+            return Mathf.Clamp(Mathf.RoundToInt(oldLvl * (EconomyManager.MaxPassiveBranchLevel / 14f)), 1, EconomyManager.MaxPassiveBranchLevel);
+        }
+
+        private static int RemapEraLevel1To45To1To22(int oldEraLvl)
+        {
+            if (oldEraLvl <= 1) return 1;
+            return Mathf.Clamp(Mathf.RoundToInt(1f + (oldEraLvl - 1f) * ((EconomyManager.AscensionTargetLevel - 1f) / 44f)), 1, EconomyManager.AscensionTargetLevel);
         }
 
         public void DeleteSaveFile()

@@ -264,6 +264,26 @@ namespace Primordia.Editor
                     AddPiece(root.transform, "InnerCrystal", a.crystalMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(20f, 35f, 15f), Vector3.one * 1.10f, PrimordiaPalette.AnomalocarisGold, 1.35f);
                     return root;
                 }
+                case "f_detritus_fall":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(24f, -28f, 14f);
+                    AddPiece(root.transform, "DetritusCore", a.cystMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.54f, PrimordiaPalette.Hex("#D97706"), 1.05f);
+                    AddPiece(root.transform, "FiberA", a.bacillusMesh, a.matOrganism, new Vector3(0.38f, 0.10f, 0.14f), Quaternion.Euler(20f, 45f, 16f), Vector3.one * 0.85f, PrimordiaPalette.Hex("#F59E0B"), 1.05f);
+                    AddPiece(root.transform, "FiberB", a.bacillusMesh, a.matOrganism, new Vector3(-0.36f, -0.08f, -0.16f), Quaternion.Euler(-18f, 125f, 26f), Vector3.one * 0.80f, PrimordiaPalette.Hex("#D97706"), 1.0f);
+                    AddPiece(root.transform, "BioMote", a.crystalMesh, a.matOrganism, new Vector3(-0.10f, 0.24f, 0.26f), Quaternion.Euler(14f, 32f, -18f), Vector3.one * 0.56f, PrimordiaPalette.Hex("#34D399"), 1.20f);
+                    return root;
+                }
+                case "f_catalytic_enzyme":
+                {
+                    var root = new GameObject(id);
+                    root.transform.localRotation = Quaternion.Euler(26f, 20f, -14f);
+                    AddPiece(root.transform, "CatalyticHelix", a.rnaHelixMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(24f, 0f, 16f), Vector3.one * 1.15f, PrimordiaPalette.Hex("#34F5B2"), 1.25f);
+                    AddPiece(root.transform, "CatalyticPrism", a.crystalMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(18f, 42f, 12f), Vector3.one * 0.92f, PrimordiaPalette.AnomalocarisGold, 1.35f);
+                    AddPiece(root.transform, "MoteA", a.sphereMesh, a.matOrganism, new Vector3(0.56f, 0.14f, 0f), Quaternion.identity, Vector3.one * 0.18f, PrimordiaPalette.Hex("#34F5B2"), 1.30f);
+                    AddPiece(root.transform, "MoteB", a.sphereMesh, a.matOrganism, new Vector3(-0.56f, -0.14f, 0.08f), Quaternion.identity, Vector3.one * 0.18f, PrimordiaPalette.AnomalocarisGold, 1.30f);
+                    return root;
+                }
 
                 // 3. Simbiontes
                 case "a_flagellate":

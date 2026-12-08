@@ -36,7 +36,7 @@ namespace Primordia.Economy
         public string scale2AccentHex = "#56FF9F";
 
         [Header("Progresion Calibrada")]
-        public int maxLevel = 14;
+        public int maxLevel = 5;
         public double scale1BaseCost = 18.0;
         public double scale2BaseCost = 450.0;
         public double costGrowth = 1.58;

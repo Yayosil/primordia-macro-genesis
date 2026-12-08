@@ -88,7 +88,7 @@ namespace Primordia.Scales
 
             EconomyManager eco = EconomyManager.Instance;
             float resist = eco != null ? eco.ResistanceFactor : 0f;
-            float metab = eco != null ? Mathf.Clamp01(eco.MetabolismLevel / 14f) : 0f;
+            float metab = eco != null ? Mathf.Clamp01(eco.MetabolismLevel / (float)EconomyManager.MaxPassiveBranchLevel) : 0f;
             float mastery = eco != null ? eco.MasteryProgressNormalized : 0f;
 
             if (puddleWaterRenderer != null && _waterMpb != null)

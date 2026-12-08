@@ -567,7 +567,8 @@ namespace Primordia.Editor
                 tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism, matAbyssalManta, matHaloSoft, matTrail);
 
             var evtMgr = managersGo.AddComponent<EcosystemEventManager>();
-            evtMgr.InitializeAssets(cystMesh, auraDiscMesh, matOrganism, matOrganicAura, matBioParticle);
+            evtMgr.InitializeAssets(cystMesh, auraDiscMesh, matOrganism, matOrganicAura, matBioParticle,
+                rnaHelixMesh, crystalMesh, bacillusMesh, sphereMesh);
 
             var ambEco = managersGo.AddComponent<AmbientEcosystemController>();
             ambEco.InitializeAssets(benthicFilamentMesh, algaeMesh, seaAnemoneMesh, bacillusMesh, matBenthicFlora, matOrganism);
@@ -1434,29 +1435,29 @@ namespace Primordia.Editor
             return new List<UpgradeBranchDefinition>
             {
                 CreateOrUpdateBranch("Upgrade_Motility", UpgradeBranchId.Motility,
-                    "Propulsión Flagelar", "Aumenta la velocidad y acerca tu próxima evolución taxonómica.", "#19F5D8",
-                    "Nado Hidrodinámico", "Despliega natación colonial y acelera la simbiogénesis.", "#19F5D8",
-                    14, 18.0, 180.0, 1.58),
+                    "Propulsión Flagelar", "Aumenta significativamente la velocidad y acorta la estela de escape.", "#19F5D8",
+                    "Nado Hidrodinámico", "Potencia la natación colonial y el impulso hidrodinámico.", "#19F5D8",
+                    5, 18.0, 180.0, 1.58),
                 CreateOrUpdateBranch("Upgrade_Chemotaxis", UpgradeBranchId.Chemotaxis,
-                    "Campo Quimiotáctico", "Expande el radio de atracción hacia ATP y cadenas de ARN.", "#38BDF8",
-                    "Red de Absorción", "Amplía tu campo para atraer ATP, ARN y plásmidos.", "#38BDF8",
-                    14, 24.0, 240.0, 1.60),
+                    "Campo Quimiotáctico", "Expande notablemente el radio de atracción hacia ATP y ARN.", "#38BDF8",
+                    "Red de Absorción", "Amplía tu campo sensorial para atraer ATP, ARN y plásmidos.", "#38BDF8",
+                    5, 24.0, 240.0, 1.60),
                 CreateOrUpdateBranch("Upgrade_Metabolism", UpgradeBranchId.Metabolism,
-                    "Metabolismo Enzimático", "Multiplica la biomasa extraída de ATP, ARN y Plásmidos.", "#4DFF88",
-                    "Digestión Simbiótica", "Optimiza el rendimiento metabólico de cada compuesto.", "#4DFF88",
-                    14, 32.0, 320.0, 1.62),
+                    "Metabolismo Enzimático", "Dispara la biomasa y XP extraída de ATP, ARN y Plásmidos.", "#4DFF88",
+                    "Digestión Simbiótica", "Optimiza de golpe el rendimiento metabólico de cada nutriente.", "#4DFF88",
+                    5, 32.0, 320.0, 1.62),
                 CreateOrUpdateBranch("Upgrade_Resistance", UpgradeBranchId.Resistance,
-                    "Resistencia Extremófila", "Refuerza la cutícula para cosechar Plásmidos Mutagénicos.", "#F59E0B",
-                    "Cutícula Anticorrosiva", "Blinda la membrana para extraer Plásmidos en derrames ácidos.", "#F59E0B",
-                    14, 45.0, 450.0, 1.62),
+                    "Resistencia Extremófila", "Refuerza la cutícula para cosechar Plásmidos y amortiguar impactos.", "#F59E0B",
+                    "Cutícula Anticorrosiva", "Blinda la membrana en derrames ácidos y reduce pérdidas ante depredadores.", "#F59E0B",
+                    5, 45.0, 450.0, 1.62),
                 CreateOrUpdateBranch("Upgrade_Fecundity", UpgradeBranchId.Fecundity,
-                    "Fecundidad del Sustrato", "Aumenta la densidad de ATP, ARN y Plásmidos en la placa.", "#56FF9F",
-                    "Floración Algal", "Multiplica la regeneración de nutrientes en el estanque.", "#56FF9F",
-                    14, 60.0, 620.0, 1.64),
+                    "Fecundidad del Sustrato", "Multiplica la densidad y regeneración de nutrientes en la placa.", "#56FF9F",
+                    "Floración Algal", "Aumenta de forma marcada el brote de nutrientes en el estanque.", "#56FF9F",
+                    5, 60.0, 620.0, 1.64),
                 CreateOrUpdateBranch("Upgrade_SymbioticColony", UpgradeBranchId.SymbioticColony,
-                    "Colonia Simbiótica", "Recluta aliados evolutivos (hasta Tardígrados bioluminiscentes).", "#A855F7",
-                    "Enjambre Colonial", "Despliega aliados evolutivos (hasta Mantarrayas Abisales).", "#A855F7",
-                    14, 85.0, 880.0, 1.66)
+                    "Colonia Simbiótica", "Recluta pares de aliados evolutivos (hasta Tardígrados bioluminiscentes).", "#A855F7",
+                    "Enjambre Colonial", "Despliega pares de aliados evolutivos (hasta Mantarrayas Abisales).", "#A855F7",
+                    5, 85.0, 880.0, 1.66)
             };
         }
 

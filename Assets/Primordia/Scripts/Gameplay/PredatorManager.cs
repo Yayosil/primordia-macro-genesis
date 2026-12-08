@@ -30,10 +30,19 @@ namespace Primordia.Gameplay
         public const float OrbLifetime = 8f;
         public const float VortexVulnerableSeconds = 4.2f;
 
-        public const float FirstLeviathanDelaySeconds = 80f;
-        public const float SecondLeviathanDelaySeconds = 240f;
+        public const float FirstLeviathanDelaySeconds = 60f;
+        public const float SecondLeviathanDelaySeconds = 180f;
         public const int MaxRegularPool = 5;
         public const int MaxLeviathans = 2;
+
+        public enum LeviathanDuelPhase
+        {
+            None = 0,
+            ApproachAndOrbit = 1,
+            CombatExchange = 2,
+            DeathSequence = 3,
+            CorpseDissolve = 4
+        }
 
         private enum PredState { Patrol, Telegraph, Lunge, Recover, Dead }
         public enum RegularSpecies { Phage, Amoeba, Chaetognath, Hydra }
@@ -220,6 +229,11 @@ namespace Primordia.Gameplay
             public float symbiontNibbleTimer;
             public float respawnTimer;
             public float lastSpeedMultiplier;
+            public float rollDeg;
+            public float pitchDeg;
+            public float animRateMult = 1f;
+            public float spineArchAmp;
+            public float corpseDecay01;
             public GameObject hpBarRoot;
             public Transform hpFillTf;
             public Material hpFillMat;
@@ -282,11 +296,60 @@ namespace Primordia.Gameplay
         private bool _leviathanNotifiedThisEra;
         private int _targetActiveFromTimer = 2;
 
+        // Duelo territorial 3D de Leviatanes
+        private const float DuelAutoWaitAfterTwoAlive = 60f;
+        private const float DuelEvalInterval = 40f;
+        private const float DuelAutoProbability = 0.45f;
+        private const float DuelOrbitDuration = 8.0f;
+        private const float DuelDeathDuration = 8.0f;
+        private const float DuelCorpseDuration = 28.0f;
+
+        private LeviathanDuelPhase _duelPhase = LeviathanDuelPhase.None;
+        private float _duelPhaseTimer;
+        private float _bothLeviathansAliveSeconds;
+        private float _duelEvalTimer = DuelEvalInterval;
+        private Vector3 _duelCenter;
+        private float _duelOrbitAngle;
+        private int _duelVictorIdx = -1;
+        private int _duelLoserIdx = -1;
+        private int _duelTurnIndex;
+        private int _duelTotalExchanges = 9;
+        private float _duelSubTimer;
+        private int _duelSubStage;
+        private float _duelLoserIntegrity = 1f;
+        private float _duelBioArcTimer;
+        private bool _duelSecondLootSpawned;
+        private Vector3 _duelStrikeStart;
+        private Vector3 _duelStrikeTarget;
+        private Vector3 _duelRecoilDir;
+        private readonly LineRenderer[] _duelBioArcs = new LineRenderer[4];
+        private Material _duelArcMat;
+
         public float EraElapsedSeconds { get; private set; }
         public int TotalDevoured { get; private set; }
         public int TotalLeviathansDefeated { get; private set; }
         public int TotalHitsTaken { get; private set; }
         public bool IsLeviathanDamageableNow => _scaleIndex >= 2 && EconomyManager.Instance != null && EconomyManager.Instance.CurrentTaxonomicStage >= 2;
+        public LeviathanDuelPhase CurrentDuelPhase => _duelPhase;
+        public bool IsLeviathanDuelActive => _duelPhase == LeviathanDuelPhase.ApproachAndOrbit || _duelPhase == LeviathanDuelPhase.CombatExchange || _duelPhase == LeviathanDuelPhase.DeathSequence;
+        public bool IsLeviathanCorpseActive => _duelPhase == LeviathanDuelPhase.CorpseDissolve;
+        public Vector3 DuelCenterWorldPos => _duelPhase == LeviathanDuelPhase.CorpseDissolve && _duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count && _leviathans[_duelLoserIdx].tf != null
+            ? _leviathans[_duelLoserIdx].tf.position
+            : _duelCenter;
+        public string DuelBannerText
+        {
+            get
+            {
+                return _duelPhase switch
+                {
+                    LeviathanDuelPhase.ApproachAndOrbit => "¡DUELO DE LEVIATANES EN EL ECOSISTEMA! · CAREO TERRITORIAL",
+                    LeviathanDuelPhase.CombatExchange => "¡DUELO DE LEVIATANES EN EL ECOSISTEMA! · COMBATE COLOSAL",
+                    LeviathanDuelPhase.DeathSequence => "¡LEVIATÁN DERROTADO EN DUELO! · DESPLOME ABISAL",
+                    LeviathanDuelPhase.CorpseDissolve => $"CADÁVER COLOSAL · RECOGE LOS RESTOS ({Mathf.CeilToInt(Mathf.Max(0f, _duelPhaseTimer))}s)",
+                    _ => string.Empty
+                };
+            }
+        }
 
         public int ActivePredatorCount
         {
@@ -336,6 +399,46 @@ namespace Primordia.Gameplay
             TotalDevoured = 0;
             TotalLeviathansDefeated = 0;
             TotalHitsTaken = 0;
+            ResetLeviathanDuelState();
+        }
+
+        private void ResetLeviathanDuelState()
+        {
+            _duelPhase = LeviathanDuelPhase.None;
+            _duelPhaseTimer = 0f;
+            _bothLeviathansAliveSeconds = 0f;
+            _duelEvalTimer = DuelEvalInterval;
+            _duelVictorIdx = -1;
+            _duelLoserIdx = -1;
+            _duelTurnIndex = 0;
+            _duelSubTimer = 0f;
+            _duelSubStage = 0;
+            _duelLoserIntegrity = 1f;
+            _duelBioArcTimer = 0f;
+            _duelSecondLootSpawned = false;
+            HideDuelBioArcs();
+            for (int i = 0; i < _leviathans.Count; i++)
+                ResetLeviathanVisualPose(_leviathans[i]);
+        }
+
+        private static void ResetLeviathanVisualPose(LeviathanActor act)
+        {
+            if (act == null) return;
+            act.rollDeg = 0f;
+            act.pitchDeg = 0f;
+            act.animRateMult = 1f;
+            act.spineArchAmp = 0f;
+            act.corpseDecay01 = 0f;
+            if (act.medusaRig != null) act.medusaRig.transform.localRotation = Quaternion.identity;
+            if (act.arthropodRig != null) act.arthropodRig.transform.localRotation = Quaternion.identity;
+            if (act.profile != null && act.tf != null) act.tf.localScale = Vector3.one * act.profile.baseScale;
+        }
+
+        private void HideDuelBioArcs()
+        {
+            for (int i = 0; i < _duelBioArcs.Length; i++)
+                if (_duelBioArcs[i] != null && _duelBioArcs[i].gameObject.activeSelf)
+                    _duelBioArcs[i].gameObject.SetActive(false);
         }
 
         public float GetLeviathanRaceSpeedMultiplierDebug(int idx = 0)
@@ -356,6 +459,7 @@ namespace Primordia.Gameplay
         public event Action<string, string> PredatorDiscovered;
         public event Action<string, Color> ToastRequested;
         public event Action<string, string> LeviathanEntered;
+        public event Action<string, string> LeviathanDuelAnnouncement;
 
         private void Awake()
         {
@@ -438,6 +542,24 @@ namespace Primordia.Gameplay
                 _leviathans.Add(CreateLeviathanActor(i));
             for (int i = 0; i < 48; i++)
                 _orbs.Add(CreateOrb(i));
+
+            _duelArcMat = tendrilMaterial != null ? new Material(tendrilMaterial) : CreateTransparentUnlit(PrimordiaPalette.AnomalocarisGold);
+            for (int i = 0; i < _duelBioArcs.Length; i++)
+            {
+                var arcGo = new GameObject($"LeviathanDuelBioArc_{i}");
+                arcGo.transform.SetParent(_root, false);
+                var lr = arcGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.positionCount = 16;
+                lr.startWidth = 0.22f;
+                lr.endWidth = 0.14f;
+                lr.numCapVertices = 4;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.sharedMaterial = _duelArcMat;
+                arcGo.SetActive(false);
+                _duelBioArcs[i] = lr;
+            }
         }
 
         private void EnsureMeshesAndMaterials()
@@ -853,6 +975,7 @@ namespace Primordia.Gameplay
             EraElapsedSeconds = 0f;
             _leviathanNotifiedThisEra = false;
             _targetActiveFromTimer = 2;
+            ResetLeviathanDuelState();
 
             for (int i = 0; i < _orbs.Count; i++)
                 DeactivateOrb(_orbs[i]);
@@ -1075,6 +1198,7 @@ namespace Primordia.Gameplay
             act.symbiontNibbleTimer = 0.5f;
             act.respawnTimer = 0f;
             act.lastSpeedMultiplier = 1.0f;
+            ResetLeviathanVisualPose(act);
             if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
             if (act.hpBarRoot != null) act.hpBarRoot.SetActive(false);
 
@@ -1169,10 +1293,23 @@ namespace Primordia.Gameplay
 
             ApplySoftPredatorSeparation(dt);
 
+            UpdateLeviathanDuelLifecycle(dt, player, playerPos, playerInSanctuary);
+
             for (int i = 0; i < _leviathans.Count; i++)
+            {
+                if (IsLeviathanControlledByDuel(i))
+                    continue;
                 UpdateLeviathan(_leviathans[i], dt, player, playerPos, playerInSanctuary);
+            }
 
             UpdateOrbs(dt, player, playerPos, eco);
+        }
+
+        private bool IsLeviathanControlledByDuel(int index)
+        {
+            if (_duelPhase == LeviathanDuelPhase.None) return false;
+            if (_duelPhase == LeviathanDuelPhase.CorpseDissolve) return index == _duelLoserIdx;
+            return index == _duelVictorIdx || index == _duelLoserIdx;
         }
 
         private void ApplySoftPredatorSeparation(float dt)
@@ -1315,6 +1452,20 @@ namespace Primordia.Gameplay
                 {
                     case PredState.Patrol:
                     {
+                        EcosystemEventManager evtMgr = EcosystemEventManager.Instance;
+                        if (evtMgr != null && evtMgr.HasActiveDetritusFall)
+                        {
+                            Vector3 detPos = evtMgr.DetritusFallWorldPos;
+                            float dDet = Vector2.Distance(new Vector2(p.tf.position.x, p.tf.position.z), new Vector2(detPos.x, detPos.z));
+                            float dPatrolDet = Vector2.Distance(new Vector2(p.patrolTarget.x, p.patrolTarget.z), new Vector2(detPos.x, detPos.z));
+                            if (dDet < 21.0f && dPatrolDet > 6.0f)
+                            {
+                                float orbitAng = p.phase + Time.time * 0.4f;
+                                float orbitR = UnityEngine.Random.Range(2.8f, 5.4f);
+                                p.patrolTarget = ClampToHuntBand(detPos + new Vector3(Mathf.Cos(orbitAng) * orbitR, 0f, Mathf.Sin(orbitAng) * orbitR));
+                            }
+                        }
+
                         Vector3 toTarget = p.patrolTarget - p.tf.position;
                         toTarget.y = 0f;
                         if (toTarget.magnitude < 1.0f)
@@ -1711,119 +1862,16 @@ namespace Primordia.Gameplay
                 act.tf.rotation = Quaternion.Slerp(act.tf.rotation, look, 1f - Mathf.Exp(-3.5f * dt));
             }
 
-            // Mantener sombra pegada al lecho submarino debajo del Leviatan
-            if (act.shadowTf != null)
-            {
-                Vector3 wp = act.tf.position;
-                act.shadowTf.position = new Vector3(wp.x, PlaneY - 0.14f, wp.z);
-            }
-
-            float t = Time.time + act.phase;
-            if (!act.profile.isSegmentedArthropod)
-            {
-                // Coloso Metazoo (Era I -> anticipo Era II): pulsacion de campana, onda en costillas y 7 tentaculos articulados
-                float contract = Mathf.Sin(t * 1.9f);
-                if (act.medusaBell != null)
-                    act.medusaBell.localScale = new Vector3(1f + contract * 0.13f, 1f - contract * 0.14f, 1f + contract * 0.13f);
-
-                for (int r = 0; r < act.medusaRibs.Length; r++)
-                {
-                    Transform rib = act.medusaRibs[r];
-                    if (rib == null) continue;
-                    float wave = 0.85f + 0.45f * Mathf.Sin(t * 4.2f - r * 0.55f);
-                    rib.localScale = Vector3.one * (0.15f * wave);
-                }
-                for (int f = 0; f < act.medusaFins.Length; f++)
-                {
-                    Transform fin = act.medusaFins[f];
-                    if (fin == null) continue;
-                    float side = f == 0 ? -1f : 1f;
-                    fin.localRotation = Quaternion.Euler(0f, side * 12f, side * Mathf.Sin(t * 3.1f + f) * 22f);
-                }
-                float tentSlerp = 1f - Mathf.Exp(-10f * dt);
-                for (int tent = 0; tent < act.medusaTentacles.Length; tent++)
-                {
-                    Transform[] chain = act.medusaTentacles[tent];
-                    if (chain == null) continue;
-                    for (int s = 0; s < chain.Length; s++)
-                    {
-                        if (chain[s] == null) continue;
-                        float yaw = Mathf.Sin(t * 3.4f - s * 0.8f + tent * 0.65f) * (14f + s * 6f);
-                        float pitch = Mathf.Cos(t * 2.5f - s * 0.7f + tent) * (8f + s * 4f);
-                        chain[s].localRotation = Quaternion.Slerp(chain[s].localRotation, Quaternion.Euler(pitch, yaw, 0f), tentSlerp);
-                    }
-                }
-            }
-            else
-            {
-                // Coloso Euripterido (Era II -> anticipo Era III): historial sinuoso amortiguado de 8 placas + remos
-                act.historyHead = (act.historyHead + 1) % act.trailHistory.Length;
-                act.trailHistory[act.historyHead] = act.tf.position;
-
-                for (int a = 0; a < act.antennae.Length; a++)
-                {
-                    if (act.antennae[a] == null) continue;
-                    float side = a == 0 ? -1f : 1f;
-                    act.antennae[a].localRotation = Quaternion.Euler(0f, side * (145f + Mathf.Sin(t * 4.0f + a) * 18f), 0f);
-                }
-
-                float platePosK = 1f - Mathf.Exp(-12f * dt);
-                float plateRotK = 1f - Mathf.Exp(-11f * dt);
-                for (int p = 0; p < act.plates.Length; p++)
-                {
-                    Transform pl = act.plates[p];
-                    if (pl == null) continue;
-                    int histIdx = (act.historyHead - (p + 1) * 7 + act.trailHistory.Length) % act.trailHistory.Length;
-                    Vector3 segPos = act.trailHistory[histIdx];
-                    Vector3 fwd = p == 0 ? (act.tf.position - segPos) : (act.plates[p - 1].position - segPos);
-                    fwd.y = 0f;
-                    float sway = Mathf.Sin(t * 3.8f - p * 0.65f) * 9f;
-                    pl.position = Vector3.Lerp(pl.position, segPos, platePosK);
-                    if (fwd.sqrMagnitude > 0.0001f)
-                    {
-                        Quaternion targetRot = Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(0f, sway, 0f);
-                        pl.rotation = Quaternion.Slerp(pl.rotation, targetRot, plateRotK);
-                    }
-                }
-
-                for (int k = 0; k < act.paddles.Length; k++)
-                {
-                    Transform pad = act.paddles[k];
-                    if (pad == null) continue;
-                    int pair = k / 2;
-                    float side = (k % 2 == 0) ? -1f : 1f;
-                    float animRate = huntNucleus ? 6.6f : 5.2f;
-                    float rowYaw = Mathf.Sin(t * animRate - pair * 0.75f) * (huntNucleus ? 32f : 28f);
-                    float rowRoll = Mathf.Cos(t * animRate - pair * 0.75f) * 14f;
-                    pad.localRotation = Quaternion.Euler(0f, side * rowYaw, side * rowRoll);
-                }
-            }
-
-            // Color bioluminiscente por ola frente -> cola (+ flash de impacto cuando es danado)
             Color cPrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell;
             Color cRib = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib;
             Color cTrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle;
-            float overload01 = Mathf.Clamp01(act.overloadTimer / 4.0f);
-            float hit01 = Mathf.Clamp01(act.hitFlashTimer / 0.25f);
 
-            for (int i = 0; i < act.bodyRenderers.Count; i++)
-            {
-                MeshRenderer mr = act.bodyRenderers[i];
-                if (mr == null) continue;
-                float u = i / (float)Mathf.Max(1, act.bodyRenderers.Count);
-                float pulseWave = 0.5f + 0.5f * Mathf.Sin(t * 3.8f - u * 6.0f);
-                Color segCol = Color.Lerp(cPrim, Color.Lerp(cRib, cTrim, u), pulseWave * 0.75f);
-                if (overload01 > 0.01f || huntNucleus)
-                {
-                    Color overCol = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.Hex("#FF4AD8"), 0.5f + 0.5f * Mathf.Sin(t * 9f - u * 5f));
-                    segCol = Color.Lerp(segCol, overCol, Mathf.Max(overload01 * 0.75f, huntNucleus ? 0.32f : 0f));
-                }
-                if (hit01 > 0.01f)
-                    segCol = Color.Lerp(segCol, PrimordiaPalette.AnomalocarisGold, hit01 * 0.85f);
-                act.mpb.SetColor("_InstanceTint", segCol);
-                act.mpb.SetFloat("_InstanceBoost", 0.55f + pulseWave * 0.45f + overload01 * 0.52f + hit01 * 0.90f);
-                mr.SetPropertyBlock(act.mpb);
-            }
+            act.rollDeg = Mathf.Lerp(act.rollDeg, 0f, 1f - Mathf.Exp(-6f * dt));
+            act.pitchDeg = Mathf.Lerp(act.pitchDeg, 0f, 1f - Mathf.Exp(-6f * dt));
+            act.animRateMult = huntNucleus ? 1.28f : 1.0f;
+            act.spineArchAmp = 0f;
+            act.corpseDecay01 = 0f;
+            AnimateLeviathanRig(act, dt, cPrim, cRib, cTrim, huntNucleus);
 
             // Estela pesada de particulas + Habilidad de Area 100% Organica (cada 18-22s)
             act.wakeTimer -= dt;
@@ -1894,6 +1942,681 @@ namespace Primordia.Gameplay
             }
         }
 
+        private void AnimateLeviathanRig(LeviathanActor act, float dt, Color cPrim, Color cRib, Color cTrim, bool huntNucleus)
+        {
+            if (act == null || act.profile == null) return;
+
+            if (act.shadowTf != null)
+            {
+                Vector3 wp = act.tf.position;
+                act.shadowTf.position = new Vector3(wp.x, PlaneY - 0.14f, wp.z);
+            }
+
+            float t = Time.time + act.phase;
+            float rate = Mathf.Max(0.15f, act.animRateMult);
+            float archAmp = act.spineArchAmp;
+
+            if (!act.profile.isSegmentedArthropod)
+            {
+                if (act.medusaRig != null)
+                {
+                    float swayRoll = act.rollDeg + (archAmp > 0.01f ? Mathf.Sin(t * 4.5f) * 9f * archAmp : 0f);
+                    act.medusaRig.transform.localRotation = Quaternion.Euler(act.pitchDeg, 0f, swayRoll);
+                }
+
+                float contract = Mathf.Sin(t * 1.9f * rate);
+                if (act.medusaBell != null)
+                    act.medusaBell.localScale = new Vector3(1f + contract * 0.13f, 1f - contract * 0.14f, 1f + contract * 0.13f);
+
+                for (int r = 0; r < act.medusaRibs.Length; r++)
+                {
+                    Transform rib = act.medusaRibs[r];
+                    if (rib == null) continue;
+                    float wave = 0.85f + 0.45f * Mathf.Sin(t * 4.2f * rate - r * 0.55f);
+                    rib.localScale = Vector3.one * (0.15f * wave);
+                }
+                for (int f = 0; f < act.medusaFins.Length; f++)
+                {
+                    Transform fin = act.medusaFins[f];
+                    if (fin == null) continue;
+                    float side = f == 0 ? -1f : 1f;
+                    fin.localRotation = Quaternion.Euler(0f, side * 12f, side * Mathf.Sin(t * 3.1f * rate + f) * 22f);
+                }
+                float tentSlerp = 1f - Mathf.Exp(-10f * dt);
+                for (int tent = 0; tent < act.medusaTentacles.Length; tent++)
+                {
+                    Transform[] chain = act.medusaTentacles[tent];
+                    if (chain == null) continue;
+                    for (int s = 0; s < chain.Length; s++)
+                    {
+                        if (chain[s] == null) continue;
+                        float yaw = Mathf.Sin(t * 3.4f * rate - s * 0.8f + tent * 0.65f) * (14f + s * 6f + archAmp * 10f);
+                        float pitch = Mathf.Cos(t * 2.5f * rate - s * 0.7f + tent) * (8f + s * 4f);
+                        chain[s].localRotation = Quaternion.Slerp(chain[s].localRotation, Quaternion.Euler(pitch, yaw, 0f), tentSlerp);
+                    }
+                }
+            }
+            else
+            {
+                if (act.arthropodRig != null)
+                    act.arthropodRig.transform.localRotation = Quaternion.Euler(act.pitchDeg, 0f, act.rollDeg);
+
+                if (act.corpseDecay01 <= 0.001f)
+                {
+                    act.historyHead = (act.historyHead + 1) % act.trailHistory.Length;
+                    act.trailHistory[act.historyHead] = act.tf.position;
+                }
+
+                for (int a = 0; a < act.antennae.Length; a++)
+                {
+                    if (act.antennae[a] == null) continue;
+                    float side = a == 0 ? -1f : 1f;
+                    act.antennae[a].localRotation = Quaternion.Euler(0f, side * (145f + Mathf.Sin(t * 4.0f * rate + a) * 18f), 0f);
+                }
+
+                float platePosK = 1f - Mathf.Exp(-12f * dt);
+                float plateRotK = 1f - Mathf.Exp(-11f * dt);
+                for (int p = 0; p < act.plates.Length; p++)
+                {
+                    Transform pl = act.plates[p];
+                    if (pl == null) continue;
+                    if (act.corpseDecay01 <= 0.001f)
+                    {
+                        int histIdx = (act.historyHead - (p + 1) * 7 + act.trailHistory.Length) % act.trailHistory.Length;
+                        Vector3 segPos = act.trailHistory[histIdx];
+                        if (archAmp > 0.01f)
+                            segPos += act.tf.right * (Mathf.Sin(t * 4.2f - p * 0.75f) * archAmp * 0.65f);
+                        Vector3 fwd = p == 0 ? (act.tf.position - segPos) : (act.plates[p - 1].position - segPos);
+                        fwd.y = 0f;
+                        float sway = Mathf.Sin(t * 3.8f * rate - p * 0.65f) * (9f + archAmp * 14f);
+                        pl.position = Vector3.Lerp(pl.position, segPos, platePosK);
+                        if (fwd.sqrMagnitude > 0.0001f)
+                        {
+                            Quaternion targetRot = Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(act.pitchDeg * 0.4f, sway, act.rollDeg);
+                            pl.rotation = Quaternion.Slerp(pl.rotation, targetRot, plateRotK);
+                        }
+                    }
+                    else
+                    {
+                        Vector3 eul = pl.rotation.eulerAngles;
+                        Quaternion tilted = Quaternion.Euler(eul.x, eul.y, act.rollDeg);
+                        pl.rotation = Quaternion.Slerp(pl.rotation, tilted, plateRotK);
+                    }
+                }
+
+                for (int k = 0; k < act.paddles.Length; k++)
+                {
+                    Transform pad = act.paddles[k];
+                    if (pad == null) continue;
+                    int pair = k / 2;
+                    float side = (k % 2 == 0) ? -1f : 1f;
+                    float animRate = (huntNucleus ? 6.6f : 5.2f) * rate;
+                    float amp = act.corpseDecay01 > 0.01f ? 4f : (huntNucleus ? 32f : 28f);
+                    float rowYaw = Mathf.Sin(t * animRate - pair * 0.75f) * amp;
+                    float rowRoll = Mathf.Cos(t * animRate - pair * 0.75f) * (act.corpseDecay01 > 0.01f ? 3f : 14f);
+                    pad.localRotation = Quaternion.Euler(0f, side * rowYaw, side * rowRoll);
+                }
+            }
+
+            float overload01 = Mathf.Clamp01(act.overloadTimer / 4.0f);
+            float hit01 = Mathf.Clamp01(act.hitFlashTimer / 0.25f);
+            float decay01 = Mathf.Clamp01(act.corpseDecay01);
+
+            if (decay01 > 0.001f)
+                act.tf.localScale = Vector3.one * (act.profile.baseScale * Mathf.Lerp(1.0f, 0.48f, decay01));
+
+            for (int i = 0; i < act.bodyRenderers.Count; i++)
+            {
+                MeshRenderer mr = act.bodyRenderers[i];
+                if (mr == null) continue;
+                float u = i / (float)Mathf.Max(1, act.bodyRenderers.Count);
+                float pulseWave = 0.5f + 0.5f * Mathf.Sin(t * 3.8f * rate - u * 6.0f);
+                Color segCol = Color.Lerp(cPrim, Color.Lerp(cRib, cTrim, u), pulseWave * 0.75f);
+                if (overload01 > 0.01f || huntNucleus)
+                {
+                    Color overCol = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.Hex("#FF4AD8"), 0.5f + 0.5f * Mathf.Sin(t * 9f - u * 5f));
+                    segCol = Color.Lerp(segCol, overCol, Mathf.Max(overload01 * 0.75f, huntNucleus ? 0.32f : 0f));
+                }
+                if (hit01 > 0.01f)
+                    segCol = Color.Lerp(segCol, Color.Lerp(PrimordiaPalette.PredatorCrimson, PrimordiaPalette.AnomalocarisGold, 0.35f), hit01 * 0.88f);
+                if (decay01 > 0.001f)
+                    segCol = Color.Lerp(segCol, new Color(0.10f, 0.14f, 0.18f, 1f), decay01 * 0.86f);
+
+                float boost = (0.55f + pulseWave * 0.45f + overload01 * 0.52f + hit01 * 0.90f) * (1f - decay01 * 0.88f);
+                act.mpb.SetColor("_InstanceTint", segCol);
+                act.mpb.SetFloat("_InstanceBoost", boost);
+                mr.SetPropertyBlock(act.mpb);
+            }
+        }
+
+        // ------------------------------------------------------------------ Duelo Territorial 3D de Leviatanes
+
+        public bool TriggerLeviathanDuelDebug()
+        {
+            EnsureInitialized();
+            if (_cfg == null && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+                ConfigureForScale(ScaleSpaceManager.Instance.ActiveScaleIndex, ScaleSpaceManager.Instance.ActiveRig.Config);
+            return StartLeviathanDuel(debugNearPlayer: true);
+        }
+
+        public void AdvanceLeviathanDuelToCorpseDebug()
+        {
+            if (_duelPhase == LeviathanDuelPhase.None)
+                StartLeviathanDuel(debugNearPlayer: true);
+            if (_duelPhase == LeviathanDuelPhase.ApproachAndOrbit || _duelPhase == LeviathanDuelPhase.CombatExchange)
+                EnterDuelDeathPhase();
+        }
+
+        private bool StartLeviathanDuel(bool debugNearPlayer)
+        {
+            if (_cfg == null || _leviathans.Count < 2) return false;
+
+            if (_duelPhase != LeviathanDuelPhase.None)
+                ResetLeviathanDuelState();
+
+            if (!_leviathans[0].active) ActivateLeviathan(_leviathans[0], 0.8f);
+            if (!_leviathans[1].active) ActivateLeviathan(_leviathans[1], 3.9f);
+            if (!_leviathans[0].active || !_leviathans[1].active) return false;
+
+            PlayerOrganismController player = PlayerOrganismController.Instance;
+            if (debugNearPlayer && player != null)
+            {
+                Vector3 fwd = player.transform.forward;
+                fwd.y = 0f;
+                if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+                fwd.Normalize();
+                Vector3 candidate = player.transform.position + fwd * 9.5f;
+                float r = new Vector2(candidate.x, candidate.z).magnitude;
+                float minR = SanctuaryRadius + 3.0f;
+                float maxR = Mathf.Max(minR + 2f, OuterRadius - 4.0f);
+                Vector2 dir = r > 0.01f ? new Vector2(candidate.x, candidate.z) / r : new Vector2(1f, 0f);
+                float clampedR = Mathf.Clamp(r, minR, maxR);
+                _duelCenter = new Vector3(dir.x * clampedR, PlaneY + 0.58f, dir.y * clampedR);
+            }
+            else
+            {
+                float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float midR = Mathf.Lerp(SanctuaryRadius + 3.0f, OuterRadius - 4.0f, 0.52f);
+                _duelCenter = new Vector3(Mathf.Cos(ang) * midR, PlaneY + 0.58f, Mathf.Sin(ang) * midR);
+            }
+
+            _duelVictorIdx = UnityEngine.Random.value < 0.5f ? 0 : 1;
+            _duelLoserIdx = _duelVictorIdx == 0 ? 1 : 0;
+            _duelOrbitAngle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            _duelPhase = LeviathanDuelPhase.ApproachAndOrbit;
+            _duelPhaseTimer = DuelOrbitDuration;
+            _duelTurnIndex = 0;
+            _duelTotalExchanges = 9;
+            _duelSubStage = 0;
+            _duelSubTimer = 3.2f;
+            _duelLoserIntegrity = 1f;
+            _duelBioArcTimer = 0f;
+            _duelSecondLootSpawned = false;
+
+            for (int i = 0; i < 2; i++)
+            {
+                LeviathanActor act = _leviathans[i];
+                act.areaChargeTimer = 0f;
+                act.areaDischargeTimer = 0f;
+                if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
+                if (act.hpBarRoot != null) act.hpBarRoot.SetActive(false);
+                ResetLeviathanVisualPose(act);
+
+                float a = _duelOrbitAngle + (i == _duelVictorIdx ? 0f : Mathf.PI);
+                Vector3 pos = _duelCenter + new Vector3(Mathf.Cos(a) * 5.2f, 0f, Mathf.Sin(a) * 5.2f);
+                act.tf.position = ClampToHuntBand(pos) + Vector3.up * 0.58f;
+                for (int h = 0; h < act.trailHistory.Length; h++)
+                    act.trailHistory[h] = act.tf.position;
+            }
+
+            PrimordiaAudio.Instance?.PlayLeviathanDuelRoar();
+            LeviathanDuelAnnouncement?.Invoke("¡DUELO DE LEVIATANES EN EL ECOSISTEMA!", "Dos colosos disputan el territorio. ¡Aprovecha la biomasa que sueltan o aléjate de sus embestidas!");
+            ToastRequested?.Invoke("¡DUELO DE LEVIATANES EN EL ECOSISTEMA!", PrimordiaPalette.PredatorCrimson);
+            return true;
+        }
+
+        private void UpdateLeviathanDuelLifecycle(float dt, PlayerOrganismController player, Vector3 playerPos, bool playerInSanctuary)
+        {
+            if (_duelBioArcTimer > 0f)
+            {
+                _duelBioArcTimer = Mathf.Max(0f, _duelBioArcTimer - dt);
+                UpdateDuelBioArcs();
+                if (_duelBioArcTimer <= 0f) HideDuelBioArcs();
+            }
+
+            if (_duelPhase == LeviathanDuelPhase.None)
+            {
+                if (ActiveLeviathanCount >= 2)
+                {
+                    _bothLeviathansAliveSeconds += dt;
+                    if (_bothLeviathansAliveSeconds >= DuelAutoWaitAfterTwoAlive)
+                    {
+                        _duelEvalTimer -= dt;
+                        if (_duelEvalTimer <= 0f)
+                        {
+                            _duelEvalTimer = DuelEvalInterval;
+                            if (UnityEngine.Random.value <= DuelAutoProbability)
+                                StartLeviathanDuel(debugNearPlayer: false);
+                        }
+                    }
+                }
+                else
+                {
+                    _bothLeviathansAliveSeconds = 0f;
+                    _duelEvalTimer = DuelEvalInterval;
+                }
+                return;
+            }
+
+            LeviathanActor victor = (_duelVictorIdx >= 0 && _duelVictorIdx < _leviathans.Count) ? _leviathans[_duelVictorIdx] : null;
+            LeviathanActor loser = (_duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count) ? _leviathans[_duelLoserIdx] : null;
+            if (victor == null || loser == null || !victor.active || !loser.active)
+            {
+                ResetLeviathanDuelState();
+                return;
+            }
+
+            if (victor.hitFlashTimer > 0f) victor.hitFlashTimer = Mathf.Max(0f, victor.hitFlashTimer - dt);
+            if (loser.hitFlashTimer > 0f) loser.hitFlashTimer = Mathf.Max(0f, loser.hitFlashTimer - dt);
+
+            switch (_duelPhase)
+            {
+                case LeviathanDuelPhase.ApproachAndOrbit:
+                    UpdateDuelApproachOrbit(dt, victor, loser);
+                    break;
+                case LeviathanDuelPhase.CombatExchange:
+                    UpdateDuelCombatExchange(dt, victor, loser);
+                    break;
+                case LeviathanDuelPhase.DeathSequence:
+                    UpdateDuelDeathSequence(dt, victor, loser);
+                    break;
+                case LeviathanDuelPhase.CorpseDissolve:
+                    UpdateDuelCorpseDissolve(dt, loser);
+                    break;
+            }
+
+            // Animar visores 3D y dano de contacto mientras vivan/peleen (sin dano cuando ya es cadaver)
+            AnimateDuelActor(victor, dt, isLoser: false);
+            AnimateDuelActor(loser, dt, isLoser: true);
+
+            if (_duelPhase != LeviathanDuelPhase.CorpseDissolve && player != null && !player.IsInvulnerable && !playerInSanctuary)
+            {
+                float playerProbeR = _scaleIndex >= 2 ? 0.70f : 0.55f;
+                CheckDuelPlayerContact(victor, player, playerPos, playerProbeR);
+                if (_duelPhase != LeviathanDuelPhase.DeathSequence)
+                    CheckDuelPlayerContact(loser, player, playerPos, playerProbeR);
+            }
+        }
+
+        private void CheckDuelPlayerContact(LeviathanActor act, PlayerOrganismController player, Vector3 playerPos, float playerProbeR)
+        {
+            if (player.IsInvulnerable) return;
+            if (EvaluateLeviathanBodyHit(act, playerPos, playerProbeR, out Vector3 hitSource))
+            {
+                Vector3 push = playerPos - hitSource;
+                push.y = 0f;
+                ApplyHitToPlayer(hitSource, push.sqrMagnitude > 0.01f ? push.normalized : act.tf.right, player, playerPos, isLeviathan: true);
+            }
+        }
+
+        private void AnimateDuelActor(LeviathanActor act, float dt, bool isLoser)
+        {
+            if (act == null || !act.active || act.profile == null) return;
+            if (_duelPhase == LeviathanDuelPhase.CorpseDissolve && !isLoser) return;
+
+            Color cPrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Shell : PrimordiaPalette.Leviathan1Bell;
+            Color cRib = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Glow : PrimordiaPalette.Leviathan1Rib;
+            Color cTrim = act.profile.isSegmentedArthropod ? PrimordiaPalette.Leviathan2Trim : PrimordiaPalette.Leviathan1Tentacle;
+
+            // Parpadeo erratico y daño visual progresivo en el perdedor durante el duelo
+            if (isLoser)
+            {
+                float dmgTint = Mathf.Clamp01(1f - _duelLoserIntegrity);
+                if (dmgTint > 0.01f)
+                    cPrim = Color.Lerp(cPrim, PrimordiaPalette.PredatorCrimson, dmgTint * 0.34f);
+                if (_duelPhase == LeviathanDuelPhase.DeathSequence)
+                {
+                    float flicker = Mathf.Sin(Time.time * 26f) * 0.5f + 0.5f;
+                    cPrim = Color.Lerp(cPrim, PrimordiaPalette.PredatorCrimson, flicker * 0.45f);
+                }
+            }
+
+            AnimateLeviathanRig(act, dt, cPrim, cRib, cTrim, huntNucleus: _duelPhase == LeviathanDuelPhase.CombatExchange);
+        }
+
+        private void UpdateDuelApproachOrbit(float dt, LeviathanActor victor, LeviathanActor loser)
+        {
+            _duelOrbitAngle += dt * 0.62f;
+            float orbitR = 5.4f;
+            MoveDuelPairInOrbit(dt, victor, loser, orbitR, rollAmp: 11f, animRate: 1.65f, spineArch: 1.0f);
+
+            _duelPhaseTimer -= dt;
+            if (_duelPhaseTimer <= 0f)
+            {
+                _duelPhase = LeviathanDuelPhase.CombatExchange;
+                _duelTurnIndex = 0;
+                _duelSubStage = 0;
+                _duelSubTimer = 2.8f;
+            }
+        }
+
+        private void UpdateDuelCombatExchange(float dt, LeviathanActor victor, LeviathanActor loser)
+        {
+            // Ultimos 2 golpes siempre los propina el vencedor
+            bool victorAttacks = (_duelTurnIndex >= _duelTotalExchanges - 2) || (_duelTurnIndex % 2 == 0);
+            LeviathanActor attacker = victorAttacks ? victor : loser;
+            LeviathanActor defender = victorAttacks ? loser : victor;
+
+            _duelSubTimer -= dt;
+            switch (_duelSubStage)
+            {
+                case 0: // Orbita tensa de preparacion
+                    _duelOrbitAngle += dt * 0.72f;
+                    MoveDuelPairInOrbit(dt, victor, loser, 5.4f, rollAmp: 8f, animRate: 1.50f, spineArch: 0.75f);
+                    if (_duelSubTimer <= 0f)
+                    {
+                        _duelSubStage = 1;
+                        _duelSubTimer = 0.65f;
+                        _duelStrikeStart = attacker.tf.position;
+                    }
+                    break;
+
+                case 1: // Anticipacion enroscada
+                {
+                    Vector3 toDef = defender.tf.position - attacker.tf.position;
+                    toDef.y = 0f;
+                    Vector3 dir = toDef.sqrMagnitude > 0.01f ? toDef.normalized : attacker.tf.forward;
+                    Vector3 coilPos = _duelStrikeStart - dir * 1.45f;
+                    coilPos.y = PlaneY + 0.72f;
+                    attacker.tf.position = Vector3.Lerp(attacker.tf.position, coilPos, 1f - Mathf.Exp(-7f * dt));
+                    attacker.tf.rotation = Quaternion.Slerp(attacker.tf.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-10f * dt));
+                    attacker.pitchDeg = -14f;
+                    attacker.rollDeg = 0f;
+                    attacker.spineArchAmp = 1.15f;
+                    attacker.animRateMult = 2.1f;
+
+                    Vector3 defToAtk = -dir;
+                    defender.tf.rotation = Quaternion.Slerp(defender.tf.rotation, Quaternion.LookRotation(defToAtk, Vector3.up), 1f - Mathf.Exp(-7f * dt));
+                    defender.pitchDeg = 0f;
+                    defender.animRateMult = 1.35f;
+
+                    if (_duelSubTimer <= 0f)
+                    {
+                        _duelSubStage = 2;
+                        _duelSubTimer = 0.44f;
+                        _duelStrikeStart = attacker.tf.position;
+                        _duelStrikeTarget = defender.tf.position - dir * 2.1f;
+                        _duelStrikeTarget.y = PlaneY + 0.60f;
+                    }
+                    break;
+                }
+
+                case 2: // Embestida rapida con inclinacion
+                {
+                    float frac = 1f - Mathf.Clamp01(_duelSubTimer / 0.44f);
+                    float eased = 1f - Mathf.Pow(1f - frac, 2.2f);
+                    attacker.tf.position = Vector3.Lerp(_duelStrikeStart, _duelStrikeTarget, eased);
+                    attacker.pitchDeg = 6f;
+                    attacker.rollDeg = (_duelTurnIndex % 2 == 0 ? 1f : -1f) * 24f;
+                    attacker.animRateMult = 2.4f;
+
+                    attacker.wakeTimer -= dt;
+                    if (attacker.wakeTimer <= 0f)
+                    {
+                        attacker.wakeTimer = 0.03f;
+                        EmitWakeParticle(attacker.tf.position - attacker.tf.forward * 2.0f, -attacker.tf.forward, PrimordiaPalette.AnomalocarisGold, 0.78f);
+                    }
+
+                    if (_duelSubTimer <= 0f)
+                    {
+                        _duelSubStage = 3;
+                        _duelSubTimer = 0.14f; // Hitstop breve de impacto
+                        TriggerDuelStrikeImpact(attacker, defender);
+                    }
+                    break;
+                }
+
+                case 3: // Hitstop de impacto
+                    attacker.animRateMult = 0.25f;
+                    defender.animRateMult = 0.25f;
+                    if (_duelSubTimer <= 0f)
+                    {
+                        _duelSubStage = 4;
+                        _duelSubTimer = 0.58f;
+                    }
+                    break;
+
+                case 4: // Latigazo de retroceso + chispas + recuperacion
+                {
+                    defender.tf.position += _duelRecoilDir * (5.2f * (1f - Mathf.Clamp01(1f - _duelSubTimer / 0.58f)) * dt);
+                    defender.rollDeg = Mathf.Lerp(32f, 0f, 1f - Mathf.Clamp01(_duelSubTimer / 0.58f));
+                    defender.pitchDeg = 10f;
+                    defender.animRateMult = 2.6f;
+
+                    attacker.rollDeg = Mathf.Lerp(attacker.rollDeg, 0f, 1f - Mathf.Exp(-7f * dt));
+                    attacker.pitchDeg = Mathf.Lerp(attacker.pitchDeg, 0f, 1f - Mathf.Exp(-7f * dt));
+
+                    if (_duelSubTimer <= 0f)
+                    {
+                        _duelTurnIndex++;
+                        if (_duelTurnIndex >= _duelTotalExchanges)
+                        {
+                            EnterDuelDeathPhase();
+                        }
+                        else
+                        {
+                            _duelSubStage = 0;
+                            _duelSubTimer = 3.2f;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        private void TriggerDuelStrikeImpact(LeviathanActor attacker, LeviathanActor defender)
+        {
+            Vector3 hitPos = Vector3.Lerp(attacker.tf.position, defender.tf.position, 0.55f);
+            Vector3 dir = defender.tf.position - attacker.tf.position;
+            dir.y = 0f;
+            _duelRecoilDir = dir.sqrMagnitude > 0.01f ? dir.normalized : attacker.tf.forward;
+
+            defender.hitFlashTimer = 0.35f;
+            if (defender == _leviathans[_duelLoserIdx])
+                _duelLoserIntegrity = Mathf.Max(0.08f, _duelLoserIntegrity - 0.16f);
+
+            PrimordiaAudio.Instance?.PlayLeviathanDuelImpact();
+            ShockwavePulseEffect.Instance?.SpawnPulse(hitPos, 6.6f);
+            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(hitPos, 4.8f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.PredatorCrimson, 32, 3.5f, 10.5f);
+
+            // Cada 2-3 golpes: arcos bioelectricos entre ambos colosos + 4-6 trozos jugosos de biomasa
+            if (_duelTurnIndex % 2 == 1)
+            {
+                _duelBioArcTimer = 0.70f;
+                for (int i = 0; i < _duelBioArcs.Length; i++)
+                    if (_duelBioArcs[i] != null) _duelBioArcs[i].gameObject.SetActive(true);
+                UpdateDuelBioArcs();
+
+                ResourceNodeManager.Instance?.SpawnBurstNodesAround(hitPos, 5, minTier: 2, maxTier: 3, spreadRadius: 4.5f);
+                EconomyManager eco = EconomyManager.Instance;
+                double chunkVal = eco != null ? Math.Max(45.0, eco.CurrentLevelXpRequired * 0.14) : 90.0;
+                ScatterOrbs(hitPos, chunkVal, 6);
+                PopupRequested?.Invoke("¡CHOQUE COLOSAL!", hitPos + Vector3.up * 2.2f, PrimordiaPalette.AnomalocarisGold);
+            }
+        }
+
+        private void EnterDuelDeathPhase()
+        {
+            _duelPhase = LeviathanDuelPhase.DeathSequence;
+            _duelPhaseTimer = DuelDeathDuration;
+            HideDuelBioArcs();
+
+            LeviathanActor victor = _leviathans[_duelVictorIdx];
+            LeviathanActor loser = _leviathans[_duelLoserIdx];
+            Vector3 crashPos = loser.tf.position;
+
+            loser.hitFlashTimer = 0.6f;
+            victor.overloadTimer = 3.5f;
+            PrimordiaAudio.Instance?.PlayLeviathanDischarge();
+            PrimordiaAudio.Instance?.PlayLeviathanDuelImpact();
+            ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(crashPos, PrimordiaPalette.AnomalocarisGold);
+            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(crashPos, 7.5f, PrimordiaPalette.PredatorCrimson, PrimordiaPalette.MedusaMagenta, 54, 4f, 12f);
+            ToastRequested?.Invoke("¡UN LEVIATÁN HA CAÍDO EN DUELO! · SAQUEA SU CADÁVER", PrimordiaPalette.AnomalocarisGold);
+        }
+
+        private void UpdateDuelDeathSequence(float dt, LeviathanActor victor, LeviathanActor loser)
+        {
+            _duelPhaseTimer -= dt;
+            float u = 1f - Mathf.Clamp01(_duelPhaseTimer / DuelDeathDuration);
+
+            // Vencedor da una vuelta triunfal alejandose suavemente
+            _duelOrbitAngle += dt * 0.52f;
+            Vector3 vicTarget = _duelCenter + new Vector3(Mathf.Cos(_duelOrbitAngle) * 8.2f, 0f, Mathf.Sin(_duelOrbitAngle) * 8.2f);
+            vicTarget.y = PlaneY + 0.62f;
+            Vector3 vicStep = vicTarget - victor.tf.position;
+            victor.tf.position = Vector3.Lerp(victor.tf.position, vicTarget, 1f - Mathf.Exp(-3.0f * dt));
+            vicStep.y = 0f;
+            if (vicStep.sqrMagnitude > 0.01f)
+                victor.tf.rotation = Quaternion.Slerp(victor.tf.rotation, Quaternion.LookRotation(vicStep.normalized, Vector3.up), 1f - Mathf.Exp(-4f * dt));
+            victor.rollDeg = Mathf.Lerp(victor.rollDeg, 0f, 1f - Mathf.Exp(-5f * dt));
+            victor.pitchDeg = Mathf.Lerp(victor.pitchDeg, 0f, 1f - Mathf.Exp(-5f * dt));
+            victor.animRateMult = 1.25f;
+
+            // Perdedor desacelera, gira de costado (~74 grados) con espasmos y se posa en el fondo
+            loser.rollDeg = Mathf.SmoothStep(0f, 74f, Mathf.Clamp01(u * 1.25f));
+            loser.pitchDeg = Mathf.Sin(Time.time * 9f) * (1f - u) * 8f;
+            loser.animRateMult = Mathf.Lerp(2.8f, 0.25f, u);
+            Vector3 lp = loser.tf.position;
+            lp.y = Mathf.Lerp(PlaneY + 0.58f, PlaneY + 0.08f, u);
+            loser.tf.position = lp;
+
+            if (UnityEngine.Random.value < dt * 8f)
+            {
+                ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                    loser.tf.position,
+                    2.6f,
+                    PrimordiaPalette.MedusaMagenta,
+                    PrimordiaPalette.AnomalocarisGold,
+                    4,
+                    0.8f,
+                    3.2f);
+            }
+
+            if (_duelPhaseTimer <= 0f)
+            {
+                _duelPhase = LeviathanDuelPhase.CorpseDissolve;
+                _duelPhaseTimer = DuelCorpseDuration;
+                _duelSecondLootSpawned = false;
+                victor.angle = Mathf.Atan2(victor.tf.position.z, victor.tf.position.x);
+                PrimordiaAudio.Instance?.PlayLeviathanCall();
+
+                // Primera gran oleada de biomasa del cadaver (7 nodos + 7 orbes)
+                SpawnDuelCorpseLootWave(loser.tf.position, waveIndex: 0);
+            }
+        }
+
+        private void UpdateDuelCorpseDissolve(float dt, LeviathanActor loser)
+        {
+            _duelPhaseTimer -= dt;
+            float u = 1f - Mathf.Clamp01(_duelPhaseTimer / DuelCorpseDuration);
+
+            loser.rollDeg = 74f;
+            loser.pitchDeg = 0f;
+            loser.animRateMult = 0.20f;
+            loser.corpseDecay01 = u;
+
+            if (!_duelSecondLootSpawned && _duelPhaseTimer <= DuelCorpseDuration * 0.5f)
+            {
+                _duelSecondLootSpawned = true;
+                SpawnDuelCorpseLootWave(loser.tf.position, waveIndex: 1);
+            }
+
+            if (_duelPhaseTimer <= 0f)
+            {
+                loser.active = false;
+                loser.respawnTimer = 95f;
+                loser.root.SetActive(false);
+                ResetLeviathanVisualPose(loser);
+                _duelPhase = LeviathanDuelPhase.None;
+                _duelVictorIdx = -1;
+                _duelLoserIdx = -1;
+                _bothLeviathansAliveSeconds = 0f;
+                _duelEvalTimer = DuelEvalInterval;
+            }
+        }
+
+        private void SpawnDuelCorpseLootWave(Vector3 corpsePos, int waveIndex)
+        {
+            int nodeCount = waveIndex == 0 ? 7 : 6;
+            ResourceNodeManager.Instance?.SpawnBurstNodesAround(corpsePos, nodeCount, minTier: 2, maxTier: 3, spreadRadius: 6.2f);
+
+            EconomyManager eco = EconomyManager.Instance;
+            double orbTotal = eco != null ? Math.Max(180.0, eco.CurrentLevelXpRequired * 0.65) : 450.0;
+            ScatterOrbs(corpsePos, orbTotal, 7);
+            ShockwavePulseEffect.Instance?.SpawnCollectPop(corpsePos, PrimordiaPalette.AnomalocarisGold);
+            PopupRequested?.Invoke("¡BIOMASA COLOSAL!", corpsePos + Vector3.up * 2.1f, PrimordiaPalette.AnomalocarisGold);
+        }
+
+        private void MoveDuelPairInOrbit(float dt, LeviathanActor a, LeviathanActor b, float orbitR, float rollAmp, float animRate, float spineArch)
+        {
+            Vector3 pA = _duelCenter + new Vector3(Mathf.Cos(_duelOrbitAngle) * orbitR, 0f, Mathf.Sin(_duelOrbitAngle) * orbitR);
+            Vector3 pB = _duelCenter + new Vector3(Mathf.Cos(_duelOrbitAngle + Mathf.PI) * orbitR, 0f, Mathf.Sin(_duelOrbitAngle + Mathf.PI) * orbitR);
+            pA.y = PlaneY + 0.58f + Mathf.Sin(Time.time * 1.4f + a.phase) * 0.14f;
+            pB.y = PlaneY + 0.58f + Mathf.Sin(Time.time * 1.4f + b.phase) * 0.14f;
+
+            float kPos = 1f - Mathf.Exp(-4.5f * dt);
+            a.tf.position = Vector3.Lerp(a.tf.position, pA, kPos);
+            b.tf.position = Vector3.Lerp(b.tf.position, pB, kPos);
+
+            Vector3 dirAB = (b.tf.position - a.tf.position); dirAB.y = 0f;
+            Vector3 dirBA = -dirAB;
+            if (dirAB.sqrMagnitude > 0.01f)
+            {
+                float kRot = 1f - Mathf.Exp(-6.5f * dt);
+                a.tf.rotation = Quaternion.Slerp(a.tf.rotation, Quaternion.LookRotation(dirAB.normalized, Vector3.up), kRot);
+                b.tf.rotation = Quaternion.Slerp(b.tf.rotation, Quaternion.LookRotation(dirBA.normalized, Vector3.up), kRot);
+            }
+
+            a.rollDeg = Mathf.Sin(Time.time * 2.4f + a.phase) * rollAmp;
+            b.rollDeg = Mathf.Sin(Time.time * 2.4f + b.phase) * rollAmp;
+            a.pitchDeg = 0f;
+            b.pitchDeg = 0f;
+            a.animRateMult = animRate;
+            b.animRateMult = animRate;
+            a.spineArchAmp = spineArch;
+            b.spineArchAmp = spineArch;
+        }
+
+        private void UpdateDuelBioArcs()
+        {
+            if (_duelVictorIdx < 0 || _duelLoserIdx < 0) return;
+            Vector3 p0 = _leviathans[_duelVictorIdx].tf.position;
+            Vector3 p1 = _leviathans[_duelLoserIdx].tf.position;
+            if (_duelArcMat != null)
+            {
+                float fade = Mathf.Clamp01(_duelBioArcTimer / 0.70f);
+                Color col = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentCyan, 0.5f + 0.5f * Mathf.Sin(Time.time * 24f));
+                col.a = fade * 0.85f;
+                _duelArcMat.SetColor("_BaseColor", col);
+            }
+
+            Vector3 side = Vector3.Cross(Vector3.up, (p1 - p0).normalized);
+            for (int i = 0; i < _duelBioArcs.Length; i++)
+            {
+                LineRenderer lr = _duelBioArcs[i];
+                if (lr == null || !lr.gameObject.activeSelf) continue;
+                for (int n = 0; n < lr.positionCount; n++)
+                {
+                    float frac = n / (float)(lr.positionCount - 1);
+                    float env = Mathf.Sin(frac * Mathf.PI);
+                    float jag = Mathf.Sin(frac * 18f + Time.time * 28f + i * 1.9f) * 1.25f * env;
+                    float yOff = Mathf.Cos(frac * 12f - Time.time * 20f + i) * 0.65f * env;
+                    Vector3 pt = Vector3.Lerp(p0, p1, frac) + side * (jag + (i - 1.5f) * 0.55f * env) + Vector3.up * (0.4f + yOff);
+                    lr.SetPosition(n, pt);
+                }
+            }
+        }
+
         private void UpdateLeviathanHpBar(LeviathanActor act, bool damageable)
         {
             if (act.hpBarRoot == null) return;
@@ -1920,6 +2643,8 @@ namespace Primordia.Gameplay
         private void DamageLeviathan(LeviathanActor act, float damage, Vector3 hitPos, bool isVortex, bool silent = false)
         {
             if (act == null || !act.active || damage <= 0f || !IsLeviathanDamageableNow) return;
+            if (_duelPhase >= LeviathanDuelPhase.DeathSequence && _duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count && act == _leviathans[_duelLoserIdx])
+                return;
 
             act.currentHp = Mathf.Max(0f, act.currentHp - damage);
             act.hitFlashTimer = 0.25f;

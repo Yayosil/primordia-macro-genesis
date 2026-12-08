@@ -14,12 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Economy.UpgradeBranchDefinition
   id: 3
   scale1Name: "Resistencia Extrem\xF3fila"
-  scale1Description: "Refuerza la cut\xEDcula para cosechar Pl\xE1smidos Mutag\xE9nicos."
+  scale1Description: "Refuerza la cut\xEDcula para cosechar Pl\xE1smidos y amortiguar impactos."
   scale1AccentHex: '#F59E0B'
   scale2Name: "Cut\xEDcula Anticorrosiva"
-  scale2Description: "Blinda la membrana para extraer Pl\xE1smidos en derrames \xE1cidos."
+  scale2Description: "Blinda la membrana en derrames \xE1cidos y reduce p\xE9rdidas ante depredadores."
   scale2AccentHex: '#F59E0B'
-  maxLevel: 14
+  maxLevel: 5
   scale1BaseCost: 45
   scale2BaseCost: 450
   costGrowth: 1.62

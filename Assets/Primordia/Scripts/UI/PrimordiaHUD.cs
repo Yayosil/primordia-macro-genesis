@@ -4,6 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using Primordia.Audio;
 using Primordia.Core;
@@ -15,6 +16,15 @@ using Primordia.Scales;
 
 namespace Primordia.UI
 {
+    public sealed class OrgPreviewDragHandler : MonoBehaviour, IDragHandler
+    {
+        public System.Action<Vector2> OnDragged;
+        public void OnDrag(PointerEventData eventData)
+        {
+            OnDragged?.Invoke(eventData.delta);
+        }
+    }
+
     /// <summary>
     /// Interfaz 100% PC (16:9) de PRIMORDIA: Macro-Genesis:
     /// - Nombres biologicos reales (I. Era Procariota / II. Era Metazoa)
@@ -183,6 +193,28 @@ namespace Primordia.UI
         private Image _offscreenArrowImg;
         private TextMeshProUGUI _offscreenDistText;
 
+        private GameObject _offscreenIndicator2Obj;
+        private Image _offscreen2Bg;
+        private Image _offscreen2Border;
+        private RectTransform _offscreen2ArrowRt;
+        private Image _offscreen2ArrowImg;
+        private TextMeshProUGUI _offscreen2DistText;
+        private readonly List<ActiveEventSlotInfo> _eventSlotBuffer = new List<ActiveEventSlotInfo>(3);
+
+        private GameObject _catalyticBannerObj;
+        private Image _catalyticBannerBorder;
+        private TextMeshProUGUI _catalyticBannerText;
+        private Image _catalyticProgressFill;
+
+        private GameObject _duelBannerObj;
+        private Image _duelBannerBorder;
+        private TextMeshProUGUI _duelBannerText;
+        private GameObject _duelCompassObj;
+        private Image _duelCompassBorder;
+        private RectTransform _duelArrowRt;
+        private Image _duelArrowImg;
+        private TextMeshProUGUI _duelDistText;
+
         private GameObject _mutagenicBannerObj;
         private Image _mutagenicBannerBorder;
         private TextMeshProUGUI _mutagenicBannerText;
@@ -233,13 +265,51 @@ namespace Primordia.UI
         private GameObject _bichopediaUnreadBadge;
         private TextMeshProUGUI _bichopediaUnreadText;
         private TextMeshProUGUI _codexHeaderText;
-        private BichopediaCategory _selectedBichopediaCategory = BichopediaCategory.Evolutions;
+        private BichopediaCategory _selectedBichopediaCategory = BichopediaCategory.MyOrganism;
         private readonly Dictionary<BichopediaCategory, Image> _bichopediaTabBorders = new Dictionary<BichopediaCategory, Image>();
         private readonly Dictionary<BichopediaCategory, TextMeshProUGUI> _bichopediaTabLabels = new Dictionary<BichopediaCategory, TextMeshProUGUI>();
         private readonly List<CodexRowUI> _codexRows = new List<CodexRowUI>();
         private ScrollRect _bichopediaScrollRect;
         private RectTransform _bichopediaContentRect;
         private bool _era1AbilityNotified;
+
+        // Pestana MI ORGANISMO (Visor 3D en vivo + Mapa radial de ramas y habilidades)
+        private sealed class MyOrgBranchNodeUI
+        {
+            public UpgradeBranchId branchId;
+            public Image borderImage;
+            public TextMeshProUGUI titleText;
+            public TextMeshProUGUI levelTagText;
+            public TextMeshProUGUI statText;
+            public readonly List<Image> orbFills = new List<Image>(5);
+        }
+
+        private const int OrgPreviewLayer = 30;
+        private GameObject _myOrganismPanel;
+        private RawImage _orgPreviewRawImage;
+        private RenderTexture _orgPreviewRt;
+        private GameObject _orgPreviewStudioRoot;
+        private Camera _orgPreviewCamera;
+        private GameObject _orgPreviewSubject;
+        private GameObject _orgPreviewPivot;
+        private int _orgPreviewBuiltScale = -1;
+        private int _orgPreviewBuiltStage = -1;
+        private float _orgPreviewYaw = 26f;
+        private float _orgPreviewPitch = 28f;
+        private float _orgPreviewInertiaX;
+        private TextMeshProUGUI _myOrgSpeciesText;
+        private TextMeshProUGUI _myOrgLevelText;
+        private readonly List<MyOrgBranchNodeUI> _myOrgBranchNodes = new List<MyOrgBranchNodeUI>(6);
+        private GameObject _myOrgDashCard;
+        private Image _myOrgDashBorder;
+        private TextMeshProUGUI _myOrgDashTitle;
+        private TextMeshProUGUI _myOrgDashStat;
+        private Image _myOrgDashFill;
+        private GameObject _myOrgVortexCard;
+        private Image _myOrgVortexBorder;
+        private TextMeshProUGUI _myOrgVortexTitle;
+        private TextMeshProUGUI _myOrgVortexStat;
+        private Image _myOrgVortexFill;
 
         [Header("Serialized Bichopedia 3D Portraits")]
         [SerializeField] private List<CodexPortraitEntry> codexPortraits = new List<CodexPortraitEntry>();
@@ -278,6 +348,16 @@ namespace Primordia.UI
         {
             if (_popupFontMat != null)
                 Destroy(_popupFontMat);
+            if (_orgPreviewCamera != null)
+                _orgPreviewCamera.targetTexture = null;
+            if (_orgPreviewRt != null)
+            {
+                _orgPreviewRt.Release();
+                Destroy(_orgPreviewRt);
+                _orgPreviewRt = null;
+            }
+            if (_orgPreviewStudioRoot != null)
+                Destroy(_orgPreviewStudioRoot);
             if (Instance == this)
                 Instance = null;
         }
@@ -355,8 +435,12 @@ namespace Primordia.UI
             {
                 EcosystemEventManager.Instance.EventStarted -= OnEcosystemEventStarted;
                 EcosystemEventManager.Instance.EventStarted += OnEcosystemEventStarted;
+                EcosystemEventManager.Instance.DualEventStarted -= OnDualEventStarted;
+                EcosystemEventManager.Instance.DualEventStarted += OnDualEventStarted;
                 EcosystemEventManager.Instance.MutagenicBannerRequested -= OnMutagenicBannerRequested;
                 EcosystemEventManager.Instance.MutagenicBannerRequested += OnMutagenicBannerRequested;
+                EcosystemEventManager.Instance.CatalyticEnzymePickedUp -= OnCatalyticEnzymePickedUp;
+                EcosystemEventManager.Instance.CatalyticEnzymePickedUp += OnCatalyticEnzymePickedUp;
             }
             BiologicalCodex.CodexUpdated -= RefreshCodexUI;
             BiologicalCodex.CodexUpdated += RefreshCodexUI;
@@ -404,7 +488,9 @@ namespace Primordia.UI
             if (EcosystemEventManager.Instance != null)
             {
                 EcosystemEventManager.Instance.EventStarted -= OnEcosystemEventStarted;
+                EcosystemEventManager.Instance.DualEventStarted -= OnDualEventStarted;
                 EcosystemEventManager.Instance.MutagenicBannerRequested -= OnMutagenicBannerRequested;
+                EcosystemEventManager.Instance.CatalyticEnzymePickedUp -= OnCatalyticEnzymePickedUp;
             }
             BiologicalCodex.CodexUpdated -= RefreshCodexUI;
             BiologicalCodex.EntryDiscovered -= OnBichopediaEntryDiscovered;
@@ -482,11 +568,14 @@ namespace Primordia.UI
             UpdateMicroEventUI();
             UpdateMutagenicNucleusUI();
             UpdateMutagenicFrenzyUI();
+            UpdateCatalyticEnzymeUI();
+            UpdateLeviathanDuelUI();
             UpdateEdgePulseFlash();
             UpdateMilestoneToast();
             LayoutTopBanners();
             UpdateFloatingPopups();
             UpdateGuideDiagrams();
+            UpdateMyOrganismLivePreview();
 
             if (_expandScaleButton != null && _expandScaleButton.gameObject.activeSelf && _expandBorderImage != null)
             {
@@ -704,7 +793,10 @@ namespace Primordia.UI
         private void UpdateMicroEventUI()
         {
             EcosystemEventManager evt = EcosystemEventManager.Instance;
-            bool hasEvent = evt != null && evt.HasActiveEvent;
+            _eventSlotBuffer.Clear();
+            if (evt != null)
+                evt.GetActiveEventSlots(_eventSlotBuffer);
+            bool hasEvent = _eventSlotBuffer.Count > 0;
 
             if (_eventBannerObj != null)
             {
@@ -716,102 +808,234 @@ namespace Primordia.UI
                     if (_eventProgressFill != null)
                         _eventProgressFill.fillAmount = evt.ActiveEventProgress;
                     if (_eventBannerBorder != null)
-                    {
-                        _eventBannerBorder.color = evt.ActiveEventType == EcosystemEventType.NutrientCyst
-                            ? PrimordiaPalette.Hex("#FFD166")
-                            : PrimordiaPalette.UiAccentCyan;
-                    }
+                        _eventBannerBorder.color = _eventSlotBuffer.Count >= 2 ? PrimordiaPalette.AnomalocarisGold : _eventSlotBuffer[0].AccentColor;
                 }
             }
 
-            if (_offscreenIndicatorObj != null)
+            UpdateEventCompassSlot(_offscreenIndicatorObj, _offscreenBg, _offscreenBorder, _offscreenArrowRt, _offscreenArrowImg, _offscreenDistText,
+                _eventSlotBuffer.Count > 0, _eventSlotBuffer.Count > 0 ? _eventSlotBuffer[0] : default, null);
+
+            Vector2? firstPos = _offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf
+                ? (Vector2)_offscreenIndicatorObj.transform.position
+                : (Vector2?)null;
+            UpdateEventCompassSlot(_offscreenIndicator2Obj, _offscreen2Bg, _offscreen2Border, _offscreen2ArrowRt, _offscreen2ArrowImg, _offscreen2DistText,
+                _eventSlotBuffer.Count > 1, _eventSlotBuffer.Count > 1 ? _eventSlotBuffer[1] : default, firstPos);
+        }
+
+        private void UpdateEventCompassSlot(
+            GameObject compassObj,
+            Image bgImg,
+            Image borderImg,
+            RectTransform arrowRt,
+            Image arrowImg,
+            TextMeshProUGUI distText,
+            bool active,
+            ActiveEventSlotInfo slot,
+            Vector2? avoidScreenPos)
+        {
+            if (compassObj == null) return;
+            if (!active || _cam == null)
             {
-                if (!hasEvent || _cam == null)
-                {
-                    _offscreenIndicatorObj.SetActive(false);
-                    return;
-                }
+                if (compassObj.activeSelf) compassObj.SetActive(false);
+                return;
+            }
 
-                Vector3 worldPos = evt.ActiveEventWorldPos;
-                Vector3 sp = _cam.WorldToScreenPoint(worldPos);
-                if (sp.z < 0f)
-                {
-                    sp.x = Screen.width - sp.x;
-                    sp.y = Screen.height - sp.y;
-                }
+            Vector3 sp = _cam.WorldToScreenPoint(slot.WorldPos);
+            if (sp.z < 0f)
+            {
+                sp.x = Screen.width - sp.x;
+                sp.y = Screen.height - sp.y;
+            }
 
-                // Margen derecho libre tras eliminar el panel lateral fijo
-                float minX = Screen.width * 0.06f;
-                float maxX = Screen.width * 0.94f;
-                float minY = Screen.height * 0.21f;
-                float maxY = Screen.height * 0.84f;
+            float minX = Screen.width * 0.06f;
+            float maxX = Screen.width * 0.94f;
+            float minY = Screen.height * 0.21f;
+            float maxY = Screen.height * 0.72f;
 
-                bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
-                if (onScreen)
-                {
-                    _offscreenIndicatorObj.SetActive(false);
-                }
-                else
-                {
-                    _offscreenIndicatorObj.SetActive(true);
-                    Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-                    Vector2 dir = new Vector2(sp.x, sp.y) - center;
-                    if (dir.sqrMagnitude < 0.001f)
-                        dir = Vector2.up;
-                    else
-                        dir.Normalize();
+            bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
+            if (onScreen)
+            {
+                compassObj.SetActive(false);
+                return;
+            }
 
-                    float tx = dir.x > 0.0001f
-                        ? (maxX - center.x) / dir.x
-                        : (dir.x < -0.0001f ? (minX - center.x) / dir.x : float.MaxValue);
-                    float ty = dir.y > 0.0001f
-                        ? (maxY - center.y) / dir.y
-                        : (dir.y < -0.0001f ? (minY - center.y) / dir.y : float.MaxValue);
-                    float tHit = Mathf.Min(tx, ty);
-                    Vector2 edgePos = center + dir * tHit;
-                    edgePos.x = Mathf.Clamp(edgePos.x, minX, maxX);
-                    edgePos.y = Mathf.Clamp(edgePos.y, minY, maxY);
+            compassObj.SetActive(true);
+            Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            Vector2 dir = new Vector2(sp.x, sp.y) - center;
+            if (dir.sqrMagnitude < 0.001f) dir = Vector2.up;
+            else dir.Normalize();
 
-                    var indRt = _offscreenIndicatorObj.GetComponent<RectTransform>();
-                    indRt.position = new Vector3(edgePos.x, edgePos.y, 0f);
-                    float pulseScale = 1.0f + 0.08f * Mathf.Sin(Time.unscaledTime * 6.5f);
-                    indRt.localScale = Vector3.one * pulseScale;
+            float tx = dir.x > 0.0001f ? (maxX - center.x) / dir.x : (dir.x < -0.0001f ? (minX - center.x) / dir.x : float.MaxValue);
+            float ty = dir.y > 0.0001f ? (maxY - center.y) / dir.y : (dir.y < -0.0001f ? (minY - center.y) / dir.y : float.MaxValue);
+            Vector2 edgePos = center + dir * Mathf.Min(tx, ty);
+            edgePos.x = Mathf.Clamp(edgePos.x, minX, maxX);
+            edgePos.y = Mathf.Clamp(edgePos.y, minY, maxY);
 
-                    bool isCyst = evt.ActiveEventType == EcosystemEventType.NutrientCyst;
-                    Color basePulseA = isCyst ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentCyan;
-                    Color basePulseB = isCyst ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.Hex("#38BDF8");
-                    Color pulseCol = Color.Lerp(basePulseA, basePulseB, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f));
+            if (avoidScreenPos.HasValue && Vector2.Distance(edgePos, avoidScreenPos.Value) < 74f)
+            {
+                float shift = edgePos.y < Screen.height * 0.5f ? 76f : -76f;
+                edgePos.y = Mathf.Clamp(edgePos.y + shift, minY, maxY);
+            }
 
-                    if (_offscreenBorder != null)
-                        _offscreenBorder.color = pulseCol;
-                    if (_offscreenBg != null)
-                        _offscreenBg.color = new Color(0.03f, 0.08f, 0.11f, 0.94f);
+            var indRt = compassObj.GetComponent<RectTransform>();
+            indRt.position = new Vector3(edgePos.x, edgePos.y, 0f);
+            indRt.localScale = Vector3.one * (1.0f + 0.08f * Mathf.Sin(Time.unscaledTime * 6.5f));
 
-                    if (_offscreenArrowRt != null)
-                    {
-                        float angleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f;
-                        _offscreenArrowRt.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
-                        _offscreenArrowRt.anchoredPosition = dir * 48f;
-                    }
-                    if (_offscreenArrowImg != null)
-                        _offscreenArrowImg.color = pulseCol;
+            Color pulseCol = Color.Lerp(slot.AccentColor, Color.white, 0.22f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f)));
+            if (borderImg != null) borderImg.color = pulseCol;
+            if (bgImg != null) bgImg.color = new Color(0.03f, 0.08f, 0.11f, 0.94f);
 
-                    if (_offscreenDistText != null && PlayerOrganismController.Instance != null)
-                    {
-                        float dist = Vector3.Distance(PlayerOrganismController.Instance.transform.position, worldPos);
-                        _offscreenDistText.text = $"{evt.ActiveEventShortCompassLabel} · {dist:0}m";
-                        _offscreenDistText.color = Color.white;
-                    }
-                }
+            if (arrowRt != null)
+            {
+                arrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+                arrowRt.anchoredPosition = dir * 48f;
+            }
+            if (arrowImg != null) arrowImg.color = pulseCol;
+
+            if (distText != null && PlayerOrganismController.Instance != null)
+            {
+                float dist = Vector3.Distance(PlayerOrganismController.Instance.transform.position, slot.WorldPos);
+                distText.text = $"{slot.ShortLabel} · {dist:0}m";
+                distText.color = Color.white;
             }
         }
 
         private void OnEcosystemEventStarted(EcosystemEventType evtType)
         {
             _edgePulseTimer = 1.8f;
-            _edgePulseColor = evtType == EcosystemEventType.NutrientCyst
-                ? PrimordiaPalette.Hex("#FFD166")
-                : PrimordiaPalette.UiAccentCyan;
+            _edgePulseColor = evtType switch
+            {
+                EcosystemEventType.NutrientCyst => PrimordiaPalette.Hex("#FFD166"),
+                EcosystemEventType.DetritusFall => PrimordiaPalette.Hex("#F59E0B"),
+                _ => PrimordiaPalette.UiAccentCyan
+            };
+        }
+
+        private void OnDualEventStarted()
+        {
+            _edgePulseTimer = 1.8f;
+            _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
+            ShowCelebrationToast(
+                "¡DOBLE EVENTO EN EL ECOSISTEMA!",
+                "Dos fenómenos activos en sectores separados. ¡Aprovecha ambos antes de que desaparezcan!",
+                PrimordiaPalette.AnomalocarisGold);
+        }
+
+        private void OnCatalyticEnzymePickedUp(int mult, Vector3 worldPos)
+        {
+            SpawnTextPopup($"¡ENZIMA x{mult}!", worldPos + Vector3.up * 1.4f, PrimordiaPalette.Hex("#34F5B2"), 1.65f, 22f);
+        }
+
+        private void UpdateCatalyticEnzymeUI()
+        {
+            if (_catalyticBannerObj == null) return;
+            EconomyManager eco = EconomyManager.Instance;
+            bool active = eco != null && eco.IsCatalyticEnzymeActive;
+            if (_catalyticBannerObj.activeSelf != active)
+                _catalyticBannerObj.SetActive(active);
+            if (!active) return;
+
+            int sec = Mathf.CeilToInt(eco.CatalyticEnzymeRemaining);
+            int mins = sec / 60;
+            int remSec = sec % 60;
+            if (_catalyticBannerText != null)
+                _catalyticBannerText.text = $"ENZIMA CATALÍTICA · x{eco.CatalyticEnzymeMultiplier} BIOMASA · {mins}:{remSec:00}";
+            if (_catalyticProgressFill != null)
+                _catalyticProgressFill.fillAmount = Mathf.Clamp01(eco.CatalyticEnzymeRemaining / EconomyManager.CatalyticEnzymeDuration);
+            if (_catalyticBannerBorder != null)
+            {
+                float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.5f);
+                _catalyticBannerBorder.color = Color.Lerp(PrimordiaPalette.Hex("#34F5B2"), PrimordiaPalette.AnomalocarisGold, p);
+            }
+        }
+
+        private void UpdateLeviathanDuelUI()
+        {
+            PredatorManager pm = PredatorManager.Instance;
+            bool active = pm != null && (pm.IsLeviathanDuelActive || pm.IsLeviathanCorpseActive);
+
+            if (_duelBannerObj != null)
+            {
+                if (_duelBannerObj.activeSelf != active)
+                    _duelBannerObj.SetActive(active);
+                if (active)
+                {
+                    if (_duelBannerText != null)
+                        _duelBannerText.text = pm.DuelBannerText;
+                    if (_duelBannerBorder != null)
+                    {
+                        float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.2f);
+                        _duelBannerBorder.color = pm.IsLeviathanCorpseActive
+                            ? Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentEmerald, p)
+                            : Color.Lerp(PrimordiaPalette.PredatorCrimson, PrimordiaPalette.MedusaMagenta, p);
+                    }
+                }
+            }
+
+            if (_duelCompassObj == null) return;
+            if (!active || _cam == null)
+            {
+                if (_duelCompassObj.activeSelf) _duelCompassObj.SetActive(false);
+                return;
+            }
+
+            Vector3 worldPos = pm.DuelCenterWorldPos;
+            Vector3 sp = _cam.WorldToScreenPoint(worldPos);
+            if (sp.z < 0f)
+            {
+                sp.x = Screen.width - sp.x;
+                sp.y = Screen.height - sp.y;
+            }
+
+            float minX = Screen.width * 0.06f;
+            float maxX = Screen.width * 0.94f;
+            float minY = Screen.height * 0.21f;
+            float maxY = Screen.height * 0.72f;
+            bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
+            if (onScreen)
+            {
+                _duelCompassObj.SetActive(false);
+                return;
+            }
+
+            _duelCompassObj.SetActive(true);
+            Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            Vector2 dir = new Vector2(sp.x, sp.y) - center;
+            if (dir.sqrMagnitude < 0.001f) dir = Vector2.up;
+            else dir.Normalize();
+
+            float tx = dir.x > 0.0001f ? (maxX - center.x) / dir.x : (dir.x < -0.0001f ? (minX - center.x) / dir.x : float.MaxValue);
+            float ty = dir.y > 0.0001f ? (maxY - center.y) / dir.y : (dir.y < -0.0001f ? (minY - center.y) / dir.y : float.MaxValue);
+            Vector2 edgePos = center + dir * Mathf.Min(tx, ty);
+            edgePos.x = Mathf.Clamp(edgePos.x, minX, maxX);
+            edgePos.y = Mathf.Clamp(edgePos.y, minY, maxY);
+
+            if (_offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf)
+            {
+                Vector3 op = _offscreenIndicatorObj.transform.position;
+                if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 68f)
+                    edgePos.y = Mathf.Clamp(edgePos.y - 68f, minY, maxY);
+            }
+
+            var rt = _duelCompassObj.GetComponent<RectTransform>();
+            rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
+            rt.localScale = Vector3.one * (1.0f + 0.09f * Mathf.Sin(Time.unscaledTime * 7.0f));
+
+            Color pulseCol = pm.IsLeviathanCorpseActive
+                ? PrimordiaPalette.AnomalocarisGold
+                : Color.Lerp(PrimordiaPalette.PredatorCrimson, PrimordiaPalette.MedusaMagenta, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.0f));
+            if (_duelCompassBorder != null) _duelCompassBorder.color = pulseCol;
+            if (_duelArrowRt != null)
+            {
+                _duelArrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+                _duelArrowRt.anchoredPosition = dir * 48f;
+            }
+            if (_duelArrowImg != null) _duelArrowImg.color = pulseCol;
+            if (_duelDistText != null && PlayerOrganismController.Instance != null)
+            {
+                float dist = Vector3.Distance(PlayerOrganismController.Instance.transform.position, worldPos);
+                _duelDistText.text = pm.IsLeviathanCorpseActive ? $"CADÁVER · {dist:0}m" : $"DUELO · {dist:0}m";
+            }
         }
 
         private void OnMutagenicBannerRequested(string title, string desc, Color col)
@@ -896,7 +1120,7 @@ namespace Primordia.UI
             float minX = Screen.width * 0.06f;
             float maxX = Screen.width * 0.94f;
             float minY = Screen.height * 0.21f;
-            float maxY = Screen.height * 0.84f;
+            float maxY = Screen.height * 0.72f;
             bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
             if (onScreen)
             {
@@ -947,6 +1171,8 @@ namespace Primordia.UI
             float y = -18f;
             y = PositionTopBanner(_lethalBannerObj, y);
             y = PositionTopBanner(_frenzyBannerObj, y);
+            y = PositionTopBanner(_catalyticBannerObj, y);
+            y = PositionTopBanner(_duelBannerObj, y);
             y = PositionTopBanner(_mutagenicBannerObj, y);
             y = PositionTopBanner(_eventBannerObj, y);
             y = PositionTopBanner(_milestoneToastObj, y);
@@ -1647,31 +1873,51 @@ namespace Primordia.UI
                 new Vector2(16f, -32f), new Vector2(608f, 36f), TextAlignmentOptions.Center);
             _milestoneToastObj.SetActive(false);
 
-            // Brujula Direccional Fuera de Camara
-            _offscreenIndicatorObj = CreateSciFiPanel("OffscreenEventIndicator", _hudScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(156f, 50f),
-                out _offscreenBorder, pivot: new Vector2(0.5f, 0.5f));
-            _offscreenBg = _offscreenIndicatorObj.GetComponent<Image>();
-            _offscreenBg.color = new Color(0.03f, 0.08f, 0.11f, 0.94f);
-            _offscreenBorder.color = PrimordiaPalette.Hex("#FFD166");
+            // Brujulas Direccionales Fuera de Camara (Evento 1, Evento 2 para Eventos Dobles, Nucleo y Duelo)
+            _offscreenIndicatorObj = BuildCompassWidget("OffscreenEventIndicator", _hudScreen.transform,
+                new Color(0.03f, 0.08f, 0.11f, 0.94f), PrimordiaPalette.Hex("#FFD166"), "QUISTE · 24m", Color.white,
+                out _offscreenBg, out _offscreenBorder, out _offscreenArrowRt, out _offscreenArrowImg, out _offscreenDistText);
 
-            var arrowGo = new GameObject("CompassArrow");
-            arrowGo.transform.SetParent(_offscreenIndicatorObj.transform, false);
-            _offscreenArrowRt = arrowGo.AddComponent<RectTransform>();
-            _offscreenArrowRt.anchorMin = new Vector2(0.5f, 0.5f);
-            _offscreenArrowRt.anchorMax = new Vector2(0.5f, 0.5f);
-            _offscreenArrowRt.pivot = new Vector2(0.5f, 0.5f);
-            _offscreenArrowRt.sizeDelta = new Vector2(34f, 34f);
-            _offscreenArrowImg = arrowGo.AddComponent<Image>();
-            _offscreenArrowImg.sprite = _arrowSprite;
-            _offscreenArrowImg.color = PrimordiaPalette.Hex("#FFD166");
-            _offscreenArrowImg.raycastTarget = false;
+            _offscreenIndicator2Obj = BuildCompassWidget("OffscreenEventIndicator2", _hudScreen.transform,
+                new Color(0.03f, 0.08f, 0.11f, 0.94f), PrimordiaPalette.UiAccentCyan, "DETRITO · 32m", Color.white,
+                out _offscreen2Bg, out _offscreen2Border, out _offscreen2ArrowRt, out _offscreen2ArrowImg, out _offscreen2DistText);
 
-            _offscreenDistText = CreateText("DistLabel", _offscreenIndicatorObj.transform, "QUISTE · 24m",
-                15f, FontStyles.Bold, Color.white,
+            // Banner Superior de Enzima Catalitica (x2 / x3 / x4 por 60s)
+            _catalyticBannerObj = CreateSciFiPanel("CatalyticEnzymeBanner", _hudScreen.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(580f, 52f),
+                out _catalyticBannerBorder, pivot: new Vector2(0.5f, 1f));
+            _catalyticBannerObj.GetComponent<Image>().color = new Color(0.04f, 0.14f, 0.11f, 0.92f);
+            _catalyticBannerText = CreateText("CatalyticBannerText", _catalyticBannerObj.transform,
+                "ENZIMA CATALÍTICA · x2 BIOMASA · 1:00",
+                13.5f, FontStyles.Bold, PrimordiaPalette.Hex("#34F5B2"),
+                new Vector2(14f, -7f), new Vector2(552f, 24f), TextAlignmentOptions.Center);
+            _catalyticBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+            var catBarBg = CreateRectImage("CatBg", _catalyticBannerObj.transform,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -38f), new Vector2(544f, 6f),
+                new Color(0.04f, 0.14f, 0.12f, 0.95f), _solidSprite);
+            _catalyticProgressFill = CreateRectImage("CatFill", catBarBg.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                PrimordiaPalette.Hex("#34F5B2"), _solidSprite);
+            _catalyticProgressFill.type = Image.Type.Filled;
+            _catalyticProgressFill.fillMethod = Image.FillMethod.Horizontal;
+            _catalyticProgressFill.fillAmount = 1f;
+            _catalyticBannerObj.SetActive(false);
+
+            // Banner y Brujula del Duelo Territorial de Leviatanes
+            _duelBannerObj = CreateSciFiPanel("LeviathanDuelBanner", _hudScreen.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(640f, 44f),
+                out _duelBannerBorder, pivot: new Vector2(0.5f, 1f));
+            _duelBannerObj.GetComponent<Image>().color = new Color(0.14f, 0.03f, 0.08f, 0.92f);
+            _duelBannerText = CreateText("DuelBannerText", _duelBannerObj.transform,
+                "¡DUELO DE LEVIATANES EN EL ECOSISTEMA!",
+                13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            _offscreenDistText.textWrappingMode = TextWrappingModes.NoWrap;
-            _offscreenIndicatorObj.SetActive(false);
+            _duelBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+            _duelBannerObj.SetActive(false);
+
+            _duelCompassObj = BuildCompassWidget("OffscreenDuelCompass", _hudScreen.transform,
+                new Color(0.14f, 0.03f, 0.08f, 0.94f), PrimordiaPalette.PredatorCrimson, "DUELO · 28m", PrimordiaPalette.AnomalocarisGold,
+                out _, out _duelCompassBorder, out _duelArrowRt, out _duelArrowImg, out _duelDistText);
 
             // Banner y Brujula dedicada del Nucleo Mutagenico
             _mutagenicBannerObj = CreateSciFiPanel("MutagenicBanner", _hudScreen.transform,
@@ -1769,7 +2015,7 @@ namespace Primordia.UI
             devBorder.color = PrimordiaPalette.UiAccentAmber;
 
             CreateText("DevHeader", _devOverlayObj.transform,
-                "DEV [F12] · F4:Núc  F5:Lev  F6:Pred  F7/8:Ev  F9/10:+Nvl", 11f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
+                "DEV [F12] · F2:Enz F3:Duelo F4:Núc F5:Lev F6:Pred F7/8/11:Ev F9/10:+Nvl", 10.5f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
                 new Vector2(10f, -6f), new Vector2(448f, 18f), TextAlignmentOptions.Left);
 
             var b1 = CreateSciFiButton("InspectScale1Btn", _devOverlayObj.transform, "[1] ERA I", 12f,
@@ -1965,7 +2211,7 @@ namespace Primordia.UI
             if (eco == null || _levelUpScreen == null) return;
 
             if (_levelUpTitleText != null)
-                _levelUpTitleText.text = $"¡NIVEL EVOLUTIVO {eco.EraLevel} ALCANZADO!";
+                _levelUpTitleText.text = $"¡NIVEL EVOLUTIVO {eco.DisplayLevel} ALCANZADO!";
             if (_levelUpQueueBadgeText != null)
             {
                 _levelUpQueueBadgeText.text = $"PUNTOS POR ELEGIR: {eco.PendingSkillPoints}";
@@ -2266,7 +2512,7 @@ namespace Primordia.UI
             _bichopediaScreen = CreateFullscreenLayer("BichopediaScreen", parent);
             var blocker = _bichopediaScreen.AddComponent<Image>();
             blocker.sprite = _solidSprite;
-            blocker.color = new Color(0.01f, 0.03f, 0.05f, 0.78f);
+            blocker.color = new Color(0.01f, 0.03f, 0.05f, 0.92f);
 
             var panel = CreateSciFiPanel("BichopediaModal", _bichopediaScreen.transform,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1140f, 760f),
@@ -2289,11 +2535,12 @@ namespace Primordia.UI
             closeBorder.color = PrimordiaPalette.UiAccentCyan;
             closeBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.CloseBichopedia());
 
-            // 6 Pestanas de categorias (incluye GUIA Y HABILIDADES siempre desbloqueada)
+            // 7 Pestanas de categorias (incluye MI ORGANISMO con visor 3D en vivo)
             _bichopediaTabBorders.Clear();
             _bichopediaTabLabels.Clear();
             BichopediaCategory[] cats =
             {
+                BichopediaCategory.MyOrganism,
                 BichopediaCategory.Guide,
                 BichopediaCategory.Evolutions,
                 BichopediaCategory.Food,
@@ -2301,13 +2548,13 @@ namespace Primordia.UI
                 BichopediaCategory.Predators,
                 BichopediaCategory.Leviathans
             };
-            float tabW = 172f;
-            float tabGap = 10f;
+            float tabW = 148f;
+            float tabGap = 8f;
             for (int c = 0; c < cats.Length; c++)
             {
                 BichopediaCategory cat = cats[c];
                 string title = BiologicalCodex.GetCategoryTitle(cat);
-                var tabBtn = CreateSciFiButton($"Tab_{cat}", panel.transform, title, 11.5f,
+                var tabBtn = CreateSciFiButton($"Tab_{cat}", panel.transform, title, 10.8f,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f + c * (tabW + tabGap), -78f), new Vector2(tabW, 38f),
                     out Image tBorder, out TextMeshProUGUI tLbl);
                 _bichopediaTabBorders[cat] = tBorder;
@@ -2317,10 +2564,14 @@ namespace Primordia.UI
                     PrimordiaAudio.Instance?.PlayUiClick();
                     _selectedBichopediaCategory = cat;
                     RefreshCodexUI();
-                    if (_bichopediaContentRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_bichopediaContentRect);
-                    if (_bichopediaScrollRect != null) _bichopediaScrollRect.verticalNormalizedPosition = 1f;
+                    if (cat != BichopediaCategory.MyOrganism && _bichopediaContentRect != null)
+                        LayoutRebuilder.ForceRebuildLayoutImmediate(_bichopediaContentRect);
+                    if (cat != BichopediaCategory.MyOrganism && _bichopediaScrollRect != null)
+                        _bichopediaScrollRect.verticalNormalizedPosition = 1f;
                 });
             }
+
+            BuildMyOrganismPanel(panel.transform);
 
             // Area de scroll con RectMask2D limpio y margenes reales para evitar recortes inferiores
             var scrollGo = new GameObject("BichopediaScroll");
@@ -2501,7 +2752,7 @@ namespace Primordia.UI
             msg.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             float[] statX = { -252f, -84f, 84f, 252f };
-            string[] statHeaders = { "TIEMPO JUGADO", "NIVEL ERA II", "BICHOPEDIA", "DEPREDADORES" };
+            string[] statHeaders = { "TIEMPO JUGADO", "NIVEL ACTUAL", "BICHOPEDIA", "DEPREDADORES" };
             for (int s = 0; s < 4; s++)
             {
                 var tile = CreateSciFiPanel($"DemoStat_{s}", modal.transform,
@@ -2554,7 +2805,7 @@ namespace Primordia.UI
             int mins = totalSec / 60;
             int secs = totalSec % 60;
             if (_demoStatTimeText != null) _demoStatTimeText.text = $"{mins:00}:{secs:00}";
-            if (_demoStatLevelText != null) _demoStatLevelText.text = $"NVL {(eco != null ? eco.EraLevel : 45)}";
+            if (_demoStatLevelText != null) _demoStatLevelText.text = $"NVL {(eco != null ? eco.DisplayLevel : 43)}";
             if (_demoStatCodexText != null) _demoStatCodexText.text = $"{BiologicalCodex.DiscoveredCount} / {BiologicalCodex.TotalCount}";
             if (_demoStatDevouredText != null)
             {
@@ -2588,6 +2839,18 @@ namespace Primordia.UI
                 kv.Value.color = activeTab ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiBorderMuted;
                 if (_bichopediaTabLabels.TryGetValue(kv.Key, out TextMeshProUGUI lbl) && lbl != null)
                     lbl.color = activeTab ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiTextSecondary;
+            }
+
+            bool isMyOrg = _selectedBichopediaCategory == BichopediaCategory.MyOrganism;
+            if (_myOrganismPanel != null && _myOrganismPanel.activeSelf != isMyOrg)
+                _myOrganismPanel.SetActive(isMyOrg);
+            if (_bichopediaScrollRect != null && _bichopediaScrollRect.gameObject.activeSelf == isMyOrg)
+                _bichopediaScrollRect.gameObject.SetActive(!isMyOrg);
+
+            if (isMyOrg)
+            {
+                RefreshMyOrganismTab();
+                return;
             }
 
             EconomyManager eco = EconomyManager.Instance;
@@ -2713,6 +2976,20 @@ namespace Primordia.UI
                     nodes.Add(CreateDiagramElement("LootOrbB", stage, new Vector2(0f, -14f), new Vector2(9f, 9f), PrimordiaPalette.S1BioCyan, _softOrbSprite));
                     break;
                 }
+                case "g_events":
+                {
+                    nodes.Add(CreateDiagramElement("DetritusMass", stage, new Vector2(-20f, 8f), new Vector2(20f, 20f), PrimordiaPalette.Hex("#F59E0B"), _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("EnzymePrism", stage, new Vector2(20f, -6f), new Vector2(18f, 18f), PrimordiaPalette.Hex("#34F5B2"), _solidSprite, 45f));
+                    nodes.Add(CreateDiagramElement("WaveRing", stage, new Vector2(-20f, 8f), new Vector2(36f, 36f), new Color(0.96f, 0.62f, 0.04f, 0.28f), _softOrbSprite));
+                    break;
+                }
+                case "g_leviathan_duel":
+                {
+                    nodes.Add(CreateDiagramElement("ClashA", stage, new Vector2(-22f, 4f), new Vector2(22f, 22f), PrimordiaPalette.Leviathan1Rib, _arrowSprite, -90f));
+                    nodes.Add(CreateDiagramElement("ClashB", stage, new Vector2(22f, 4f), new Vector2(22f, 22f), PrimordiaPalette.MedusaMagenta, _arrowSprite, 90f));
+                    nodes.Add(CreateDiagramElement("ClashSpark", stage, new Vector2(0f, 4f), new Vector2(16f, 16f), PrimordiaPalette.AnomalocarisGold, _softOrbSprite));
+                    break;
+                }
                 default: // g_lethal
                 {
                     nodes.Add(CreateDiagramElement("HazardHalo", stage, Vector2.zero, new Vector2(68f, 68f), new Color(0.96f, 0.24f, 0.36f, 0.30f), _softOrbSprite));
@@ -2800,6 +3077,21 @@ namespace Primordia.UI
                         float orbY = 12f + 4f * Mathf.Sin(t * 3.4f);
                         row.guideAnimNodes[2].anchoredPosition = new Vector2(0f, orbY);
                         row.guideAnimNodes[3].anchoredPosition = new Vector2(0f, -orbY);
+                        break;
+                    }
+                    case "g_events":
+                    {
+                        row.guideAnimNodes[0].localScale = Vector3.one * (0.92f + 0.14f * Mathf.Sin(t * 3.6f));
+                        row.guideAnimNodes[1].localRotation = Quaternion.Euler(0f, 0f, 45f + t * 70f);
+                        row.guideAnimNodes[2].localScale = Vector3.one * (0.85f + 0.35f * Mathf.Repeat(t * 0.65f, 1f));
+                        break;
+                    }
+                    case "g_leviathan_duel":
+                    {
+                        float clash = Mathf.Abs(Mathf.Sin(t * 2.8f));
+                        row.guideAnimNodes[0].anchoredPosition = new Vector2(Mathf.Lerp(-26f, -8f, clash), 4f);
+                        row.guideAnimNodes[1].anchoredPosition = new Vector2(Mathf.Lerp(26f, 8f, clash), 4f);
+                        row.guideAnimNodes[2].localScale = Vector3.one * (0.5f + clash * 1.15f);
                         break;
                     }
                     default: // g_lethal
@@ -2952,14 +3244,14 @@ namespace Primordia.UI
             int activeScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
             ScaleRig activeRig = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveRig : null;
 
-            if (eco.EraLevel > _lastObservedLevel)
+            if (eco.DisplayLevel > _lastObservedLevel)
             {
-                _lastObservedLevel = eco.EraLevel;
+                _lastObservedLevel = eco.DisplayLevel;
                 _levelUpGlowTimer = 0.55f;
             }
-            else if (eco.EraLevel < _lastObservedLevel)
+            else if (eco.DisplayLevel < _lastObservedLevel)
             {
-                _lastObservedLevel = eco.EraLevel;
+                _lastObservedLevel = eco.DisplayLevel;
             }
 
             if (_scaleHeaderText != null)
@@ -2978,7 +3270,7 @@ namespace Primordia.UI
             }
 
             if (_biomassValueText != null)
-                _biomassValueText.text = $"NVL {eco.EraLevel}";
+                _biomassValueText.text = $"NVL {eco.DisplayLevel}";
 
             if (_xpBarFill != null)
                 _xpBarFill.fillAmount = eco.CurrentLevelXpNormalized;
@@ -3312,6 +3604,514 @@ namespace Primordia.UI
             slider.value = initialValue;
             slider.onValueChanged.AddListener(onChanged);
             return slider;
+        }
+
+        private GameObject BuildCompassWidget(
+            string name,
+            Transform parent,
+            Color bgCol,
+            Color borderCol,
+            string initialLabel,
+            Color textCol,
+            out Image bgImg,
+            out Image borderImg,
+            out RectTransform arrowRt,
+            out Image arrowImg,
+            out TextMeshProUGUI distText)
+        {
+            var obj = CreateSciFiPanel(name, parent,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(156f, 50f),
+                out borderImg, pivot: new Vector2(0.5f, 0.5f));
+            bgImg = obj.GetComponent<Image>();
+            bgImg.color = bgCol;
+            borderImg.color = borderCol;
+
+            var arrowGo = new GameObject("CompassArrow");
+            arrowGo.transform.SetParent(obj.transform, false);
+            arrowRt = arrowGo.AddComponent<RectTransform>();
+            arrowRt.anchorMin = new Vector2(0.5f, 0.5f);
+            arrowRt.anchorMax = new Vector2(0.5f, 0.5f);
+            arrowRt.pivot = new Vector2(0.5f, 0.5f);
+            arrowRt.sizeDelta = new Vector2(34f, 34f);
+            arrowImg = arrowGo.AddComponent<Image>();
+            arrowImg.sprite = _arrowSprite;
+            arrowImg.color = borderCol;
+            arrowImg.raycastTarget = false;
+
+            distText = CreateText("DistLabel", obj.transform, initialLabel,
+                15f, FontStyles.Bold, textCol,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            distText.textWrappingMode = TextWrappingModes.NoWrap;
+            obj.SetActive(false);
+            return obj;
+        }
+
+        // ------------------------------------------------------------------ Pestana MI ORGANISMO (Visor 3D en vivo + Mapa radial)
+
+        private void BuildMyOrganismPanel(Transform modalParent)
+        {
+            _myOrganismPanel = new GameObject("MyOrganismPanel");
+            _myOrganismPanel.transform.SetParent(modalParent, false);
+            var pRt = _myOrganismPanel.AddComponent<RectTransform>();
+            pRt.anchorMin = Vector2.zero;
+            pRt.anchorMax = Vector2.one;
+            pRt.offsetMin = new Vector2(26f, 26f);
+            pRt.offsetMax = new Vector2(-26f, -126f);
+
+            var bg = _myOrganismPanel.AddComponent<Image>();
+            bg.sprite = _glassPanelSprite;
+            bg.type = Image.Type.Sliced;
+            bg.color = new Color(0.02f, 0.05f, 0.075f, 0.78f);
+
+            // Estudio 3D central en vivo
+            var viewerFrame = CreateSciFiPanel("OrgViewerFrame", _myOrganismPanel.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 62f), new Vector2(300f, 300f),
+                out Image viewerBorder, pivot: new Vector2(0.5f, 0.5f));
+            viewerFrame.GetComponent<Image>().color = new Color(0.015f, 0.045f, 0.075f, 0.98f);
+            viewerBorder.color = PrimordiaPalette.UiAccentCyan;
+
+            var haloBg = CreateRectImage("ViewerSoftHalo", viewerFrame.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(276f, 276f),
+                new Color(0.10f, 0.80f, 0.88f, 0.14f), _softOrbSprite);
+            haloBg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+            EnsureOrgPreviewStudio();
+            var rawGo = new GameObject("OrgLive3DRawImage");
+            rawGo.transform.SetParent(viewerFrame.transform, false);
+            var rawRt = rawGo.AddComponent<RectTransform>();
+            rawRt.anchorMin = Vector2.zero;
+            rawRt.anchorMax = Vector2.one;
+            rawRt.offsetMin = new Vector2(8f, 8f);
+            rawRt.offsetMax = new Vector2(-8f, -8f);
+            _orgPreviewRawImage = rawGo.AddComponent<RawImage>();
+            _orgPreviewRawImage.texture = _orgPreviewRt;
+            _orgPreviewRawImage.color = Color.white;
+            var drag = rawGo.AddComponent<OrgPreviewDragHandler>();
+            drag.OnDragged = delta =>
+            {
+                _orgPreviewYaw -= delta.x * 0.55f;
+                _orgPreviewPitch = Mathf.Clamp(_orgPreviewPitch + delta.y * 0.35f, -40f, 65f);
+                _orgPreviewInertiaX = -delta.x * 2.2f;
+            };
+
+            _myOrgSpeciesText = CreateText("OrgSpeciesLabel", _myOrganismPanel.transform, "COACERVADO · ERA I",
+                16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(0f, -108f), new Vector2(540f, 26f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _myOrgSpeciesText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _myOrgSpeciesText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            _myOrgLevelText = CreateText("OrgContinuousLevel", _myOrganismPanel.transform, "NVL 1 · Arrastra para rotar el modelo 3D",
+                13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -134f), new Vector2(460f, 22f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _myOrgLevelText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+            // Mapa radial de 6 ramas pasivas (3 a izquierda, 3 a derecha) conectadas por filamentos al visor central
+            _myOrgBranchNodes.Clear();
+            UpgradeBranchId[] orderedBranches =
+            {
+                UpgradeBranchId.Motility,
+                UpgradeBranchId.Chemotaxis,
+                UpgradeBranchId.Metabolism,
+                UpgradeBranchId.Resistance,
+                UpgradeBranchId.Fecundity,
+                UpgradeBranchId.SymbioticColony
+            };
+            Vector2[] nodePositions =
+            {
+                new Vector2(-362f, 166f),
+                new Vector2(-384f, 44f),
+                new Vector2(-362f, -78f),
+                new Vector2(362f, 166f),
+                new Vector2(384f, 44f),
+                new Vector2(362f, -78f)
+            };
+
+            Vector2 centerHub = new Vector2(0f, 52f);
+            for (int i = 0; i < orderedBranches.Length; i++)
+            {
+                Vector2 nPos = nodePositions[i];
+                Vector2 dir = nPos - centerHub;
+                float len = Mathf.Max(40f, dir.magnitude - 165f);
+                float angDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                var lineImg = CreateRectImage($"FilamentConn_{i}", _myOrganismPanel.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    Vector2.Lerp(centerHub, nPos, 0.52f), new Vector2(len, 3f),
+                    new Color(0.18f, 0.85f, 0.78f, 0.30f), _accentHorizSprite);
+                lineImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                lineImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angDeg);
+
+                var cardGo = CreateSciFiPanel($"OrgBranchNode_{i}", _myOrganismPanel.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), nPos, new Vector2(288f, 102f),
+                    out Image bBorder, pivot: new Vector2(0.5f, 0.5f));
+                cardGo.GetComponent<Image>().color = new Color(0.03f, 0.075f, 0.11f, 0.94f);
+
+                var bTitle = CreateText("BranchName", cardGo.transform, "RAMA", 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(12f, -8f), new Vector2(210f, 22f), TextAlignmentOptions.Left);
+                bTitle.textWrappingMode = TextWrappingModes.NoWrap;
+
+                var bLvlTag = CreateText("BranchLvlTag", cardGo.transform, "0 / 5", 13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                    new Vector2(-12f, -8f), new Vector2(64f, 22f), TextAlignmentOptions.Right,
+                    new Vector2(1f, 1f), new Vector2(1f, 1f));
+                bLvlTag.rectTransform.pivot = new Vector2(1f, 1f);
+
+                var nodeUi = new MyOrgBranchNodeUI
+                {
+                    branchId = orderedBranches[i],
+                    borderImage = bBorder,
+                    titleText = bTitle,
+                    levelTagText = bLvlTag
+                };
+
+                // 5 orbes luminosos (X / 5)
+                for (int p = 0; p < EconomyManager.MaxPassiveBranchLevel; p++)
+                {
+                    var pipBg = CreateRectImage($"OrbPip_{p}", cardGo.transform,
+                        new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(14f + p * 26f, -38f), new Vector2(18f, 18f),
+                        new Color(0.14f, 0.22f, 0.28f, 0.55f), _softOrbSprite);
+                    nodeUi.orbFills.Add(pipBg);
+                }
+
+                nodeUi.statText = CreateText("BranchStat", cardGo.transform, "", 13f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(12f, -68f), new Vector2(264f, 24f), TextAlignmentOptions.Left);
+                nodeUi.statText.textWrappingMode = TextWrappingModes.NoWrap;
+
+                _myOrgBranchNodes.Add(nodeUi);
+            }
+
+            // Franja inferior: Habilidades Activas (Impulso [SHIFT] siempre; Vortice [ESPACIO] solo Era II)
+            _myOrgDashCard = CreateSciFiPanel("MyOrgDashCard", _myOrganismPanel.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-248f, 16f), new Vector2(468f, 84f),
+                out _myOrgDashBorder, pivot: new Vector2(0.5f, 0f));
+            _myOrgDashBorder.color = PrimordiaPalette.UiAccentEmerald;
+            _myOrgDashTitle = CreateText("DashTitle", _myOrgDashCard.transform, "IMPULSO FLAGELAR [SHIFT] · NVL 1/10",
+                14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                new Vector2(14f, -8f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
+            _myOrgDashStat = CreateText("DashStat", _myOrgDashCard.transform, "Velocidad e impulso frontal",
+                12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(14f, -32f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
+            var dashTrack = CreateRectImage("DashTrack", _myOrgDashCard.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-28f, 8f),
+                new Color(0.05f, 0.13f, 0.16f, 0.95f), _solidSprite);
+            dashTrack.rectTransform.anchoredPosition = new Vector2(0f, 12f);
+            dashTrack.rectTransform.offsetMin = new Vector2(14f, 12f);
+            dashTrack.rectTransform.offsetMax = new Vector2(-14f, 20f);
+            _myOrgDashFill = CreateRectImage("DashFill", dashTrack.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                PrimordiaPalette.UiAccentEmerald, _solidSprite);
+            _myOrgDashFill.type = Image.Type.Filled;
+            _myOrgDashFill.fillMethod = Image.FillMethod.Horizontal;
+
+            _myOrgVortexCard = CreateSciFiPanel("MyOrgVortexCard", _myOrganismPanel.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(248f, 16f), new Vector2(468f, 84f),
+                out _myOrgVortexBorder, pivot: new Vector2(0.5f, 0f));
+            _myOrgVortexBorder.color = PrimordiaPalette.MedusaMagenta;
+            _myOrgVortexTitle = CreateText("VortexTitle", _myOrgVortexCard.transform, "VÓRTICE DE ABSORCIÓN [ESPACIO] · NVL 1/10",
+                14f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
+                new Vector2(14f, -8f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
+            _myOrgVortexStat = CreateText("VortexStat", _myOrgVortexCard.transform, "Espiral gravitatoria bioeléctrica",
+                12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(14f, -32f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
+            var vTrack = CreateRectImage("VortexTrack", _myOrgVortexCard.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-28f, 8f),
+                new Color(0.11f, 0.05f, 0.16f, 0.95f), _solidSprite);
+            vTrack.rectTransform.offsetMin = new Vector2(14f, 12f);
+            vTrack.rectTransform.offsetMax = new Vector2(-14f, 20f);
+            _myOrgVortexFill = CreateRectImage("VortexFill", vTrack.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                PrimordiaPalette.MedusaMagenta, _solidSprite);
+            _myOrgVortexFill.type = Image.Type.Filled;
+            _myOrgVortexFill.fillMethod = Image.FillMethod.Horizontal;
+        }
+
+        private void RefreshMyOrganismTab()
+        {
+            EconomyManager eco = EconomyManager.Instance;
+            int activeScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : (eco != null ? eco.CurrentScaleIndex : 1);
+            int stage = eco != null ? eco.CurrentTaxonomicStage : 0;
+            Color stageCol = GetDynamicEmblemColor(activeScale, stage);
+
+            if (_myOrgSpeciesText != null)
+            {
+                string eraShort = activeScale >= 2 ? "II. ERA METAZOA" : "I. ERA PROCARIOTA";
+                string sp = eco != null ? eco.CurrentSpeciesName.ToUpperInvariant() : "COACERVADO";
+                _myOrgSpeciesText.text = $"{sp} · {eraShort}";
+                _myOrgSpeciesText.color = stage >= 3 ? PrimordiaPalette.AnomalocarisGold : stageCol;
+            }
+            if (_myOrgLevelText != null)
+            {
+                int dispLvl = eco != null ? eco.DisplayLevel : 1;
+                _myOrgLevelText.text = $"NVL {dispLvl} · Arrastra el visor para rotar en 3D";
+            }
+
+            if (eco != null)
+            {
+                for (int i = 0; i < _myOrgBranchNodes.Count; i++)
+                {
+                    MyOrgBranchNodeUI node = _myOrgBranchNodes[i];
+                    UpgradeBranchDefinition def = eco.FindDefinition(node.branchId);
+                    Color acc = def != null ? def.GetAccentColor(activeScale) : PrimordiaPalette.UiAccentCyan;
+                    int lvl = Mathf.Clamp(eco.GetLevel(node.branchId), 0, EconomyManager.MaxPassiveBranchLevel);
+                    node.borderImage.color = lvl > 0 ? acc : PrimordiaPalette.UiBorderMuted;
+                    node.titleText.text = def != null ? def.GetDisplayName(activeScale).ToUpperInvariant() : node.branchId.ToString().ToUpperInvariant();
+                    node.titleText.color = Color.Lerp(acc, Color.white, 0.35f);
+                    node.levelTagText.text = $"{lvl} / {EconomyManager.MaxPassiveBranchLevel}";
+                    node.levelTagText.color = lvl >= EconomyManager.MaxPassiveBranchLevel ? PrimordiaPalette.AnomalocarisGold : acc;
+
+                    for (int p = 0; p < node.orbFills.Count; p++)
+                    {
+                        bool lit = p < lvl;
+                        node.orbFills[p].color = lit ? Color.Lerp(acc, Color.white, 0.22f) : new Color(0.12f, 0.20f, 0.26f, 0.42f);
+                        node.orbFills[p].rectTransform.localScale = Vector3.one * (lit ? 1.08f : 0.78f);
+                    }
+
+                    node.statText.text = GetLiveBranchStatLine(eco, node.branchId);
+                    node.statText.color = lvl >= EconomyManager.MaxPassiveBranchLevel ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiTextPrimary;
+                }
+
+                int dLvl = eco.DashAbilityLevel;
+                if (_myOrgDashTitle != null)
+                    _myOrgDashTitle.text = $"IMPULSO FLAGELAR [SHIFT] · NVL {dLvl}/{EconomyManager.MaxAbilityLevel}";
+                if (_myOrgDashStat != null)
+                    _myOrgDashStat.text = string.Format(CultureInfo.InvariantCulture,
+                        "Impulso {0:0.0}x · Enfriamiento {1:0.0}s{2}",
+                        eco.DashSpeedMultiplier,
+                        eco.DashBaseCooldown * eco.AbilityCooldownMultiplier,
+                        dLvl >= 7 ? " · Proa Empuje ACTIVA" : "");
+                if (_myOrgDashFill != null)
+                    _myOrgDashFill.fillAmount = dLvl / (float)EconomyManager.MaxAbilityLevel;
+
+                bool showVortex = activeScale >= 2;
+                if (_myOrgVortexCard != null) _myOrgVortexCard.SetActive(showVortex);
+                if (_myOrgDashCard != null)
+                {
+                    var rt = _myOrgDashCard.GetComponent<RectTransform>();
+                    rt.anchoredPosition = showVortex ? new Vector2(-248f, 16f) : new Vector2(0f, 16f);
+                }
+
+                if (showVortex)
+                {
+                    int vLvl = eco.VortexAbilityLevel;
+                    if (_myOrgVortexTitle != null)
+                        _myOrgVortexTitle.text = $"VÓRTICE DE ABSORCIÓN [ESPACIO] · NVL {vLvl}/{EconomyManager.MaxAbilityLevel}";
+                    if (_myOrgVortexStat != null)
+                        _myOrgVortexStat.text = string.Format(CultureInfo.InvariantCulture,
+                            "Radio {0:0.0} m · {1} brazos · Enfriamiento {2:0.0}s",
+                            eco.VortexRadius,
+                            eco.VortexSpiralArms,
+                            eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
+                    if (_myOrgVortexFill != null)
+                        _myOrgVortexFill.fillAmount = vLvl / (float)EconomyManager.MaxAbilityLevel;
+                }
+            }
+
+            SyncOrgPreviewSubject(eco);
+        }
+
+        private static string GetLiveBranchStatLine(EconomyManager eco, UpgradeBranchId id)
+        {
+            return id switch
+            {
+                UpgradeBranchId.Motility => string.Format(CultureInfo.InvariantCulture, "Velocidad efectiva: {0:0.00} m/s", eco.MoveSpeed),
+                UpgradeBranchId.Chemotaxis => string.Format(CultureInfo.InvariantCulture, "Radio absorción: {0:0.00} m", eco.AbsorptionRadius),
+                UpgradeBranchId.Metabolism => string.Format(CultureInfo.InvariantCulture, "Multiplicador biomasa: {0:0.00}x", eco.NodeYieldMultiplier),
+                UpgradeBranchId.Resistance => $"Resistencia cutícula: {Mathf.RoundToInt(eco.ResistanceFactor * 100f)}%",
+                UpgradeBranchId.Fecundity => $"Nodos ecosistema: {eco.MaxActiveNodes} ({eco.EffectiveFecundityMultiplier:0.00}x)",
+                UpgradeBranchId.SymbioticColony => $"Aliados activos: {eco.SymbioticAllyCount} / 10",
+                _ => string.Empty
+            };
+        }
+
+        private void EnsureOrgPreviewStudio()
+        {
+            if (_orgPreviewStudioRoot != null) return;
+
+            _orgPreviewRt = new RenderTexture(512, 512, 24, RenderTextureFormat.ARGB32)
+            {
+                antiAliasing = 4,
+                filterMode = FilterMode.Bilinear
+            };
+            _orgPreviewRt.Create();
+
+            _orgPreviewStudioRoot = new GameObject("__MyOrganismPreviewStudio");
+            _orgPreviewStudioRoot.transform.position = new Vector3(0f, -600f, 0f);
+
+            var pivotGo = new GameObject("SubjectPivot");
+            pivotGo.transform.SetParent(_orgPreviewStudioRoot.transform, false);
+            _orgPreviewPivot = pivotGo;
+
+            var camGo = new GameObject("PreviewCamera");
+            camGo.transform.SetParent(_orgPreviewStudioRoot.transform, false);
+            _orgPreviewCamera = camGo.AddComponent<Camera>();
+            _orgPreviewCamera.clearFlags = CameraClearFlags.SolidColor;
+            _orgPreviewCamera.backgroundColor = new Color(0.015f, 0.045f, 0.075f, 1f);
+            _orgPreviewCamera.orthographic = true;
+            _orgPreviewCamera.nearClipPlane = 0.05f;
+            _orgPreviewCamera.farClipPlane = 60f;
+            _orgPreviewCamera.cullingMask = 1 << OrgPreviewLayer;
+            _orgPreviewCamera.allowHDR = false;
+            _orgPreviewCamera.allowMSAA = true;
+            _orgPreviewCamera.targetTexture = _orgPreviewRt;
+            _orgPreviewCamera.enabled = false;
+
+            var urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
+            urpCam.renderPostProcessing = false;
+            urpCam.antialiasing = AntialiasingMode.None;
+
+            var keyGo = new GameObject("PreviewKeyLight");
+            keyGo.transform.SetParent(_orgPreviewStudioRoot.transform, false);
+            keyGo.transform.rotation = Quaternion.Euler(46f, -32f, 0f);
+            var keyLight = keyGo.AddComponent<Light>();
+            keyLight.type = LightType.Directional;
+            keyLight.color = new Color(0.88f, 0.96f, 1.0f, 1f);
+            keyLight.intensity = 1.15f;
+            keyLight.cullingMask = 1 << OrgPreviewLayer;
+
+            var rimGo = new GameObject("PreviewRimLight");
+            rimGo.transform.SetParent(_orgPreviewStudioRoot.transform, false);
+            rimGo.transform.rotation = Quaternion.Euler(-22f, 145f, 0f);
+            var rimLight = rimGo.AddComponent<Light>();
+            rimLight.type = LightType.Directional;
+            rimLight.color = new Color(0.32f, 0.88f, 1.0f, 1f);
+            rimLight.intensity = 0.65f;
+            rimLight.cullingMask = 1 << OrgPreviewLayer;
+        }
+
+        private void SyncOrgPreviewSubject(EconomyManager eco)
+        {
+            EnsureOrgPreviewStudio();
+            int curScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : (eco != null ? eco.CurrentScaleIndex : 1);
+            int curStage = eco != null ? eco.CurrentTaxonomicStage : 0;
+
+            if (_orgPreviewSubject != null && _orgPreviewBuiltScale == curScale && _orgPreviewBuiltStage == curStage)
+                return;
+
+            if (_orgPreviewSubject != null)
+            {
+                Destroy(_orgPreviewSubject);
+                _orgPreviewSubject = null;
+            }
+
+            PlayerOrganismController pc = PlayerOrganismController.Instance;
+            Transform visualRoot = pc != null ? pc.transform.Find("VisualRoot") : null;
+            if (visualRoot == null) return;
+
+            Transform src = null;
+            string prefix = $"Era{curScale}_{curStage}_";
+            for (int i = 0; i < visualRoot.childCount; i++)
+            {
+                Transform ch = visualRoot.GetChild(i);
+                if (ch.name.StartsWith(prefix) || (ch.gameObject.activeSelf && ch.name.StartsWith($"Era{curScale}_")))
+                {
+                    src = ch;
+                    if (ch.name.StartsWith(prefix)) break;
+                }
+            }
+            if (src == null) return;
+
+            var clone = Instantiate(src.gameObject);
+            clone.name = "OrgPreviewSubject";
+            clone.SetActive(true);
+            clone.transform.SetParent(_orgPreviewPivot.transform, false);
+            clone.transform.localPosition = Vector3.zero;
+            clone.transform.localRotation = Quaternion.identity;
+            clone.transform.localScale = Vector3.one;
+
+            MeshRenderer[] srcMrs = src.GetComponentsInChildren<MeshRenderer>(true);
+            MeshRenderer[] dstMrs = clone.GetComponentsInChildren<MeshRenderer>(true);
+            var mpb = new MaterialPropertyBlock();
+            int count = Mathf.Min(srcMrs.Length, dstMrs.Length);
+            for (int i = 0; i < count; i++)
+            {
+                MeshRenderer dr = dstMrs[i];
+                if (dr == null) continue;
+                if (dr.sharedMaterial != null && dr.sharedMaterial.HasProperty("_MembraneColor"))
+                {
+                    PlayerOrganismController.ResolveChildTint(curScale, curStage, dr.gameObject.name, i, out Color tint, out float boost);
+                    mpb.Clear();
+                    mpb.SetColor("_InstanceTint", tint);
+                    mpb.SetFloat("_InstanceBoost", boost);
+                    dr.SetPropertyBlock(mpb);
+                }
+                else if (srcMrs[i].HasPropertyBlock())
+                {
+                    srcMrs[i].GetPropertyBlock(mpb);
+                    dr.SetPropertyBlock(mpb);
+                }
+            }
+
+            SetLayerRecursive(clone, OrgPreviewLayer);
+            _orgPreviewSubject = clone;
+            _orgPreviewBuiltScale = curScale;
+            _orgPreviewBuiltStage = curStage;
+
+            // Encuadrar camara automaticamente segun bounds reales del organismo
+            Renderer[] rends = clone.GetComponentsInChildren<Renderer>(true);
+            Bounds b = rends.Length > 0 ? rends[0].bounds : new Bounds(_orgPreviewStudioRoot.transform.position, Vector3.one);
+            for (int i = 1; i < rends.Length; i++)
+                b.Encapsulate(rends[i].bounds);
+            if (b.size.sqrMagnitude < 0.0001f)
+                b = new Bounds(_orgPreviewStudioRoot.transform.position, Vector3.one);
+
+            Vector3 camDir = new Vector3(0.32f, 0.72f, -0.62f).normalized;
+            _orgPreviewCamera.transform.position = b.center + camDir * 12f;
+            _orgPreviewCamera.transform.LookAt(b.center, Vector3.up);
+            _orgPreviewCamera.orthographicSize = Mathf.Max(0.42f, b.extents.magnitude * 1.15f);
+        }
+
+        private void UpdateMyOrganismLivePreview()
+        {
+            bool active = _bichopediaScreen != null && _bichopediaScreen.activeSelf && _selectedBichopediaCategory == BichopediaCategory.MyOrganism;
+            if (_orgPreviewCamera != null && _orgPreviewCamera.enabled != active)
+                _orgPreviewCamera.enabled = active;
+            if (!active) return;
+
+            SyncOrgPreviewSubject(EconomyManager.Instance);
+            if (_orgPreviewPivot == null) return;
+
+            float dt = Time.unscaledDeltaTime;
+            float t = Time.unscaledTime;
+            if (Mathf.Abs(_orgPreviewInertiaX) > 0.05f)
+            {
+                _orgPreviewYaw += _orgPreviewInertiaX * dt;
+                _orgPreviewInertiaX = Mathf.Lerp(_orgPreviewInertiaX, 0f, 1f - Mathf.Exp(-6f * dt));
+            }
+            else
+            {
+                _orgPreviewYaw += dt * 22f;
+            }
+
+            _orgPreviewPivot.transform.localRotation = Quaternion.Euler(_orgPreviewPitch, _orgPreviewYaw, 0f);
+            float breath = 1f + Mathf.Sin(t * 2.6f) * 0.04f;
+            _orgPreviewPivot.transform.localScale = Vector3.one * breath;
+
+            if (_orgPreviewSubject != null)
+            {
+                for (int i = 0; i < _orgPreviewSubject.transform.childCount; i++)
+                {
+                    Transform ch = _orgPreviewSubject.transform.GetChild(i);
+                    string n = ch.name;
+                    if (n.StartsWith("Flagellum") || n.StartsWith("Tentacle") || n.StartsWith("Cerata"))
+                        ch.localRotation = Quaternion.Euler(Mathf.Sin(t * 4.5f + i) * 14f, Mathf.Cos(t * 3.8f + i) * 12f, 0f);
+                    else if (n.StartsWith("Fin") || n.StartsWith("Lobe"))
+                        ch.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 5.2f + i * 0.5f) * 16f);
+                    else if (n.StartsWith("Mitochondrion_") || n.StartsWith("DaughterColony_"))
+                    {
+                        float r = n.StartsWith("Mito") ? 0.52f : 0.36f;
+                        float ang = t * 1.8f + i * 1.15f;
+                        ch.localPosition = new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(ang * 2f + i) * 0.14f, Mathf.Sin(ang) * r);
+                    }
+                }
+            }
+        }
+
+        private static void SetLayerRecursive(GameObject go, int layer)
+        {
+            go.layer = layer;
+            Transform t = go.transform;
+            for (int i = 0; i < t.childCount; i++)
+                SetLayerRecursive(t.GetChild(i).gameObject, layer);
         }
     }
 }
