@@ -70,7 +70,7 @@ namespace Primordia.Core
                     save.eraStates,
                     save.demoEndShown);
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
-                PredatorManager.Instance?.RestoreTotalDevoured(save.totalPredatorsDevoured);
+                PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated);
                 if (PrimordiaAudio.Instance != null)
                 {
                     PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);

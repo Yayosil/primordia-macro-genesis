@@ -58,12 +58,25 @@ namespace Primordia.UI
             public RectTransform rectTransform;
         }
 
+        [System.Serializable]
+        public struct CodexPortraitEntry
+        {
+            public string id;
+            public Sprite sprite;
+        }
+
         private class CodexRowUI
         {
             public GameObject go;
             public CodexEntry entry;
             public Image borderImage;
             public Image emblemImage;
+            public Image portraitBgImage;
+            public Image portraitGlowImage;
+            public Image portraitImage;
+            public TextMeshProUGUI lockedGlyphText;
+            public RectTransform guideDiagramRoot;
+            public readonly List<RectTransform> guideAnimNodes = new List<RectTransform>();
             public Image roleBgImage;
             public TextMeshProUGUI roleText;
             public TextMeshProUGUI headerText;
@@ -173,6 +186,10 @@ namespace Primordia.UI
         private GameObject _mutagenicBannerObj;
         private Image _mutagenicBannerBorder;
         private TextMeshProUGUI _mutagenicBannerText;
+        private GameObject _frenzyBannerObj;
+        private Image _frenzyBannerBorder;
+        private TextMeshProUGUI _frenzyBannerText;
+        private Image _frenzyProgressFill;
         private GameObject _mutagenicCompassObj;
         private Image _mutagenicCompassBorder;
         private RectTransform _mutagenicArrowRt;
@@ -224,12 +241,34 @@ namespace Primordia.UI
         private RectTransform _bichopediaContentRect;
         private bool _era1AbilityNotified;
 
+        [Header("Serialized Bichopedia 3D Portraits")]
+        [SerializeField] private List<CodexPortraitEntry> codexPortraits = new List<CodexPortraitEntry>();
+        private readonly Dictionary<string, Sprite> _portraitLookup = new Dictionary<string, Sprite>();
         private float _displayedFill;
+
+        public void SetBakedCodexPortraits(Dictionary<string, Sprite> portraits)
+        {
+            codexPortraits.Clear();
+            _portraitLookup.Clear();
+            if (portraits == null) return;
+            foreach (var kv in portraits)
+            {
+                if (string.IsNullOrEmpty(kv.Key) || kv.Value == null) continue;
+                codexPortraits.Add(new CodexPortraitEntry { id = kv.Key, sprite = kv.Value });
+                _portraitLookup[kv.Key] = kv.Value;
+            }
+        }
 
         private void Awake()
         {
             Instance = this;
             _cam = Camera.main;
+            _portraitLookup.Clear();
+            for (int i = 0; i < codexPortraits.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(codexPortraits[i].id) && codexPortraits[i].sprite != null)
+                    _portraitLookup[codexPortraits[i].id] = codexPortraits[i].sprite;
+            }
             CreateUiSprites();
             EnsureEventSystem();
             BuildUI();
@@ -279,6 +318,8 @@ namespace Primordia.UI
                 EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlocked;
                 EconomyManager.Instance.AbilityUpgraded -= OnAbilityUpgraded;
                 EconomyManager.Instance.AbilityUpgraded += OnAbilityUpgraded;
+                EconomyManager.Instance.MutagenicFrenzyChanged -= OnMutagenicFrenzyChanged;
+                EconomyManager.Instance.MutagenicFrenzyChanged += OnMutagenicFrenzyChanged;
             }
             if (ScaleSpaceManager.Instance != null)
             {
@@ -339,6 +380,7 @@ namespace Primordia.UI
                 EconomyManager.Instance.MilestoneUnlocked -= OnMilestoneUnlocked;
                 EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
                 EconomyManager.Instance.AbilityUpgraded -= OnAbilityUpgraded;
+                EconomyManager.Instance.MutagenicFrenzyChanged -= OnMutagenicFrenzyChanged;
             }
             if (ScaleSpaceManager.Instance != null)
             {
@@ -439,10 +481,12 @@ namespace Primordia.UI
             UpdateAbilityAndToxicIndicators();
             UpdateMicroEventUI();
             UpdateMutagenicNucleusUI();
+            UpdateMutagenicFrenzyUI();
             UpdateEdgePulseFlash();
             UpdateMilestoneToast();
             LayoutTopBanners();
             UpdateFloatingPopups();
+            UpdateGuideDiagrams();
 
             if (_expandScaleButton != null && _expandScaleButton.gameObject.activeSelf && _expandBorderImage != null)
             {
@@ -777,6 +821,42 @@ namespace Primordia.UI
             ShowCelebrationToast(title, desc, col);
         }
 
+        private void OnMutagenicFrenzyChanged(bool active)
+        {
+            if (active)
+            {
+                _edgePulseTimer = 1.8f;
+                _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
+                ShowCelebrationToast(
+                    "¡FRENESÍ MUTAGÉNICO ACTIVADO!",
+                    "x5 Biomasa y XP + lluvia densa de nutrientes por 60 segundos.",
+                    PrimordiaPalette.AnomalocarisGold);
+            }
+        }
+
+        private void UpdateMutagenicFrenzyUI()
+        {
+            if (_frenzyBannerObj == null) return;
+            EconomyManager eco = EconomyManager.Instance;
+            bool active = eco != null && eco.IsMutagenicFrenzyActive;
+            if (_frenzyBannerObj.activeSelf != active)
+                _frenzyBannerObj.SetActive(active);
+            if (!active) return;
+
+            int sec = Mathf.CeilToInt(eco.MutagenicFrenzyRemaining);
+            int mins = sec / 60;
+            int remSec = sec % 60;
+            if (_frenzyBannerText != null)
+                _frenzyBannerText.text = $"FRENESÍ MUTAGÉNICO · x5 BIOMASA Y +50% NUTRIENTES · {mins}:{remSec:00}";
+            if (_frenzyProgressFill != null)
+                _frenzyProgressFill.fillAmount = Mathf.Clamp01(eco.MutagenicFrenzyRemaining / EconomyManager.MutagenicFrenzyDuration);
+            if (_frenzyBannerBorder != null)
+            {
+                float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7.2f);
+                _frenzyBannerBorder.color = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.MedusaMagenta, p);
+            }
+        }
+
         private void UpdateMutagenicNucleusUI()
         {
             EcosystemEventManager evt = EcosystemEventManager.Instance;
@@ -866,6 +946,7 @@ namespace Primordia.UI
         {
             float y = -18f;
             y = PositionTopBanner(_lethalBannerObj, y);
+            y = PositionTopBanner(_frenzyBannerObj, y);
             y = PositionTopBanner(_mutagenicBannerObj, y);
             y = PositionTopBanner(_eventBannerObj, y);
             y = PositionTopBanner(_milestoneToastObj, y);
@@ -1604,6 +1685,27 @@ namespace Primordia.UI
             _mutagenicBannerText.textWrappingMode = TextWrappingModes.NoWrap;
             _mutagenicBannerObj.SetActive(false);
 
+            // Banner Superior del Frenesi Mutagenico (x5 Biomasa / +50% densidad / 60s)
+            _frenzyBannerObj = CreateSciFiPanel("MutagenicFrenzyBanner", _hudScreen.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(640f, 52f),
+                out _frenzyBannerBorder, pivot: new Vector2(0.5f, 1f));
+            _frenzyBannerObj.GetComponent<Image>().color = new Color(0.11f, 0.04f, 0.12f, 0.92f);
+            _frenzyBannerText = CreateText("FrenzyBannerText", _frenzyBannerObj.transform,
+                "FRENESÍ MUTAGÉNICO · x5 BIOMASA Y +50% NUTRIENTES · 1:00",
+                13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(14f, -7f), new Vector2(612f, 24f), TextAlignmentOptions.Center);
+            _frenzyBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+            var frenzyBarBg = CreateRectImage("FrenzyBg", _frenzyBannerObj.transform,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -38f), new Vector2(604f, 6f),
+                new Color(0.12f, 0.04f, 0.14f, 0.95f), _solidSprite);
+            _frenzyProgressFill = CreateRectImage("FrenzyFill", frenzyBarBg.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                PrimordiaPalette.AnomalocarisGold, _solidSprite);
+            _frenzyProgressFill.type = Image.Type.Filled;
+            _frenzyProgressFill.fillMethod = Image.FillMethod.Horizontal;
+            _frenzyProgressFill.fillAmount = 1f;
+            _frenzyBannerObj.SetActive(false);
+
             _mutagenicCompassObj = CreateSciFiPanel("OffscreenMutagenicCompass", _hudScreen.transform,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(156f, 50f),
                 out _mutagenicCompassBorder, pivot: new Vector2(0.5f, 0.5f));
@@ -2172,7 +2274,7 @@ namespace Primordia.UI
             panel.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             border.color = PrimordiaPalette.UiAccentEmerald;
 
-            _codexHeaderText = CreateText("BichopediaHeader", panel.transform, "BICHOPEDIA EVOLUTIVA · 1 / 24 DESCUBIERTOS",
+            _codexHeaderText = CreateText("BichopediaHeader", panel.transform, "BICHOPEDIA EVOLUTIVA · 1 / 25 DESCUBIERTOS",
                 22f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(28f, -18f), new Vector2(760f, 32f), TextAlignmentOptions.Left);
 
@@ -2273,42 +2375,93 @@ namespace Primordia.UI
             {
                 CodexEntry entry = entries[i];
                 var rowGo = CreateSciFiPanel($"BichoRow_{entry.Id}", content.transform,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), Vector2.zero, new Vector2(1040f, 104f),
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), Vector2.zero, new Vector2(1040f, 118f),
                     out Image rBorder);
-                rowGo.AddComponent<LayoutElement>().preferredHeight = 104f;
+                rowGo.AddComponent<LayoutElement>().preferredHeight = 118f;
 
                 var emb = CreateRectImage("Emblem", rowGo.transform,
-                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(14f, 66f),
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(10f, 0f), new Vector2(8f, 78f),
                     PrimordiaPalette.UiAccentCyan, _accentVertSprite);
                 emb.rectTransform.pivot = new Vector2(0f, 0.5f);
 
+                Image portraitBg = null;
+                Image portraitGlow = null;
+                Image portraitImg = null;
+                TextMeshProUGUI lockedGlyph = null;
+                RectTransform guideStageRt = null;
+                var animNodes = new List<RectTransform>();
+                float textLeft = 128f;
+
+                if (!entry.IsAlwaysUnlocked)
+                {
+                    portraitBg = CreateRectImage("PortraitFrame", rowGo.transform,
+                        new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(26f, 0f), new Vector2(86f, 86f),
+                        new Color(0.02f, 0.055f, 0.085f, 0.94f), _glassPanelSprite);
+                    portraitBg.type = Image.Type.Sliced;
+                    portraitBg.rectTransform.pivot = new Vector2(0f, 0.5f);
+
+                    portraitGlow = CreateRectImage("PortraitGlow", portraitBg.transform,
+                        new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(78f, 78f),
+                        new Color(0.14f, 0.72f, 0.80f, 0.22f), _softOrbSprite);
+                    portraitGlow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+                    portraitImg = CreateRectImage("PortraitImage", portraitBg.transform,
+                        new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(76f, 76f),
+                        Color.white, _portraitLookup.TryGetValue(entry.Id, out Sprite sp) ? sp : _softOrbSprite);
+                    portraitImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                    portraitImg.preserveAspect = true;
+
+                    lockedGlyph = CreateText("LockedGlyph", portraitBg.transform, "?",
+                        28f, FontStyles.Bold, new Color(0.45f, 0.62f, 0.72f, 0.82f),
+                        Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+                    lockedGlyph.gameObject.SetActive(false);
+                }
+                else
+                {
+                    textLeft = 136f;
+                    var stageImg = CreateRectImage("GuideDiagramStage", rowGo.transform,
+                        new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(24f, 0f), new Vector2(96f, 84f),
+                        new Color(0.02f, 0.055f, 0.088f, 0.95f), _glassPanelSprite);
+                    stageImg.type = Image.Type.Sliced;
+                    stageImg.rectTransform.pivot = new Vector2(0f, 0.5f);
+                    guideStageRt = stageImg.rectTransform;
+                    BuildGuideDiagram(entry.Id, guideStageRt, animNodes);
+                }
+
                 var hTxt = CreateText("Header", rowGo.transform, entry.Title, 16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                    new Vector2(44f, -12f), new Vector2(600f, 24f), TextAlignmentOptions.Left);
+                    new Vector2(textLeft, -12f), new Vector2(680f - textLeft, 24f), TextAlignmentOptions.Left);
 
                 var roleBg = CreateRectImage("RoleBadgeBg", rowGo.transform,
-                    new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-16f, -10f), new Vector2(340f, 26f),
+                    new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-16f, -10f), new Vector2(360f, 26f),
                     new Color(0.08f, 0.22f, 0.18f, 0.92f), _glassPanelSprite);
                 roleBg.type = Image.Type.Sliced;
                 roleBg.rectTransform.pivot = new Vector2(1f, 1f);
-                var roleTxt = CreateText("RoleText", roleBg.transform, "NUTRIENTE", 12f, FontStyles.Bold, PrimordiaPalette.RoleFood,
+                var roleTxt = CreateText("RoleText", roleBg.transform, "NUTRIENTE", 11.5f, FontStyles.Bold, PrimordiaPalette.RoleFood,
                     Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
 
                 var bTxt = CreateText("Body", rowGo.transform, entry.ScientificFact, 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                     Vector2.zero, Vector2.zero, TextAlignmentOptions.TopLeft, Vector2.zero, Vector2.one);
-                SetEdgeOffsets(bTxt.rectTransform, 44f, 10f, -20f, -40f);
+                SetEdgeOffsets(bTxt.rectTransform, textLeft, 10f, -20f, -40f);
                 bTxt.textWrappingMode = TextWrappingModes.Normal;
 
-                _codexRows.Add(new CodexRowUI
+                var rowUi = new CodexRowUI
                 {
                     go = rowGo,
                     entry = entry,
                     borderImage = rBorder,
                     emblemImage = emb,
+                    portraitBgImage = portraitBg,
+                    portraitGlowImage = portraitGlow,
+                    portraitImage = portraitImg,
+                    lockedGlyphText = lockedGlyph,
+                    guideDiagramRoot = guideStageRt,
                     roleBgImage = roleBg,
                     roleText = roleTxt,
                     headerText = hTxt,
                     bodyText = bTxt
-                });
+                };
+                rowUi.guideAnimNodes.AddRange(animNodes);
+                _codexRows.Add(rowUi);
             }
 
             _bichopediaScreen.SetActive(false);
@@ -2404,7 +2557,11 @@ namespace Primordia.UI
             if (_demoStatLevelText != null) _demoStatLevelText.text = $"NVL {(eco != null ? eco.EraLevel : 45)}";
             if (_demoStatCodexText != null) _demoStatCodexText.text = $"{BiologicalCodex.DiscoveredCount} / {BiologicalCodex.TotalCount}";
             if (_demoStatDevouredText != null)
-                _demoStatDevouredText.text = $"{(PredatorManager.Instance != null ? PredatorManager.Instance.TotalDevoured : 0)}";
+            {
+                int devoured = PredatorManager.Instance != null ? PredatorManager.Instance.TotalDevoured : 0;
+                int leviathans = PredatorManager.Instance != null ? PredatorManager.Instance.TotalLeviathansDefeated : 0;
+                _demoStatDevouredText.text = leviathans > 0 ? $"{devoured} (+{leviathans} COL.)" : $"{devoured}";
+            }
         }
 
         private void RefreshCodexUI()
@@ -2436,6 +2593,7 @@ namespace Primordia.UI
             EconomyManager eco = EconomyManager.Instance;
             bool apexNow = eco != null && eco.IsApexFormInCurrentEra;
             int curEra = eco != null ? eco.CurrentScaleIndex : 1;
+            int curStage = eco != null ? eco.CurrentTaxonomicStage : 0;
 
             for (int i = 0; i < _codexRows.Count; i++)
             {
@@ -2446,6 +2604,9 @@ namespace Primordia.UI
                 if (!matchesTab) continue;
 
                 bool unlocked = BiologicalCodex.IsDiscovered(row.entry.Id);
+                if (row.portraitImage != null && _portraitLookup.TryGetValue(row.entry.Id, out Sprite bakedSprite))
+                    row.portraitImage.sprite = bakedSprite;
+
                 if (unlocked)
                 {
                     Color emblem = PrimordiaPalette.Hex(row.entry.EmblemHex);
@@ -2456,7 +2617,11 @@ namespace Primordia.UI
                     row.bodyText.text = row.entry.ScientificFact;
                     row.bodyText.color = PrimordiaPalette.UiTextPrimary;
 
-                    ResolveRoleTag(row.entry, apexNow, curEra, out string rLabel, out Color rColor);
+                    if (row.portraitImage != null) row.portraitImage.color = Color.white;
+                    if (row.portraitGlowImage != null) row.portraitGlowImage.color = new Color(emblem.r, emblem.g, emblem.b, 0.28f);
+                    if (row.lockedGlyphText != null) row.lockedGlyphText.gameObject.SetActive(false);
+
+                    ResolveRoleTag(row.entry, apexNow, curEra, curStage, out string rLabel, out Color rColor);
                     row.roleText.text = rLabel;
                     row.roleText.color = rColor;
                     row.roleBgImage.color = new Color(rColor.r * 0.16f, rColor.g * 0.16f, rColor.b * 0.16f, 0.94f);
@@ -2472,12 +2637,185 @@ namespace Primordia.UI
                     row.roleBgImage.color = new Color(0.08f, 0.12f, 0.15f, 0.80f);
                     row.bodyText.text = "Explora la arena, evoluciona tu organismo o avista nuevas criaturas para desbloquear esta ficha.";
                     row.bodyText.color = new Color(0.50f, 0.62f, 0.68f, 0.78f);
+
+                    if (row.portraitImage != null) row.portraitImage.color = new Color(0.04f, 0.07f, 0.10f, 0.96f);
+                    if (row.portraitGlowImage != null) row.portraitGlowImage.color = new Color(0.10f, 0.16f, 0.22f, 0.14f);
+                    if (row.lockedGlyphText != null) row.lockedGlyphText.gameObject.SetActive(true);
                 }
             }
-                    if (_bichopediaContentRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_bichopediaContentRect);
+            if (_bichopediaContentRect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(_bichopediaContentRect);
         }
 
-        private static void ResolveRoleTag(CodexEntry entry, bool apexNow, int curEra, out string label, out Color col)
+        private RectTransform CreateDiagramElement(string name, RectTransform parent, Vector2 anchoredPos, Vector2 size, Color color, Sprite sprite, float rotDeg = 0f)
+        {
+            var img = CreateRectImage(name, parent,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), anchoredPos, size, color, sprite);
+            img.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            img.rectTransform.localRotation = Quaternion.Euler(0f, 0f, rotDeg);
+            return img.rectTransform;
+        }
+
+        private void BuildGuideDiagram(string id, RectTransform stage, List<RectTransform> nodes)
+        {
+            nodes.Clear();
+            switch (id)
+            {
+                case "g_movement":
+                {
+                    CreateDiagramElement("Aura", stage, Vector2.zero, new Vector2(54f, 54f), new Color(0.10f, 0.88f, 0.82f, 0.22f), _softOrbSprite);
+                    nodes.Add(CreateDiagramElement("PlayerCore", stage, Vector2.zero, new Vector2(20f, 20f), PrimordiaPalette.S1BioCyan, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("MoteATP", stage, new Vector2(-24f, 16f), new Vector2(10f, 10f), PrimordiaPalette.S1BioCyan, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("MoteRNA", stage, new Vector2(26f, 10f), new Vector2(11f, 11f), PrimordiaPalette.S1BioEmerald, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("MotePlasmid", stage, new Vector2(-10f, -24f), new Vector2(10f, 10f), PrimordiaPalette.AnomalocarisGold, _solidSprite, 45f));
+                    break;
+                }
+                case "g_flow":
+                {
+                    CreateDiagramElement("TrackLine", stage, new Vector2(0f, -18f), new Vector2(72f, 3f), new Color(0.22f, 0.85f, 0.96f, 0.35f), _solidSprite);
+                    nodes.Add(CreateDiagramElement("Step0", stage, new Vector2(-26f, -8f), new Vector2(11f, 11f), PrimordiaPalette.S1BioCyan, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("Step1", stage, new Vector2(-9f, 0f), new Vector2(12f, 12f), PrimordiaPalette.S1BioEmerald, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("Step2", stage, new Vector2(9f, 9f), new Vector2(14f, 14f), PrimordiaPalette.ArchaeaLime, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("Peak", stage, new Vector2(27f, 18f), new Vector2(18f, 18f), PrimordiaPalette.AnomalocarisGold, _softOrbSprite));
+                    break;
+                }
+                case "g_dash":
+                {
+                    CreateDiagramElement("ArcTrack", stage, new Vector2(0f, -20f), new Vector2(62f, 5f), new Color(0.18f, 0.82f, 0.45f, 0.45f), _solidSprite);
+                    nodes.Add(CreateDiagramElement("Wake0", stage, new Vector2(-28f, 2f), new Vector2(10f, 10f), new Color(0.30f, 1f, 0.65f, 0.40f), _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("Wake1", stage, new Vector2(-12f, 2f), new Vector2(15f, 13f), new Color(0.30f, 1f, 0.65f, 0.70f), _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("DashBody", stage, new Vector2(6f, 2f), new Vector2(20f, 16f), PrimordiaPalette.S1BioEmerald, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("ProwArrow", stage, new Vector2(24f, 2f), new Vector2(22f, 22f), PrimordiaPalette.ArchaeaTurquoise, _arrowSprite, -90f));
+                    break;
+                }
+                case "g_vortex":
+                {
+                    nodes.Add(CreateDiagramElement("OuterRing", stage, Vector2.zero, new Vector2(56f, 56f), new Color(1.0f, 0.29f, 0.85f, 0.30f), _softOrbSprite));
+                    CreateDiagramElement("HollowCenter", stage, Vector2.zero, new Vector2(18f, 18f), new Color(0.02f, 0.055f, 0.085f, 0.96f), _softOrbSprite);
+                    nodes.Add(CreateDiagramElement("Arm0", stage, new Vector2(20f, 0f), new Vector2(11f, 11f), PrimordiaPalette.MedusaMagenta, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("Arm1", stage, new Vector2(0f, 20f), new Vector2(11f, 11f), PrimordiaPalette.DiatomAqua, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("Arm2", stage, new Vector2(-20f, 0f), new Vector2(11f, 11f), PrimordiaPalette.MedusaPink, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("Arm3", stage, new Vector2(0f, -20f), new Vector2(11f, 11f), PrimordiaPalette.DiatomAqua, _softOrbSprite));
+                    break;
+                }
+                case "g_mutagenic":
+                {
+                    nodes.Add(CreateDiagramElement("NucleusGlow", stage, Vector2.zero, new Vector2(36f, 36f), new Color(1.0f, 0.42f, 0.95f, 0.35f), _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("NucleusCrystal", stage, Vector2.zero, new Vector2(18f, 18f), PrimordiaPalette.AnomalocarisGold, _solidSprite, 45f));
+                    nodes.Add(CreateDiagramElement("PlayerRunner", stage, new Vector2(-29f, -12f), new Vector2(14f, 14f), PrimordiaPalette.S1BioEmerald, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("LeviathanRacer", stage, new Vector2(28f, 12f), new Vector2(22f, 22f), PrimordiaPalette.Leviathan1Rib, _arrowSprite, 120f));
+                    break;
+                }
+                case "g_predators":
+                {
+                    nodes.Add(CreateDiagramElement("ThreatFang", stage, new Vector2(22f, 4f), new Vector2(24f, 24f), PrimordiaPalette.PredatorCrimson, _arrowSprite, 90f));
+                    nodes.Add(CreateDiagramElement("ApexHero", stage, new Vector2(-22f, 4f), new Vector2(22f, 22f), PrimordiaPalette.AnomalocarisGold, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("LootOrbA", stage, new Vector2(0f, 14f), new Vector2(9f, 9f), PrimordiaPalette.AnomalocarisGold, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("LootOrbB", stage, new Vector2(0f, -14f), new Vector2(9f, 9f), PrimordiaPalette.S1BioCyan, _softOrbSprite));
+                    break;
+                }
+                default: // g_lethal
+                {
+                    nodes.Add(CreateDiagramElement("HazardHalo", stage, Vector2.zero, new Vector2(68f, 68f), new Color(0.96f, 0.24f, 0.36f, 0.30f), _softOrbSprite));
+                    CreateDiagramElement("SafeSanctuary", stage, Vector2.zero, new Vector2(38f, 38f), new Color(0.04f, 0.20f, 0.24f, 0.92f), _softOrbSprite);
+                    nodes.Add(CreateDiagramElement("RespawnCore", stage, Vector2.zero, new Vector2(16f, 16f), PrimordiaPalette.S1BioEmerald, _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("ReturnArrow", stage, new Vector2(22f, 10f), new Vector2(16f, 16f), PrimordiaPalette.UiAccentAmber, _arrowSprite, 115f));
+                    break;
+                }
+            }
+        }
+
+        private void UpdateGuideDiagrams()
+        {
+            if (_bichopediaScreen == null || !_bichopediaScreen.activeSelf || _selectedBichopediaCategory != BichopediaCategory.Guide)
+                return;
+
+            float t = Time.unscaledTime;
+            for (int i = 0; i < _codexRows.Count; i++)
+            {
+                CodexRowUI row = _codexRows[i];
+                if (row.entry == null || row.entry.CategoryEnum != BichopediaCategory.Guide || row.guideAnimNodes.Count == 0)
+                    continue;
+
+                switch (row.entry.Id)
+                {
+                    case "g_movement":
+                    {
+                        float beat = 1f + 0.10f * Mathf.Sin(t * 3.4f);
+                        row.guideAnimNodes[0].localScale = Vector3.one * beat;
+                        for (int n = 1; n < row.guideAnimNodes.Count; n++)
+                        {
+                            float p = Mathf.Repeat(t * 0.55f + (n - 1) * 0.33f, 1f);
+                            float r = Mathf.Lerp(28f, 7f, p);
+                            float ang = n * 2.1f + p * 2.4f;
+                            row.guideAnimNodes[n].anchoredPosition = new Vector2(Mathf.Cos(ang) * r, Mathf.Sin(ang) * r * 0.78f);
+                            row.guideAnimNodes[n].localScale = Vector3.one * Mathf.Lerp(1.1f, 0.45f, p);
+                        }
+                        break;
+                    }
+                    case "g_flow":
+                    {
+                        for (int n = 0; n < row.guideAnimNodes.Count; n++)
+                        {
+                            float s = 0.88f + 0.26f * Mathf.Max(0f, Mathf.Sin(t * 4.2f - n * 0.75f));
+                            row.guideAnimNodes[n].localScale = Vector3.one * s;
+                        }
+                        break;
+                    }
+                    case "g_dash":
+                    {
+                        float surge = Mathf.Sin(t * 4.2f) * 5f;
+                        row.guideAnimNodes[0].anchoredPosition = new Vector2(-28f + surge * 0.4f, 2f);
+                        row.guideAnimNodes[1].anchoredPosition = new Vector2(-12f + surge * 0.65f, 2f);
+                        row.guideAnimNodes[2].anchoredPosition = new Vector2(6f + surge, 2f);
+                        row.guideAnimNodes[3].anchoredPosition = new Vector2(24f + surge * 1.18f, 2f);
+                        break;
+                    }
+                    case "g_vortex":
+                    {
+                        float ringPulse = 0.92f + 0.14f * Mathf.Sin(t * 3.2f);
+                        row.guideAnimNodes[0].localScale = Vector3.one * ringPulse;
+                        float shrink = 14f + 10f * (0.5f + 0.5f * Mathf.Cos(t * 2.8f));
+                        for (int n = 1; n < row.guideAnimNodes.Count; n++)
+                        {
+                            float ang = t * 3.0f + (n - 1) * (Mathf.PI * 0.5f);
+                            row.guideAnimNodes[n].anchoredPosition = new Vector2(Mathf.Cos(ang) * shrink, Mathf.Sin(ang) * shrink);
+                        }
+                        break;
+                    }
+                    case "g_mutagenic":
+                    {
+                        float pulse = 0.90f + 0.18f * Mathf.Sin(t * 4.5f);
+                        row.guideAnimNodes[0].localScale = Vector3.one * pulse;
+                        row.guideAnimNodes[1].localRotation = Quaternion.Euler(0f, 0f, 45f + t * 55f);
+                        float osc = 0.5f + 0.5f * Mathf.Sin(t * 2.5f);
+                        row.guideAnimNodes[2].anchoredPosition = Vector2.Lerp(new Vector2(-31f, -14f), new Vector2(-12f, -4f), osc);
+                        row.guideAnimNodes[3].anchoredPosition = Vector2.Lerp(new Vector2(31f, 14f), new Vector2(14f, 6f), osc);
+                        break;
+                    }
+                    case "g_predators":
+                    {
+                        float jiggle = Mathf.Sin(t * 4.0f) * 3f;
+                        row.guideAnimNodes[0].anchoredPosition = new Vector2(22f - jiggle, 4f);
+                        row.guideAnimNodes[1].anchoredPosition = new Vector2(-22f + jiggle, 4f);
+                        float orbY = 12f + 4f * Mathf.Sin(t * 3.4f);
+                        row.guideAnimNodes[2].anchoredPosition = new Vector2(0f, orbY);
+                        row.guideAnimNodes[3].anchoredPosition = new Vector2(0f, -orbY);
+                        break;
+                    }
+                    default: // g_lethal
+                    {
+                        float danger = 0.94f + 0.08f * Mathf.Sin(t * 5.0f);
+                        row.guideAnimNodes[0].localScale = Vector3.one * danger;
+                        row.guideAnimNodes[1].localScale = Vector3.one * (0.92f + 0.16f * Mathf.Sin(t * 3.2f));
+                        float p = Mathf.Repeat(t * 0.75f, 1f);
+                        row.guideAnimNodes[2].anchoredPosition = Vector2.Lerp(new Vector2(26f, 14f), new Vector2(6f, 3f), p);
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static void ResolveRoleTag(CodexEntry entry, bool apexNow, int curEra, int taxonomicStage, out string label, out Color col)
         {
             switch (entry.Role)
             {
@@ -2516,8 +2854,24 @@ namespace Primordia.UI
                     }
                     return;
                 default:
-                    label = "AMENAZA COLOSAL · SOLO ESQUIVAR";
-                    col = PrimordiaPalette.RoleColossal;
+                    if (entry.Id == "l2_eurypterid_colossus")
+                    {
+                        if (curEra >= 2 && taxonomicStage >= 2)
+                        {
+                            label = "COLOSO DAÑABLE (SHIFT / ESPACIO / SIMBIONTES)";
+                            col = PrimordiaPalette.AnomalocarisGold;
+                        }
+                        else
+                        {
+                            label = "AMENAZA COLOSAL · DAÑABLE EN FORMAS AVANZADAS";
+                            col = PrimordiaPalette.RoleColossal;
+                        }
+                    }
+                    else
+                    {
+                        label = "AMENAZA COLOSAL · SOLO ESQUIVAR";
+                        col = PrimordiaPalette.RoleColossal;
+                    }
                     return;
             }
         }
@@ -2581,7 +2935,7 @@ namespace Primordia.UI
                 {
                     ShowCelebrationToast(
                         "NUEVA HABILIDAD ADQUIRIDA: IMPULSO FLAGELAR [SHIFT]",
-                        "Estela hidrodinámica mejorable hasta Nvl 10 desde tus puntos de nivel · Empuje a Nvl 7+.",
+                        "Estela hidrodinámica potenciable con Núcleos Mutagénicos; al evolucionar genera proa capaz de empujar depredadores.",
                         PrimordiaPalette.UiAccentEmerald);
                 }
             }

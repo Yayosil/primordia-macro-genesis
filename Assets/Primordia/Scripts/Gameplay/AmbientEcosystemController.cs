@@ -173,7 +173,7 @@ namespace Primordia.Gameplay
             for (int s = 0; s < SchoolCount; s++)
             {
                 float ang = (s / (float)SchoolCount) * Mathf.PI * 2f;
-                float dist = (s == 0 || s == 3) ? UnityEngine.Random.Range(3.8f, 6.4f) : Mathf.Lerp(5.5f, maxR, (s % 2 == 0) ? 0.45f : 0.82f);
+                float dist = (s == 0 || s == 3) ? UnityEngine.Random.Range(2.6f, 4.6f) : Mathf.Lerp(5.5f, maxR, (s % 2 == 0) ? 0.45f : 0.82f);
                 _schoolCenters[s] = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight + 0.18f, Mathf.Sin(ang) * dist);
             }
 

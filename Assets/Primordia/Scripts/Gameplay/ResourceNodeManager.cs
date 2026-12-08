@@ -66,13 +66,26 @@ namespace Primordia.Gameplay
             public int appliedVisualTier = -1;
         }
 
-        private const int PoolSize = 220;
+        private const int PoolSize = 340;
         private const int MaxAllies = 14;
         private const int MaxFilaments = 24;
 
         private readonly List<PooledNode> _nodes = new List<PooledNode>(PoolSize);
         private readonly List<SymbioticAlly> _allies = new List<SymbioticAlly>(MaxAllies);
         private readonly List<LineRenderer> _suctionFilaments = new List<LineRenderer>(MaxFilaments);
+
+        [SerializeField] private Mesh sporeMesh;
+        [SerializeField] private Mesh lipidMesh;
+        [SerializeField] private Mesh rnaHelixMesh;
+        [SerializeField] private Mesh crystalMesh;
+        [SerializeField] private Mesh flagellumMesh;
+        [SerializeField] private Mesh tardigradeMesh;
+        [SerializeField] private Mesh jellyBellMesh;
+        [SerializeField] private Mesh mantaMesh;
+        [SerializeField] private Material nodeMaterial;
+        [SerializeField] private Material mantaMaterial;
+        [SerializeField] private Material haloSoftMaterial;
+        [SerializeField] private Material trailMaterial;
 
         private Mesh _sporeMesh;
         private Mesh _lipidMesh;
@@ -83,7 +96,6 @@ namespace Primordia.Gameplay
         private Mesh _jellyBellMesh;
         private Mesh _mantaMesh;
         private Material _nodeMaterial;
-        [SerializeField] private Material mantaMaterial;
         private Material _mantaMaterial;
         private Material _haloSoftMaterial;
         private Material _trailMaterial;
@@ -108,35 +120,34 @@ namespace Primordia.Gameplay
         }
 
         public void InitializeAssets(
-            Mesh sporeMesh,
-            Mesh lipidMesh,
-            Mesh rnaHelixMesh,
-            Mesh crystalMesh,
-            Mesh flagellumMesh,
-            Mesh tardigradeMesh,
-            Mesh jellyBellMesh,
-            Mesh mantaMesh,
+            Mesh spMesh,
+            Mesh lipMesh,
+            Mesh rnaMesh,
+            Mesh crysMesh,
+            Mesh flagMesh,
+            Mesh tardMesh,
+            Mesh jellyMesh,
+            Mesh mantMesh,
             Material nodeMat,
-            Material mantaMat = null)
+            Material mantaMat = null,
+            Material haloMat = null,
+            Material trailMat = null)
         {
-            _sporeMesh = sporeMesh;
-            _lipidMesh = lipidMesh;
-            _rnaHelixMesh = rnaHelixMesh;
-            _crystalMesh = crystalMesh;
-            _flagellumMesh = flagellumMesh;
-            _tardigradeMesh = tardigradeMesh;
-            _jellyBellMesh = jellyBellMesh;
-            _mantaMesh = mantaMesh;
-            _nodeMaterial = nodeMat;
-            if (mantaMat != null)
-            {
-                mantaMaterial = mantaMat;
-                _mantaMaterial = mantaMat;
-            }
-            else if (mantaMaterial != null)
-            {
-                _mantaMaterial = mantaMaterial;
-            }
+            sporeMesh = spMesh; _sporeMesh = spMesh;
+            lipidMesh = lipMesh; _lipidMesh = lipMesh;
+            rnaHelixMesh = rnaMesh; _rnaHelixMesh = rnaMesh;
+            crystalMesh = crysMesh; _crystalMesh = crysMesh;
+            flagellumMesh = flagMesh; _flagellumMesh = flagMesh;
+            tardigradeMesh = tardMesh; _tardigradeMesh = tardMesh;
+            jellyBellMesh = jellyMesh; _jellyBellMesh = jellyMesh;
+            mantaMesh = mantMesh; _mantaMesh = mantMesh;
+            nodeMaterial = nodeMat; _nodeMaterial = nodeMat;
+            if (mantaMat != null) { mantaMaterial = mantaMat; _mantaMaterial = mantaMat; }
+            else if (mantaMaterial != null) { _mantaMaterial = mantaMaterial; }
+            if (haloMat != null) { haloSoftMaterial = haloMat; _haloSoftMaterial = haloMat; }
+            else if (haloSoftMaterial != null) { _haloSoftMaterial = haloSoftMaterial; }
+            if (trailMat != null) { trailMaterial = trailMat; _trailMaterial = trailMat; }
+            else if (trailMaterial != null) { _trailMaterial = trailMaterial; }
             EnsureSupportMaterials();
             BuildPools();
         }
@@ -145,6 +156,10 @@ namespace Primordia.Gameplay
         {
             if (_mantaMaterial == null && mantaMaterial != null)
                 _mantaMaterial = mantaMaterial;
+            if (_haloSoftMaterial == null && haloSoftMaterial != null)
+                _haloSoftMaterial = haloSoftMaterial;
+            if (_trailMaterial == null && trailMaterial != null)
+                _trailMaterial = trailMaterial;
             if (_mantaMaterial == null)
             {
                 Shader org = Shader.Find("Primordia/MicrobeOrganism");
@@ -371,6 +386,16 @@ namespace Primordia.Gameplay
 
         private void EnsureInitializedFallback()
         {
+            if (_sporeMesh == null) _sporeMesh = sporeMesh;
+            if (_lipidMesh == null) _lipidMesh = lipidMesh;
+            if (_rnaHelixMesh == null) _rnaHelixMesh = rnaHelixMesh;
+            if (_crystalMesh == null) _crystalMesh = crystalMesh;
+            if (_flagellumMesh == null) _flagellumMesh = flagellumMesh;
+            if (_tardigradeMesh == null) _tardigradeMesh = tardigradeMesh;
+            if (_jellyBellMesh == null) _jellyBellMesh = jellyBellMesh;
+            if (_mantaMesh == null) _mantaMesh = mantaMesh;
+            if (_nodeMaterial == null) _nodeMaterial = nodeMaterial;
+
             if (_sporeMesh == null)
             {
                 var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -519,8 +544,13 @@ namespace Primordia.Gameplay
             if (_respawnTimer >= respawnInterval)
             {
                 _respawnTimer = 0f;
-                if (CountAmbientNodes() < maxNodes)
+                int curAmbient = CountAmbientNodes();
+                if (curAmbient < maxNodes)
+                {
                     TrySpawnOneNode();
+                    if (curAmbient < maxNodes * 0.74f && CountAmbientNodes() < maxNodes)
+                        TrySpawnOneNode();
+                }
             }
 
             SyncSymbioticAllies();
@@ -773,10 +803,10 @@ namespace Primordia.Gameplay
 
         private void SyncSymbioticAllies()
         {
-            int count = EconomyManager.Instance != null ? Mathf.Clamp(EconomyManager.Instance.SymbioticAllyCount, 0, MaxAllies) : 0;
-            int visualTier = count >= 10 ? 2 : (count >= 5 ? 1 : 0);
-            int key = _scaleIndex * 10 + visualTier;
-            float allyScale = _scaleIndex >= 2 ? (visualTier == 2 ? 1.15f : 0.95f) : (visualTier == 2 ? 0.88f : 0.72f);
+            EconomyManager eco = EconomyManager.Instance;
+            int count = eco != null ? Mathf.Clamp(eco.SymbioticAllyCount, 0, MaxAllies) : 0;
+            int colLvl = eco != null ? eco.SymbioticColonyLevel : 0;
+            int eraLvl = eco != null ? eco.EraLevel : 1;
 
             for (int i = 0; i < MaxAllies; i++)
             {
@@ -789,20 +819,41 @@ namespace Primordia.Gameplay
                     {
                         float ang = (i / (float)Mathf.Max(1, count)) * Mathf.PI * 2f;
                         float r = 2.8f;
-                        ally.go.transform.position = new Vector3(Mathf.Cos(ang) * r, _cfg.playPlaneHeight, Mathf.Sin(ang) * r);
+                        ally.go.transform.position = new Vector3(Mathf.Cos(ang) * r, _cfg.playPlaneHeight + 0.16f, Mathf.Sin(ang) * r);
                         ally.targetNodeIndex = -1;
                         if (ally.trail != null) ally.trail.Clear();
                     }
                 }
                 if (shouldBeActive)
                 {
+                    int speciesKind = ResolveAllySpeciesKind(i, colLvl, eraLvl);
+                    int key = _scaleIndex * 10 + speciesKind;
+                    float allyScale = _scaleIndex >= 2 ? (speciesKind == 2 ? 1.18f : 0.96f) : (speciesKind == 2 ? 0.90f : 0.74f);
                     if (ally.appliedVisualTier != key)
                     {
                         ally.appliedVisualTier = key;
-                        ApplyAllyEvolutionAppearance(ally, visualTier);
+                        ApplyAllyEvolutionAppearance(ally, speciesKind);
                     }
                     ally.go.transform.localScale = Vector3.one * allyScale;
                 }
+            }
+        }
+
+        private int ResolveAllySpeciesKind(int slotIndex, int colonyLvl, int eraLvl)
+        {
+            if (_scaleIndex == 1)
+            {
+                if (colonyLvl >= 10) return 2; // Todos Tardigrados
+                if (eraLvl >= 22 && slotIndex >= 1) return 2; // Progreso natural desbloquea Tardigrado en Forma 3
+                if (colonyLvl >= 5 || eraLvl >= 12) return 1;
+                return 0;
+            }
+            else
+            {
+                if (colonyLvl >= 10) return 2; // Todas Mantarrayas
+                if (eraLvl >= 15 && (slotIndex % 2 == 1 || colonyLvl >= 7)) return 2; // Mantarrayas nativas en Era II
+                if (eraLvl >= 3 || colonyLvl >= 4) return 1; // Micro-Medusas desde inicios de Era II
+                return 0;
             }
         }
 
@@ -880,23 +931,26 @@ namespace Primordia.Gameplay
         private void UpdateAllies(float dt, EconomyManager eco)
         {
             int count = eco != null ? eco.SymbioticAllyCount : 0;
-            int visualTier = count >= 10 ? 2 : (count >= 5 ? 1 : 0);
-            bool isManta = _scaleIndex >= 2 && visualTier >= 2;
-            bool isMicroMedusa = _scaleIndex >= 2 && visualTier == 1;
-            bool isTardigrade = _scaleIndex == 1 && visualTier >= 2;
-            float baseAllyScale = _scaleIndex >= 2 ? (visualTier == 2 ? 1.15f : 0.95f) : (visualTier == 2 ? 0.88f : 0.72f);
+            int colLvl = eco != null ? eco.SymbioticColonyLevel : 0;
+            int eraLvl = eco != null ? eco.EraLevel : 1;
 
             float resonanceSpeedMult = eco != null && eco.HasMilestonePrimordialResonance ? 1.25f : 1.0f;
-            float mantaMult = isManta ? 1.15f : 1.0f;
-            float allySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f * resonanceSpeedMult * mantaMult;
+            float baseAllySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.74f * resonanceSpeedMult;
             float allyAbsorbR = Mathf.Max(1.65f, (eco != null ? eco.AbsorptionRadius : 2.4f) * 0.48f);
             float resist = eco != null ? eco.ResistanceFactor : 0f;
             float pullSpeed = (eco != null ? eco.MagnetPullSpeed : 8.5f) * 0.9f;
 
-            for (int i = 0; i < _allies.Count; i++)
+            for (int i = 0; i < _allies.Count && i < count; i++)
             {
                 SymbioticAlly ally = _allies[i];
                 if (!ally.go.activeSelf) continue;
+
+                int speciesKind = ResolveAllySpeciesKind(i, colLvl, eraLvl);
+                bool isManta = _scaleIndex >= 2 && speciesKind >= 2;
+                bool isMicroMedusa = _scaleIndex >= 2 && speciesKind == 1;
+                bool isTardigrade = _scaleIndex == 1 && speciesKind >= 2;
+                float baseAllyScale = _scaleIndex >= 2 ? (speciesKind == 2 ? 1.18f : 0.96f) : (speciesKind == 2 ? 0.90f : 0.74f);
+                float allySpeed = baseAllySpeed * (isManta ? 1.15f : 1.0f);
 
                 Transform atf = ally.go.transform;
                 int targetIdx = ally.targetNodeIndex;
@@ -931,7 +985,7 @@ namespace Primordia.Gameplay
                 float tPhase = Time.time * ally.freqScale + ally.phase;
                 Vector3 nextPos = atf.position + moveDir * (allySpeed * dt);
                 float hoverAmp = isMicroMedusa ? 0.11f : 0.07f;
-                nextPos.y = _cfg.playPlaneHeight + Mathf.Sin(tPhase * 2.8f) * hoverAmp;
+                nextPos.y = _cfg.playPlaneHeight + 0.15f + Mathf.Sin(tPhase * 2.8f) * hoverAmp;
                 atf.position = nextPos;
 
                 if (moveDir.sqrMagnitude > 0.01f)
@@ -1021,7 +1075,8 @@ namespace Primordia.Gameplay
             PooledNode free = AcquireFreeNode();
             if (free == null) return;
 
-            float highTierBonus = EconomyManager.Instance != null ? EconomyManager.Instance.HighTierBonusProbability : 0f;
+            EconomyManager eco = EconomyManager.Instance;
+            float highTierBonus = eco != null ? eco.HighTierBonusProbability : 0f;
             float roll = UnityEngine.Random.value;
 
             int tier;
@@ -1047,11 +1102,18 @@ namespace Primordia.Gameplay
             }
 
             Vector3 pos;
-            float support = EconomyManager.Instance != null ? EconomyManager.Instance.AdaptiveFoodSupportMultiplier : 1.0f;
-            if (support > 1.05f && tier <= 2 && UnityEngine.Random.value < 0.35f && PlayerOrganismController.Instance != null)
+            float support = eco != null ? eco.AdaptiveFoodSupportMultiplier : 1.0f;
+            bool frenzy = eco != null && eco.IsMutagenicFrenzyActive;
+            float nearBias = _scaleIndex >= 2
+                ? ((support > 1.05f || frenzy) ? 0.65f : 0.52f)
+                : ((support > 1.05f || frenzy) ? 0.40f : 0.12f);
+
+            if (UnityEngine.Random.value < nearBias && PlayerOrganismController.Instance != null)
             {
                 Vector3 pp = PlayerOrganismController.Instance.transform.position;
-                float nearDist = UnityEngine.Random.Range(6.5f, 14.5f);
+                float minRing = _scaleIndex >= 2 ? 10.0f : 6.5f;
+                float maxRing = _scaleIndex >= 2 ? 36.0f : 14.5f;
+                float nearDist = UnityEngine.Random.Range(minRing, maxRing);
                 float nearAng = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                 pos = new Vector3(pp.x + Mathf.Cos(nearAng) * nearDist, _cfg.playPlaneHeight, pp.z + Mathf.Sin(nearAng) * nearDist);
                 float maxAllowedR = Mathf.Max(4f, _cfg.playableRadius - 1.5f);

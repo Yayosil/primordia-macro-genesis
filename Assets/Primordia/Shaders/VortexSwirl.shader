@@ -11,8 +11,8 @@ Shader "Primordia/VortexSwirl"
     }
     SubShader
     {
-        Tags { "RenderType" = "Transparent" "Queue" = "Transparent+6" "RenderPipeline" = "UniversalPipeline" }
-        Blend SrcAlpha One
+        Tags { "RenderType" = "Transparent" "Queue" = "Transparent+6" "RenderPipeline" = "UniversalPipeline" "IgnoreProjector" = "True" }
+        Blend SrcAlpha OneMinusSrcAlpha
         ZWrite Off
         Cull Off
 
@@ -64,24 +64,26 @@ Shader "Primordia/VortexSwirl"
                 float angle = atan2(centered.y, centered.x);
                 float phase = _Time.y * _SwirlSpeed + _Progress * 6.283185;
 
-                // Espiral logaritmica implosionando hacia el centro
+                // Espiral logaritmica implosionando hacia el centro + contra-espiral sutil
                 float spiralPhase = angle * _Arms - dist * 9.5 + phase;
-                float arms = pow(saturate(sin(spiralPhase) * 0.5 + 0.5), 1.65);
+                float arms = pow(max(0.0, saturate(sin(spiralPhase) * 0.5 + 0.5)), 2.0);
+                float counterPhase = angle * max(2.0, _Arms - 1.0) + dist * 6.5 - phase * 0.65;
+                float counterArms = pow(max(0.0, saturate(sin(counterPhase) * 0.5 + 0.5)), 2.4);
 
                 // Anillo fino exterior que contrae hacia el centro conforme avanza _Progress
-                float contractRadius = lerp(0.84, 0.08, _Progress);
-                float ringMask = exp(-pow((dist - contractRadius) * 14.0, 2.0));
+                float contractRadius = lerp(0.84, 0.14, _Progress);
+                float ringMask = exp(-pow(abs(dist - contractRadius) * 15.0, 2.0));
 
-                // Atenuacion suave en el nucleo para no quemar a blanco ni tapar al avatar
-                float centerHole = smoothstep(0.06, 0.22, dist);
-                float outerFade = 1.0 - smoothstep(0.76, 1.0, dist);
+                // Nucleo hueco y nitido para evitar mancha blanca y mantener al avatar visible
+                float centerHole = smoothstep(0.14, 0.34, dist);
+                float outerFade = 1.0 - smoothstep(0.74, 0.99, dist);
                 float envelope = sin(saturate(_Progress) * 3.14159265);
 
-                float intensity = (arms * 0.85 + ringMask * 1.10) * centerHole * outerFade * max(0.35, envelope);
-                float3 col = lerp(_PrimaryColor.rgb, _SecondaryColor.rgb, saturate(arms * 0.72 + dist * 0.30));
-                col = min(col * (1.05 + ringMask * 0.55), float3(1.55, 1.55, 1.55));
+                float intensity = (arms * 0.78 + counterArms * 0.42 + ringMask * 0.95) * centerHole * outerFade * max(0.32, envelope);
+                float3 col = lerp(_PrimaryColor.rgb, _SecondaryColor.rgb, saturate(arms * 0.65 + counterArms * 0.35 + dist * 0.25));
+                col = min(col * (1.02 + ringMask * 0.42 + arms * 0.22), float3(1.32, 1.32, 1.32));
 
-                float alpha = saturate(intensity * _Opacity);
+                float alpha = min(0.82, saturate(intensity * _Opacity));
                 return half4(col, alpha);
             }
             ENDHLSL

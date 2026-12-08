@@ -54,6 +54,13 @@ namespace Primordia.Visuals
             public Vector3 forward;
         }
 
+        [Header("Serialized VFX Assets (Build Safe)")]
+        [SerializeField] private Mesh discMesh;
+        [SerializeField] private Mesh cavitationMesh;
+        [SerializeField] private Material pulseMaterial;
+        [SerializeField] private Material vortexMaterial;
+        [SerializeField] private Material burstParticleMaterial;
+
         private readonly List<ActiveWave> _pool = new List<ActiveWave>();
         private readonly List<ActiveVortex> _vortexPool = new List<ActiveVortex>();
         private readonly List<ActiveCavitation> _cavitationPool = new List<ActiveCavitation>();
@@ -67,13 +74,22 @@ namespace Primordia.Visuals
         public const float VortexWavePhaseSeconds = 0.25f;
         public const float VortexImplosionEndSeconds = 1.10f;
 
+        public void InitializeAssets(Mesh disc, Mesh cavitation, Material pulseMat, Material vortexMat, Material burstMat)
+        {
+            discMesh = disc;
+            cavitationMesh = cavitation;
+            pulseMaterial = pulseMat;
+            vortexMaterial = vortexMat;
+            burstParticleMaterial = burstMat;
+        }
+
         private void Awake()
         {
             Instance = this;
-            _discMesh = ProceduralMeshFactory.CreateDiscMesh(1.0f, 64);
-            _cavitationMesh = ProceduralMeshFactory.CreateCavitationRingMesh(0.68f, 1.0f, 40);
-            _pulseShader = Shader.Find("Primordia/ShockwavePulse");
-            _vortexShader = Shader.Find("Primordia/VortexSwirl");
+            _discMesh = discMesh != null ? discMesh : ProceduralMeshFactory.CreateDiscMesh(1.0f, 64);
+            _cavitationMesh = cavitationMesh != null ? cavitationMesh : ProceduralMeshFactory.CreateCavitationRingMesh(0.68f, 1.0f, 40);
+            _pulseShader = pulseMaterial != null ? pulseMaterial.shader : Shader.Find("Primordia/ShockwavePulse");
+            _vortexShader = vortexMaterial != null ? vortexMaterial.shader : Shader.Find("Primordia/VortexSwirl");
             _fallbackShader = Shader.Find("Universal Render Pipeline/Unlit");
             BuildParticleBurst();
         }
@@ -118,15 +134,28 @@ namespace Primordia.Visuals
             colorLife.color = grad;
 
             var renderer = go.GetComponent<ParticleSystemRenderer>();
-            Shader spShader = Shader.Find("Primordia/SoftParticle");
-            if (spShader != null)
+            if (burstParticleMaterial != null)
             {
-                Material pMat = new Material(spShader);
-                pMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                Material pMat = new Material(burstParticleMaterial);
+                if (pMat.GetTexture("_BaseMap") == null)
+                    pMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
                 pMat.SetColor("_BaseColor", Color.white);
-                pMat.SetFloat("_HdrScale", 1.15f);
-                pMat.SetFloat("_MaxHdr", 1.45f);
+                pMat.SetFloat("_HdrScale", 1.12f);
+                pMat.SetFloat("_MaxHdr", 1.40f);
                 renderer.sharedMaterial = pMat;
+            }
+            else
+            {
+                Shader spShader = Shader.Find("Primordia/SoftParticle");
+                if (spShader != null)
+                {
+                    Material pMat = new Material(spShader);
+                    pMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                    pMat.SetColor("_BaseColor", Color.white);
+                    pMat.SetFloat("_HdrScale", 1.15f);
+                    pMat.SetFloat("_MaxHdr", 1.45f);
+                    renderer.sharedMaterial = pMat;
+                }
             }
         }
 
@@ -329,8 +358,10 @@ namespace Primordia.Visuals
             var mr = go.AddComponent<MeshRenderer>();
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            Material mat = _pulseShader != null ? new Material(_pulseShader) : (_fallbackShader != null ? new Material(_fallbackShader) : null);
-            if (mat != null && _pulseShader != null && mat.shader == _pulseShader)
+            Material mat = pulseMaterial != null
+                ? new Material(pulseMaterial)
+                : (_pulseShader != null ? new Material(_pulseShader) : (_fallbackShader != null ? new Material(_fallbackShader) : null));
+            if (mat != null && mat.HasProperty("_MaxHdr"))
                 mat.SetFloat("_MaxHdr", 1.45f);
             mr.sharedMaterial = mat;
             go.SetActive(false);
@@ -347,8 +378,8 @@ namespace Primordia.Visuals
         {
             float lvlT = (Mathf.Clamp(vortexLevel, 1, 10) - 1) / 9f;
             float r = Mathf.Max(2.5f, radius);
-            SpawnEtherealWave(worldPos, r * 1.05f, VortexWavePhaseSeconds + 0.14f, secondary, Mathf.Lerp(1.2f, 2.4f, lvlT));
-            SpawnEtherealWave(worldPos + Vector3.up * 0.03f, r * 0.82f, VortexWavePhaseSeconds, primary, 0f);
+            // Solo un anillo perimetral tenue para dejar protagonismo limpio a los brazos espirales y al nucleo hueco
+            SpawnEtherealWave(worldPos, r * 1.04f, VortexWavePhaseSeconds + 0.10f, secondary, Mathf.Lerp(1.0f, 1.9f, lvlT));
 
             ActiveVortex v = AcquireVortex();
             v.follow = follow;
@@ -423,7 +454,12 @@ namespace Primordia.Visuals
             mr.receiveShadows = false;
 
             Material mat = null;
-            if (_vortexShader != null)
+            if (vortexMaterial != null)
+            {
+                mat = new Material(vortexMaterial);
+                mat.SetFloat("_Opacity", 0.85f);
+            }
+            else if (_vortexShader != null)
             {
                 mat = new Material(_vortexShader);
                 mat.SetFloat("_Opacity", 0.85f);
@@ -653,7 +689,13 @@ namespace Primordia.Visuals
             mr.receiveShadows = false;
 
             Material mat;
-            if (_pulseShader != null)
+            if (pulseMaterial != null)
+            {
+                mat = new Material(pulseMaterial);
+                if (mat.HasProperty("_MaxHdr"))
+                    mat.SetFloat("_MaxHdr", 1.45f);
+            }
+            else if (_pulseShader != null)
             {
                 mat = new Material(_pulseShader);
                 mat.SetFloat("_MaxHdr", 1.45f);

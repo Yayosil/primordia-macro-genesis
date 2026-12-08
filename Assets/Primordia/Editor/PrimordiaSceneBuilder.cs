@@ -38,6 +38,7 @@ namespace Primordia.Editor
             EnsureFolder("Assets/Primordia/GeneratedTextures");
 
             ConfigurePcProjectSettings();
+            EnsureAllPrimordiaShadersAlwaysIncluded();
             ConfigureVolumeProfile();
 
             // 1. ScriptableObjects con identidades unicas por escala
@@ -120,10 +121,15 @@ namespace Primordia.Editor
             Mesh eurySegMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridSegmentMesh(0.56f, 0.42f), "Mesh_EurypteridSeg");
             Mesh euryPadMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridPaddleMesh(1.0f), "Mesh_EurypteridPaddle");
             Mesh dashProwMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDashProwArcMesh(1.12f, 128f, 1.32f), "Mesh_DashProwArc");
+            Mesh cavitationMesh = SaveMeshAsset(ProceduralMeshFactory.CreateCavitationRingMesh(0.68f, 1.0f, 40), "Mesh_CavitationRing");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Mesh sphereMesh = tmpSphere.GetComponent<MeshFilter>().sharedMesh;
             Object.DestroyImmediate(tmpSphere);
+
+            var tmpQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Mesh quadMesh = SaveMeshAsset(Object.Instantiate(tmpQuad.GetComponent<MeshFilter>().sharedMesh), "Mesh_Quad");
+            Object.DestroyImmediate(tmpQuad);
 
             // 3. Materiales URP y Custom HLSL
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
@@ -463,6 +469,32 @@ namespace Primordia.Editor
                 m.renderQueue = 2990;
             });
 
+            Material matHaloSoft = CreateOrUpdateMaterial("Mat_HaloSoft", softPartShader, m =>
+            {
+                m.SetTexture("_BaseMap", texSoftGlow);
+                m.SetColor("_BaseColor", new Color(PrimordiaPalette.S1BioCyan.r, PrimordiaPalette.S1BioCyan.g, PrimordiaPalette.S1BioCyan.b, 0.36f));
+                m.SetFloat("_HdrScale", 1.1f);
+                m.SetFloat("_MaxHdr", 1.38f);
+                m.SetFloat("_Softness", 3.6f);
+            });
+
+            Material matShockwavePulse = CreateOrUpdateMaterial("Mat_ShockwavePulse", Shader.Find("Primordia/ShockwavePulse"), m =>
+            {
+                m.SetColor("_Color", PrimordiaPalette.S1BioCyan);
+                m.SetFloat("_Alpha", 0.90f);
+                m.SetFloat("_MaxHdr", 1.45f);
+            });
+
+            Material matVortexSwirl = CreateOrUpdateMaterial("Mat_VortexSwirl", Shader.Find("Primordia/VortexSwirl"), m =>
+            {
+                m.SetColor("_PrimaryColor", PrimordiaPalette.DiatomAqua);
+                m.SetColor("_SecondaryColor", PrimordiaPalette.MedusaMagenta);
+                m.SetFloat("_Progress", 0.25f);
+                m.SetFloat("_Opacity", 0.85f);
+                m.SetFloat("_SwirlSpeed", 7.5f);
+                m.SetFloat("_Arms", 4.0f);
+            });
+
             // 4. Escena limpia
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -519,7 +551,7 @@ namespace Primordia.Editor
                 matParallaxSilhouette, matPuddleWater, matAlgaeGlow, matPetriBase, matPetriGlassLandmark, matDroplet, matBioParticle);
 
             // Jugador evolutivo (8 Formas Taxonomicas en Eras I y II)
-            BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, crystalMesh, auraDiscMesh,
+            PlayerOrganismController playerCtrl = BuildPlayerOrganism(bacillusMesh, flagellumMesh, sphereMesh, crystalMesh, auraDiscMesh,
                 diatomMesh, jellyBellMesh, nudiBodyMesh, nudiCerataMesh, anomBodyMesh, anomFinMesh, anomAppMesh,
                 dashProwMesh, matOrganism, matCuticle, matDiatomCrystal, matOrganicAura, matTrail, matBioParticle,
                 matPlayerBaseHalo, matDashProw, matDiegeticDashArc, matDiegeticVortexArc);
@@ -532,10 +564,10 @@ namespace Primordia.Editor
 
             var nodeMgr = managersGo.AddComponent<ResourceNodeManager>();
             nodeMgr.InitializeAssets(sphereMesh, bacillusMesh, rnaHelixMesh, crystalMesh, flagellumMesh,
-                tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism, matAbyssalManta);
+                tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism, matAbyssalManta, matHaloSoft, matTrail);
 
             var evtMgr = managersGo.AddComponent<EcosystemEventManager>();
-            evtMgr.InitializeAssets(cystMesh, auraDiscMesh, matOrganism, matOrganicAura);
+            evtMgr.InitializeAssets(cystMesh, auraDiscMesh, matOrganism, matOrganicAura, matBioParticle);
 
             var ambEco = managersGo.AddComponent<AmbientEcosystemController>();
             ambEco.InitializeAssets(benthicFilamentMesh, algaeMesh, seaAnemoneMesh, bacillusMesh, matBenthicFlora, matOrganism);
@@ -549,7 +581,8 @@ namespace Primordia.Editor
                 hydraBodyMesh, flagellumMesh, sphereMesh, auraDiscMesh,
                 levBellMesh, anomFinMesh,
                 euryHeadMesh, eurySegMesh, euryPadMesh,
-                matPredatorCrimson, matPredatorAmoeba, matLeviathanColossus, matLeviathanShadow, matLeviathanArea);
+                matPredatorCrimson, matPredatorAmoeba, matLeviathanColossus, matLeviathanShadow, matLeviathanArea,
+                matBioParticle, matOrganism, matTrail, quadMesh);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2);
@@ -562,10 +595,47 @@ namespace Primordia.Editor
             volCtrl.BindReferences(vol, mainCam, keyLight);
             volCtrl.SetScaleImmediate(scale1Cfg);
 
-            managersGo.AddComponent<ShockwavePulseEffect>();
+            var pulseFx = managersGo.AddComponent<ShockwavePulseEffect>();
+            pulseFx.InitializeAssets(auraDiscMesh, cavitationMesh, matShockwavePulse, matVortexSwirl, matBioParticle);
             managersGo.AddComponent<PrimordiaAudio>();
             managersGo.AddComponent<SaveSystem>();
-            managersGo.AddComponent<PrimordiaHUD>();
+            var hud = managersGo.AddComponent<PrimordiaHUD>();
+
+            var bakedPortraits = PrimordiaCodexIconBaker.BakeAllCodexIcons(playerCtrl, new CodexBakeAssets
+            {
+                sphereMesh = sphereMesh,
+                bacillusMesh = bacillusMesh,
+                flagellumMesh = flagellumMesh,
+                crystalMesh = crystalMesh,
+                rnaHelixMesh = rnaHelixMesh,
+                cystMesh = cystMesh,
+                tardigradeMesh = tardigradeMesh,
+                jellyBellMesh = jellyBellMesh,
+                mantaMesh = mantaMesh,
+                phageCapsidMesh = phageCapsidMesh,
+                phageSheathMesh = phageSheathMesh,
+                phageLegMesh = phageLegMesh,
+                amoebaCoreMesh = amoebaCoreMesh,
+                amoebaPodMesh = amoebaPodMesh,
+                chaetSegMesh = chaetSegMesh,
+                chaetFinSegMesh = chaetFinSegMesh,
+                chaetJawMesh = chaetJawMesh,
+                hydraBodyMesh = hydraBodyMesh,
+                levBellMesh = levBellMesh,
+                anomFinMesh = anomFinMesh,
+                euryHeadMesh = euryHeadMesh,
+                eurySegMesh = eurySegMesh,
+                euryPadMesh = euryPadMesh,
+                matOrganism = matOrganism,
+                matCuticle = matCuticle,
+                matDiatomCrystal = matDiatomCrystal,
+                matAbyssalManta = matAbyssalManta,
+                matPredatorCrimson = matPredatorCrimson,
+                matPredatorAmoeba = matPredatorAmoeba,
+                matLeviathanColossus = matLeviathanColossus
+            });
+            hud.SetBakedCodexPortraits(bakedPortraits);
+            EditorUtility.SetDirty(hud);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
@@ -1483,6 +1553,57 @@ namespace Primordia.Editor
                 }
                 if (pcLevel >= 0)
                     QualitySettings.SetQualityLevel(pcLevel, true);
+            }
+        }
+
+        private static void EnsureAllPrimordiaShadersAlwaysIncluded()
+        {
+            Object[] gsObjects = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+            if (gsObjects == null || gsObjects.Length == 0) return;
+
+            Object gsObj = gsObjects[0];
+            var so = new SerializedObject(gsObj);
+            SerializedProperty prop = so.FindProperty("m_AlwaysIncludedShaders");
+            if (prop == null || !prop.isArray) return;
+
+            var existing = new HashSet<Shader>();
+            for (int i = 0; i < prop.arraySize; i++)
+            {
+                var sh = prop.GetArrayElementAtIndex(i).objectReferenceValue as Shader;
+                if (sh != null) existing.Add(sh);
+            }
+
+            var toEnsure = new List<Shader>();
+            string[] shaderGuids = AssetDatabase.FindAssets("t:Shader", new[] { "Assets/Primordia/Shaders" });
+            for (int i = 0; i < shaderGuids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(shaderGuids[i]);
+                Shader sh = AssetDatabase.LoadAssetAtPath<Shader>(path);
+                if (sh != null) toEnsure.Add(sh);
+            }
+            Shader urpUnlit = Shader.Find("Universal Render Pipeline/Unlit");
+            if (urpUnlit != null) toEnsure.Add(urpUnlit);
+            Shader spritesDefault = Shader.Find("Sprites/Default");
+            if (spritesDefault != null) toEnsure.Add(spritesDefault);
+
+            int added = 0;
+            for (int i = 0; i < toEnsure.Count; i++)
+            {
+                Shader sh = toEnsure[i];
+                if (sh == null || existing.Contains(sh)) continue;
+                int idx = prop.arraySize;
+                prop.InsertArrayElementAtIndex(idx);
+                prop.GetArrayElementAtIndex(idx).objectReferenceValue = sh;
+                existing.Add(sh);
+                added++;
+            }
+
+            if (added > 0)
+            {
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(gsObj);
+                AssetDatabase.SaveAssets();
+                Debug.Log($"[PRIMORDIA] Añadidos {added} shaders a m_AlwaysIncludedShaders (total={prop.arraySize}).");
             }
         }
 

@@ -35,6 +35,7 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh drainRingMesh;
         [SerializeField] private Material cystMaterial;
         [SerializeField] private Material drainRingMaterial;
+        [SerializeField] private Material sporeParticleMaterial;
 
         private GameObject _cystGo;
         private MeshRenderer _cystMr;
@@ -161,12 +162,13 @@ namespace Primordia.Gameplay
                 Instance = null;
         }
 
-        public void InitializeAssets(Mesh cystM, Mesh ringM, Material cystMat, Material ringMat)
+        public void InitializeAssets(Mesh cystM, Mesh ringM, Material cystMat, Material ringMat, Material sporeMat = null)
         {
             cystMesh = cystM;
             drainRingMesh = ringM;
             cystMaterial = cystMat;
             drainRingMaterial = ringMat;
+            if (sporeMat != null) sporeParticleMaterial = sporeMat;
             EnsureVisuals();
         }
 
@@ -238,17 +240,18 @@ namespace Primordia.Gameplay
                 vel.enabled = true;
                 vel.y = 1.65f;
                 var psr = spGo.GetComponent<ParticleSystemRenderer>();
+                if (_mutagenicSporeMat == null && sporeParticleMaterial != null)
+                    _mutagenicSporeMat = sporeParticleMaterial;
                 if (_mutagenicSporeMat == null)
                 {
                     Shader spShader = Shader.Find("Primordia/SoftParticle");
                     if (spShader != null)
                     {
                         _mutagenicSporeMat = new Material(spShader);
-                        Texture2D softGlow = Resources.FindObjectsOfTypeAll<Texture2D>() is Texture2D[] texs
-                            ? System.Array.Find(texs, t => t != null && t.name == "Tex_SoftGlowCircle")
-                            : null;
-                        if (softGlow != null) _mutagenicSporeMat.SetTexture("_MainTex", softGlow);
-                        _mutagenicSporeMat.SetFloat("_SoftAlpha", 0.92f);
+                        _mutagenicSporeMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                        _mutagenicSporeMat.SetColor("_BaseColor", Color.white);
+                        _mutagenicSporeMat.SetFloat("_HdrScale", 1.15f);
+                        _mutagenicSporeMat.SetFloat("_MaxHdr", 1.45f);
                     }
                 }
                 if (_mutagenicSporeMat != null) psr.sharedMaterial = _mutagenicSporeMat;
@@ -446,10 +449,11 @@ namespace Primordia.Gameplay
                 }
                 else
                 {
-                    eco.GrantMutagenicMaxFallbackReward();
+                    eco.ActivateMutagenicFrenzy();
+                    PrimordiaAudio.Instance?.PlayMutagenicFrenzyStart();
                     MutagenicBannerRequested?.Invoke(
-                        "NÚCLEO MUTAGÉNICO ABSORBIDO",
-                        "Habilidades al máximo · +XP masiva y Flujo Metabólico x2.5",
+                        "¡FRENESÍ MUTAGÉNICO ACTIVADO! · BIOMASA x5",
+                        "Multiplicador x5 y densidad extrema de nutrientes en el ecosistema durante 1 minuto.",
                         PrimordiaPalette.AnomalocarisGold);
                 }
                 return;
@@ -481,10 +485,11 @@ namespace Primordia.Gameplay
             }
             else
             {
-                eco.GrantMutagenicMaxFallbackReward();
+                eco.ActivateMutagenicFrenzy();
+                PrimordiaAudio.Instance?.PlayMutagenicFrenzyStart();
                 MutagenicBannerRequested?.Invoke(
-                    "NÚCLEO MUTAGÉNICO ABSORBIDO",
-                    "Habilidades al máximo · +XP masiva y Flujo Metabólico x2.5",
+                    "¡FRENESÍ MUTAGÉNICO ACTIVADO! · BIOMASA x5",
+                    "Habilidades al máximo · Multiplicador x5 y densidad extrema durante 1 minuto.",
                     PrimordiaPalette.AnomalocarisGold);
             }
         }
@@ -501,7 +506,7 @@ namespace Primordia.Gameplay
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(_mutagenicPos, PrimordiaPalette.Hex("#FF4AD8"));
             MutagenicBannerRequested?.Invoke(
                 "UN LEVIATÁN DEVORÓ EL NÚCLEO MUTAGÉNICO",
-                "Sobrecarga temporal abisal (~4s) · Próximo ciclo reinicia al 20%",
+                "El coloso gana sobrecarga temporal mientras otro núcleo se gesta en el ecosistema.",
                 PrimordiaPalette.PredatorCrimson);
             return true;
         }

@@ -65,6 +65,9 @@ namespace Primordia.Audio
         private AudioClip _mutagenicPickupClip;
         private AudioClip _leviathanDevourMutagenicClip;
         private AudioClip _demoEndFanfareClip;
+        private AudioClip _mutagenicFrenzyClip;
+        private AudioClip _leviathanDamageClip;
+        private AudioClip _leviathanDefeatedClip;
         private float _lastPopTime;
         private float _lastAllyPopTime;
 
@@ -371,6 +374,27 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_demoEndFanfareClip, 0.92f * sfxVolume);
         }
 
+        public void PlayMutagenicFrenzyStart()
+        {
+            if (_muted || _sfxSource == null || _mutagenicFrenzyClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_mutagenicFrenzyClip, 0.96f * sfxVolume);
+        }
+
+        public void PlayLeviathanDamageHit()
+        {
+            if (_muted || _sfxSource == null || _leviathanDamageClip == null) return;
+            _sfxSource.pitch = Random.Range(0.92f, 1.08f);
+            _sfxSource.PlayOneShot(_leviathanDamageClip, 0.88f * sfxVolume);
+        }
+
+        public void PlayLeviathanDefeated()
+        {
+            if (_muted || _sfxSource == null || _leviathanDefeatedClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_leviathanDefeatedClip, 0.98f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -413,6 +437,9 @@ namespace Primordia.Audio
             _mutagenicPickupClip = CreateHarmonicPad("Primordia_MutagenicPickup", sr, new[] { 392.00f, 523.25f, 659.25f, 783.99f }, 0.72f);
             _leviathanDevourMutagenicClip = CreateLeviathanCallClip("Primordia_LeviathanMutagenicDevour", sr, 1.55f);
             _demoEndFanfareClip = CreateHarmonicPad("Primordia_DemoEndFanfare", sr, new[] { 261.63f, 329.63f, 392.00f, 523.25f, 659.25f }, 1.65f);
+            _mutagenicFrenzyClip = CreateHarmonicPad("Primordia_MutagenicFrenzy", sr, new[] { 392.00f, 523.25f, 659.25f, 783.99f, 1046.50f }, 1.25f);
+            _leviathanDamageClip = CreateLiquidPulse("Primordia_LeviathanHit", sr, 0.22f, 160f, 52f, 0.86f);
+            _leviathanDefeatedClip = CreateCystBurstShower("Primordia_LeviathanDefeated", sr, 1.45f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)

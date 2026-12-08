@@ -66,7 +66,7 @@ namespace Primordia.Core
 
     /// <summary>
     /// BICHOPEDIA de PRIMORDIA: Macro-Genesis (extensible a futuras Eras).
-    /// Registro interactivo categorizado (24 entradas iniciales en Eras I y II) con indicador ecologico de comida/aliado/amenaza y estado de novedades sin leer.
+    /// Registro interactivo categorizado (25 especies y nutrientes + 7 fichas de guia) con indicador ecologico de comida/aliado/amenaza y estado de novedades sin leer.
     /// </summary>
     public static class BiologicalCodex
     {
@@ -122,7 +122,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "f_cyst", "Quiste Nutritivo / Nódulo Algal", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#FFA8F2",
-                "Evento periódico rico en XP concentrada: acércate 3 segundos para drenarlo y provocar una lluvia de nutrientes."),
+                "Evento periódico rico en XP concentrada: mantente cerca unos instantes para drenarlo y provocar una lluvia de nutrientes."),
             new CodexEntry(
                 "f_spore_current", "Corriente de Esporas", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#38BDF8",
@@ -130,7 +130,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "f_mutagenic_nucleus", "Núcleo Mutagénico", "ERA I–II", 0, BichopediaCategory.Food, "COMIDA Y NUTRIENTES",
                 EcologicalRole.FoodNutrient, "#FF6BF2",
-                "Cristal bioenergético dorado-magenta que aparece cada 30s con probabilidad creciente (10% → 80%). Recógelo antes que los Leviatanes para mejorar tus habilidades activas."),
+                "Cristal bioenergético dorado-magenta que emerge periódicamente en la arena. Recógelo antes que los Leviatanes para potenciar tus habilidades activas o desatar un Frenesí Mutagénico si ya están al máximo."),
 
             // 3. SIMBIONTES (5 aliados y fauna inofensiva)
             new CodexEntry(
@@ -148,7 +148,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "a_manta", "Mantarrayas Abisales", "ERA II", 2, BichopediaCategory.Symbionts, "SIMBIONTES",
                 EcologicalRole.HarmlessAlly, "#4CFFFC",
-                "Simbiontes filtradores rápidos en nivel alto de Enjambre Colonial; barren amplios arcos de ARN y Plásmidos."),
+                "Simbiontes filtradores veloces propios de la madurez en Era II; barren amplios arcos recogiendo nutrientes y erosionando amenazas cercanas."),
             new CodexEntry(
                 "a_plankton", "Micro-Plancton Ambiental", "ERA I–II", 0, BichopediaCategory.Symbionts, "SIMBIONTES",
                 EcologicalRole.HarmlessAlly, "#4DFF88",
@@ -176,11 +176,11 @@ namespace Primordia.Core
             new CodexEntry(
                 "l1_metazoan_colossus", "Coloso Metazoo", "ERA I", 1, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#FF4AD8",
-                "Anticipo vivo de la Era II: medusa monumental con costillas luminosas y descarga orgánica bioeléctrica de área. No persigue, resta XP del nivel actual y es invulnerable."),
+                "Anticipo vivo de la Era II: medusa monumental con costillas luminosas y descarga orgánica bioeléctrica de área. Patrulla sin perseguir, resta biomasa actual y acelera hacia Núcleos Mutagénicos; en Era I es invulnerable."),
             new CodexEntry(
                 "l2_eurypterid_colossus", "Coloso Eurípterido", "ERA II", 2, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#8C3BFF",
-                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. Patrulla el charco sin perseguir, daña XP del nivel actual y es invulnerable."),
+                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. Acelera hacia Núcleos Mutagénicos y puede ser herido desde tus formas avanzadas de Era II con Impulso Flagelar, Vórtice o simbiontes."),
 
             // 6. GUÍA Y HABILIDADES (7 fichas desbloqueadas desde el inicio)
             new CodexEntry(
@@ -189,24 +189,24 @@ namespace Primordia.Core
                 "Desplázate con WASD, Flechas o Clic izquierdo sostenido. Tu aura bioeléctrica atrae con filamentos las moléculas de ATP, ARN y Plásmidos cercanas.",
                 isAlwaysUnlocked: true),
             new CodexEntry(
-                "g_flow", "Flujo Metabólico (x1.0 → x2.5)", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                "g_flow", "Flujo Metabólico", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#38BDF8",
-                "Encadena recolecciones seguidas sin dejar caer el temporizador para cargar el Flujo hasta x2.5 y multiplicar toda la XP obtenida.",
+                "Encadena recolecciones seguidas sin dejar caer el temporizador para cargar el Flujo y multiplicar de forma creciente toda la XP y biomasa obtenida.",
                 isAlwaysUnlocked: true),
             new CodexEntry(
                 "g_dash", "Impulso Flagelar [SHIFT]", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#4DFF88",
-                "El arco esmeralda alrededor de tu organismo indica su carga. Al lanzarte ganas velocidad frontal y, desde Nivel 7+, generas proa capaz de aturdir y empujar depredadores.",
+                "El arco esmeralda alrededor de tu organismo indica su carga. Al lanzarte ganas velocidad frontal y, al evolucionar su potencia, generas proa capaz de aturdir, empujar depredadores y golpear Leviatanes en Era II.",
                 isAlwaysUnlocked: true),
             new CodexEntry(
                 "g_vortex", "Vórtice de Absorción [ESPACIO]", "GUÍA · ERA II", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FF4AD8",
-                "Desbloqueado al ascender a Era II. Desata una espiral bioluminiscente que absorbe nutrientes en masa y vuelve vulnerables a los depredadores atrapados.",
+                "Desbloqueado al ascender a Era II. Desata una espiral bioluminiscente que absorbe nutrientes en masa, vuelve vulnerables a los depredadores atrapados y daña a los Leviatanes.",
                 isAlwaysUnlocked: true),
             new CodexEntry(
                 "g_mutagenic", "Núcleos Mutagénicos vs. Leviatanes", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FFD166",
-                "Cada 30s puede brotar un Núcleo Mutagénico (10% → 20% → 40% → 80%). Los Leviatanes cambiarán su ruta para devorarlo: ¡alcánzalo primero para subir tus habilidades activas!",
+                "De vez en cuando brota un Núcleo Mutagénico en la arena y los Leviatanes duplican su velocidad para devorarlo. ¡Alcánzalo primero para potenciar tus habilidades o desatar un Frenesí Mutagénico masivo!",
                 isAlwaysUnlocked: true),
             new CodexEntry(
                 "g_predators", "Depredadores y Fase Ápice", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
@@ -216,7 +216,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "g_lethal", "Zonas Letales Exteriores", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#F43F5E",
-                "Salir más allá de la periferia expone tu membrana a Desecación UV (Era I) o Corrosión Anóxica (Era II). Si tu integridad cae a 0%, reaparecerás a salvo en el centro.",
+                "Salir más allá de la periferia expone tu membrana a Desecación UV (Era I) o Corrosión Anóxica (Era II). Si tu integridad colapsa, reaparecerás a salvo en el centro.",
                 isAlwaysUnlocked: true)
         };
 
