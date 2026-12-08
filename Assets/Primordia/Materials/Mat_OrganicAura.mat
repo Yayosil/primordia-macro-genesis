@@ -25,6 +25,7 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _AlphaScale: 1
     - _AscensionGlow: 0
     - _FlowBoost: 0
     - _MaxHdr: 1.38

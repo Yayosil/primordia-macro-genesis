@@ -117,12 +117,13 @@ namespace Primordia.Scales
             if (active != null && active.Config != null)
             {
                 EconomyManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
-                PlayerOrganismController.Instance?.ConfigureForScale(_activeScaleIndex, active.Config, active.Obstacles);
+                PlayerOrganismController.Instance?.ConfigureForScale(_activeScaleIndex, active.Config, active.Obstacles, active.ObbObstacles);
                 ResourceNodeManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
                 AmbientEcosystemController.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
-            PredatorManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
+                PredatorManager.Instance?.ConfigureForScale(_activeScaleIndex, active.Config);
                 OrbitalCameraRig.Instance?.ConfigureForScale(active.Config, snapImmediately: true);
                 VolumeAtmosphereController.Instance?.SetScaleImmediate(active.Config);
+                Primordia.Audio.PrimordiaAudio.Instance?.SetScaleAudioContext(_activeScaleIndex);
                 EcosystemEventManager.Instance?.ResetForScale();
                 if (active is Scale3MycorrhizalRig rig3Active)
                     rig3Active.ResetNetworkForScale();
@@ -165,11 +166,12 @@ namespace Primordia.Scales
             if (toCfg != null)
             {
                 OrbitalCameraRig.Instance?.ConfigureForScale(toCfg, snapImmediately: false);
-                PlayerOrganismController.Instance?.ConfigureForScale(toIdx, toCfg, toRig != null ? toRig.Obstacles : null);
+                PlayerOrganismController.Instance?.ConfigureForScale(toIdx, toCfg, toRig != null ? toRig.Obstacles : null, toRig != null ? toRig.ObbObstacles : null);
                 EconomyManager.Instance?.ConfigureForScale(toIdx, toCfg);
                 ResourceNodeManager.Instance?.ConfigureForScale(toIdx, toCfg);
                 AmbientEcosystemController.Instance?.ConfigureForScale(toIdx, toCfg);
-            PredatorManager.Instance?.ConfigureForScale(toIdx, toCfg);
+                PredatorManager.Instance?.ConfigureForScale(toIdx, toCfg);
+                Primordia.Audio.PrimordiaAudio.Instance?.SetScaleAudioContext(toIdx);
                 EcosystemEventManager.Instance?.ResetForScale();
                 if (toRig is Scale3MycorrhizalRig rig3Target)
                     rig3Target.ResetNetworkForScale();

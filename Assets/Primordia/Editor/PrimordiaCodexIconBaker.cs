@@ -52,6 +52,8 @@ namespace Primordia.Editor
         public Mesh colossusBodyMesh;
         public Mesh colossusHeadMesh;
         public Mesh colossusLegMesh;
+        public Mesh colossusMantleMesh;
+        public Mesh colossusTruffleMesh;
         public Mesh multiFrondFernMesh;
 
         public Material matOrganism;
@@ -566,9 +568,16 @@ namespace Primordia.Editor
                     root.transform.localRotation = Quaternion.Euler(24f, -36f, 0f);
                     Material mat = a.matSolidColossus != null ? a.matSolidColossus : (a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism);
                     Mesh bodyM = a.colossusBodyMesh != null ? a.colossusBodyMesh : a.euryHeadMesh;
-                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, PrimordiaPalette.Leviathan3Moss, 0.50f, 0.28f);
+                    Color slateRock = PrimordiaPalette.Hex("#636E75");
+                    Color barkBrown = PrimordiaPalette.Hex("#4D3521");
+                    Color deepMoss = PrimordiaPalette.Hex("#276430");
+                    Color goldTruffle = PrimordiaPalette.Hex("#FBBF24");
+
+                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, slateRock, 0.24f, 0.08f);
+                    if (a.colossusMantleMesh != null)
+                        AddPiece(root.transform, "Mantle", a.colossusMantleMesh, mat, Vector3.zero, Quaternion.identity, Vector3.one, deepMoss, 0.36f, 0.16f);
                     if (a.colossusHeadMesh != null)
-                        AddPiece(root.transform, "Head", a.colossusHeadMesh, mat, new Vector3(0f, -0.10f, 1.75f), Quaternion.identity, Vector3.one, PrimordiaPalette.Leviathan3Glow, 0.55f, 0.35f);
+                        AddPiece(root.transform, "Head", a.colossusHeadMesh, mat, new Vector3(0f, -0.08f, 1.75f), Quaternion.identity, Vector3.one, Color.Lerp(slateRock, barkBrown, 0.28f), 0.26f, 0.10f);
                     if (a.colossusLegMesh != null)
                     {
                         Vector3[] legs =
@@ -579,12 +588,18 @@ namespace Primordia.Editor
                             new Vector3( 0.86f, 0.05f, -0.96f)
                         };
                         for (int l = 0; l < legs.Length; l++)
-                            AddPiece(root.transform, $"Leg_{l}", a.colossusLegMesh, mat, legs[l], Quaternion.Euler(0f, l % 2 == 0 ? 180f : 0f, 0f), Vector3.one, PrimordiaPalette.Leviathan3Moss, 0.45f, 0.22f);
+                            AddPiece(root.transform, $"Leg_{l}", a.colossusLegMesh, mat, legs[l], Quaternion.Euler(0f, l % 2 == 0 ? 180f : 0f, 0f), Vector3.one, barkBrown, 0.22f, 0.06f);
                     }
                     if (a.multiFrondFernMesh != null)
                     {
-                        AddPiece(root.transform, "FrondL", a.multiFrondFernMesh, mat, new Vector3(-0.42f, 0.82f, 0.20f), Quaternion.Euler(14f, -32f, -16f), Vector3.one * 0.70f, PrimordiaPalette.Leviathan3Glow, 0.65f, 0.35f);
-                        AddPiece(root.transform, "FrondR", a.multiFrondFernMesh, mat, new Vector3( 0.42f, 0.82f, -0.35f), Quaternion.Euler(14f,  32f,  16f), Vector3.one * 0.70f, PrimordiaPalette.Leviathan3Glow, 0.65f, 0.35f);
+                        AddPiece(root.transform, "FrondL", a.multiFrondFernMesh, mat, new Vector3(-0.46f, 0.82f, 0.28f), Quaternion.Euler(14f, -32f, -16f), Vector3.one * 0.72f, deepMoss, 0.42f, 0.22f);
+                        AddPiece(root.transform, "FrondR", a.multiFrondFernMesh, mat, new Vector3( 0.46f, 0.82f, -0.38f), Quaternion.Euler(14f,  32f,  16f), Vector3.one * 0.72f, PrimordiaPalette.Hex("#4D8F3B"), 0.42f, 0.22f);
+                    }
+                    Mesh trM = a.colossusTruffleMesh != null ? a.colossusTruffleMesh : a.truffleMesh;
+                    if (trM != null)
+                    {
+                        AddPiece(root.transform, "TruffleTop", trM, mat, new Vector3(0f, 0.96f, 0.45f), Quaternion.identity, Vector3.one * 0.85f, goldTruffle, 0.95f, 0.70f);
+                        AddPiece(root.transform, "TruffleBack", trM, mat, new Vector3(-0.28f, 0.92f, -0.42f), Quaternion.identity, Vector3.one * 0.78f, goldTruffle, 0.95f, 0.70f);
                     }
                     return root;
                 }

@@ -7,6 +7,7 @@ Shader "Primordia/OrganicAura"
         _ToxicPulse ("Toxic Zone Blend", Range(0, 1)) = 0.0
         _FlowBoost ("Metabolic Flow Boost", Range(0, 1)) = 0.0
         _AscensionGlow ("Ascension Ready Glow", Range(0, 1)) = 0.0
+        _AlphaScale ("Alpha Scale", Range(0, 2)) = 1.0
         _MaxHdr ("Max HDR Cap", Float) = 1.38
     }
 
@@ -52,6 +53,7 @@ Shader "Primordia/OrganicAura"
                 float _ToxicPulse;
                 float _FlowBoost;
                 float _AscensionGlow;
+                float _AlphaScale;
                 float _MaxHdr;
             CBUFFER_END
 
@@ -96,7 +98,7 @@ Shader "Primordia/OrganicAura"
                 float3 tint = lerp(resonanceTint, _ToxicColor.rgb, saturate(toxHeartbeat));
                 tint *= (0.95 + _FlowBoost * 0.42 + _AscensionGlow * 0.20);
 
-                float alpha = saturate((0.015 + rippleMask * 0.16 + rimBand * (0.36 + _FlowBoost * 0.18) + cilia * (0.28 + _FlowBoost * 0.16)) * outerFade);
+                float alpha = saturate((0.015 + rippleMask * 0.16 + rimBand * (0.36 + _FlowBoost * 0.18) + cilia * (0.28 + _FlowBoost * 0.16)) * outerFade) * _AlphaScale;
                 float3 rgb = min(tint * (0.85 + rimBand * 0.60) + float3(0.30, 0.95, 0.72) * overchargeSparks * 0.45, float3(_MaxHdr, _MaxHdr, _MaxHdr));
                 return half4(rgb, alpha);
             }

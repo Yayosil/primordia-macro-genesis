@@ -247,12 +247,24 @@ namespace Primordia.Gameplay
             public readonly Vector3[] trailHistory = new Vector3[72];
             public int historyHead;
 
-            // Era III: Coloso Musgoso cuadrupedo PBR solido
+            // Era III: Coloso Musgoso cuadrupedo PBR solido multi-tono + trufas colosales + grietas telúricas
             public GameObject colossusRig;
             public Transform colossusBody;
             public Transform colossusHeadTf;
+            public Transform colossusMantleTf;
+            public MeshRenderer colossusBodyMr;
+            public MeshRenderer colossusHeadMr;
+            public MeshRenderer colossusMantleMr;
             public readonly Transform[] colossusLegs = new Transform[4];
-            public readonly Transform[] colossusFronds = new Transform[4];
+            public readonly MeshRenderer[] colossusLegMrs = new MeshRenderer[4];
+            public readonly Transform[] colossusFronds = new Transform[6];
+            public readonly MeshRenderer[] colossusFrondMrs = new MeshRenderer[6];
+            public readonly Transform[] colossusTruffles = new Transform[3];
+            public readonly MeshRenderer[] colossusTruffleMrs = new MeshRenderer[3];
+            public readonly bool[] colossusTruffleReady = new bool[3];
+            public readonly float[] colossusTruffleTimers = new float[3];
+            public Transform quakeCrackTf;
+            public Material quakeCrackMat;
             public float footstepTimer;
             public int footstepLegIndex;
 
@@ -305,14 +317,18 @@ namespace Primordia.Gameplay
         {
             public GameObject root;
             public Transform chunkTf;
+            public MeshRenderer chunkMr;
             public Material chunkMat;
             public GameObject warnGo;
             public Transform warnTf;
             public Material warnMat;
+            public Vector3 originPos;
             public Vector3 targetPos;
+            public float arcPeakHeight;
+            public float impactRadius;
+            public bool isRockChunk;
             public float totalFallTime;
             public float elapsed;
-            public float startHeight;
             public Vector3 rotSpeed;
             public bool active;
         }
@@ -379,7 +395,9 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh colossusBodyMesh;
         [SerializeField] private Mesh colossusHeadMesh;
         [SerializeField] private Mesh colossusLegMesh;
+        [SerializeField] private Mesh colossusMantleMesh;
         [SerializeField] private Mesh colossusFernMesh;
+        [SerializeField] private Mesh colossusTruffleMesh;
         [SerializeField] private Material solidPredatorMaterial;
         [SerializeField] private Material solidColossusMaterial;
         [SerializeField] private Material stickyWebMaterial;
@@ -387,7 +405,7 @@ namespace Primordia.Gameplay
         private readonly List<RegularPredator> _predators = new List<RegularPredator>(MaxRegularPool);
         private readonly List<LeviathanActor> _leviathans = new List<LeviathanActor>(MaxLeviathans);
         private readonly List<Orb> _orbs = new List<Orb>(30);
-        private readonly List<DuelDebrisStrike> _duelDebris = new List<DuelDebrisStrike>(8);
+        private readonly List<DuelDebrisStrike> _duelDebris = new List<DuelDebrisStrike>(18);
         private readonly List<StickyWeb> _stickyWebs = new List<StickyWeb>(8);
         private ParticleSystem _wakeParticles;
         private PlayerOrganismController _subscribedPlayer;
@@ -427,6 +445,7 @@ namespace Primordia.Gameplay
         private Vector3 _duelStrikeTarget;
         private Vector3 _duelRecoilDir;
         private float _duelDebrisSpawnTimer;
+        private float _duelAreaSkillCooldown;
         private readonly LineRenderer[] _duelBioArcs = new LineRenderer[4];
         private Material _duelArcMat;
 
@@ -434,6 +453,23 @@ namespace Primordia.Gameplay
         public int TotalDevoured { get; private set; }
         public int TotalLeviathansDefeated { get; private set; }
         public int TotalHitsTaken { get; private set; }
+        public int TotalColossusQuakesDebug { get; private set; }
+        public int TotalQuakeRocksLaunchedDebug { get; private set; }
+        public int TotalColossalTrufflesCollectedDebug { get; private set; }
+        public Vector3 LastDuelDebrisOriginDebug { get; private set; }
+        public bool AnyVoronoiActiveInEra3Debug
+        {
+            get
+            {
+                if (_scaleIndex < 3) return false;
+                for (int i = 0; i < _leviathans.Count; i++)
+                {
+                    if (_leviathans[i].areaFieldGo != null && _leviathans[i].areaFieldGo.activeSelf)
+                        return true;
+                }
+                return false;
+            }
+        }
         public bool CurrentEraLeviathanHasHeavyFootsteps
         {
             get
@@ -728,7 +764,9 @@ namespace Primordia.Gameplay
             Mesh colFernM,
             Material solidPredMat,
             Material solidColMat,
-            Material webMat)
+            Material webMat,
+            Mesh colMantleM = null,
+            Mesh colTruffleM = null)
         {
             scolopendraSegMesh = scolSegM;
             arachnidBodyMesh = arachBodyM;
@@ -737,7 +775,9 @@ namespace Primordia.Gameplay
             colossusBodyMesh = colBodyM;
             colossusHeadMesh = colHeadM;
             colossusLegMesh = colLegM;
+            if (colMantleM != null) colossusMantleMesh = colMantleM;
             colossusFernMesh = colFernM;
+            if (colTruffleM != null) colossusTruffleMesh = colTruffleM;
             solidPredatorMaterial = solidPredMat;
             solidColossusMaterial = solidColMat;
             stickyWebMaterial = webMat;
@@ -764,7 +804,7 @@ namespace Primordia.Gameplay
                 _leviathans.Add(CreateLeviathanActor(i));
             for (int i = 0; i < 48; i++)
                 _orbs.Add(CreateOrb(i));
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 18; i++)
                 _duelDebris.Add(CreateDuelDebrisStrike(i));
             for (int i = 0; i < 8; i++)
                 _stickyWebs.Add(CreateStickyWeb(i));
@@ -827,7 +867,9 @@ namespace Primordia.Gameplay
             if (colossusBodyMesh == null) colossusBodyMesh = ProceduralSculptMeshFactory.CreateMossColossusBodyMesh(1.0f);
             if (colossusHeadMesh == null) colossusHeadMesh = ProceduralSculptMeshFactory.CreateMossColossusHeadMesh(1.0f);
             if (colossusLegMesh == null) colossusLegMesh = ProceduralSculptMeshFactory.CreateColossusPillarLegMesh(1.65f, 0.38f);
+            if (colossusMantleMesh == null) colossusMantleMesh = ProceduralSculptMeshFactory.CreateColossusMossMantleMesh(1.0f);
             if (colossusFernMesh == null) colossusFernMesh = ProceduralSculptMeshFactory.CreateMultiFrondFernMesh(5, 1.05f);
+            if (colossusTruffleMesh == null) colossusTruffleMesh = ProceduralSculptMeshFactory.CreateColossusBackTruffleMesh(0.40f);
 
             Shader solidSh = Shader.Find("Primordia/SolidPBR");
             if (solidPredatorMaterial == null && solidSh != null)
@@ -841,18 +883,26 @@ namespace Primordia.Gameplay
             if (solidColossusMaterial == null && solidSh != null)
             {
                 solidColossusMaterial = new Material(solidSh) { enableInstancing = true };
-                solidColossusMaterial.SetColor("_BaseColor", PrimordiaPalette.Leviathan3Moss);
-                solidColossusMaterial.SetFloat("_Smoothness", 0.42f);
-                solidColossusMaterial.SetFloat("_BumpScale", 1.15f);
-                solidColossusMaterial.SetFloat("_GroundAOStrength", 0.55f);
+                solidColossusMaterial.SetColor("_BaseColor", PrimordiaPalette.Hex("#6B747B"));
+                solidColossusMaterial.SetFloat("_Smoothness", 0.36f);
+                solidColossusMaterial.SetFloat("_BumpScale", 1.25f);
+                solidColossusMaterial.SetFloat("_GroundAOStrength", 0.45f);
             }
             if (stickyWebMaterial == null)
             {
-                Shader webSh = solidSh != null ? solidSh : Shader.Find("Primordia/SoftParticle");
-                stickyWebMaterial = new Material(webSh);
-                stickyWebMaterial.SetColor("_BaseColor", new Color(0.78f, 0.86f, 0.82f, 1f));
-                stickyWebMaterial.SetColor("_EmissionColor", new Color(0.28f, 0.48f, 0.38f, 1f));
-                stickyWebMaterial.SetFloat("_Smoothness", 0.35f);
+                Shader webSh = Shader.Find("Universal Render Pipeline/Unlit");
+                stickyWebMaterial = webSh != null ? new Material(webSh) : (solidSh != null ? new Material(solidSh) : null);
+                if (stickyWebMaterial != null)
+                {
+                    stickyWebMaterial.SetColor("_BaseColor", new Color(0.88f, 0.94f, 0.96f, 0.92f));
+                    stickyWebMaterial.SetFloat("_Surface", 1f);
+                    stickyWebMaterial.SetOverrideTag("RenderType", "Transparent");
+                    stickyWebMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    stickyWebMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    stickyWebMaterial.SetInt("_ZWrite", 0);
+                    stickyWebMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    stickyWebMaterial.renderQueue = 3008;
+                }
             }
 
             Shader organism = Shader.Find("Primordia/MicrobeOrganism");
@@ -1181,38 +1231,77 @@ namespace Primordia.Gameplay
                 act.paddles[k] = pad;
             }
 
-            // Rig 3: Coloso Musgoso (PBR solido con sombras direccionales reales + 4 patas pilar + frondas)
+            // Rig 3: Coloso Musgoso multi-material (roca pizarra + patas corteza + manto musgoso + 6 helechos + 3 trufas colosales)
             act.colossusRig = new GameObject("ColossusMossRig");
             act.colossusRig.transform.SetParent(root.transform, false);
-            act.colossusBody = AddPart("MossColossusBody", act.colossusRig.transform, colossusBodyMesh, solidColossusMaterial,
-                new Vector3(0f, 1.38f, 0f), Vector3.one, act.bodyRenderers, castShadows: true).transform;
-            act.colossusHeadTf = AddPart("MossColossusHead", act.colossusRig.transform, colossusHeadMesh, solidColossusMaterial,
-                new Vector3(0f, 1.28f, 1.85f), Vector3.one, act.bodyRenderers, castShadows: true).transform;
+            act.colossusBodyMr = AddPart("MossColossusBody", act.colossusRig.transform, colossusBodyMesh, solidColossusMaterial,
+                new Vector3(0f, 1.16f, 0f), Vector3.one, act.bodyRenderers, castShadows: true);
+            act.colossusBody = act.colossusBodyMr.transform;
+
+            act.colossusMantleMr = AddPart("MossBackMantle", act.colossusBody, colossusMantleMesh, solidColossusMaterial,
+                Vector3.zero, Vector3.one, act.bodyRenderers, castShadows: true);
+            act.colossusMantleTf = act.colossusMantleMr.transform;
+
+            act.colossusHeadMr = AddPart("MossColossusHead", act.colossusRig.transform, colossusHeadMesh, solidColossusMaterial,
+                new Vector3(0f, 1.08f, 1.85f), Vector3.one, act.bodyRenderers, castShadows: true);
+            act.colossusHeadTf = act.colossusHeadMr.transform;
 
             Vector3[] legAnchors =
             {
-                new Vector3(-0.92f, 1.40f,  0.92f),
-                new Vector3( 0.92f, 1.40f,  0.92f),
-                new Vector3(-0.88f, 1.38f, -1.02f),
-                new Vector3( 0.88f, 1.38f, -1.02f)
+                new Vector3(-0.92f, 1.18f,  0.92f),
+                new Vector3( 0.92f, 1.18f,  0.92f),
+                new Vector3(-0.88f, 1.16f, -1.02f),
+                new Vector3( 0.88f, 1.16f, -1.02f)
             };
             for (int leg = 0; leg < 4; leg++)
             {
                 float side = (leg % 2 == 0) ? -1f : 1f;
-                var legTf = AddPart($"MossPillarLeg_{leg}", act.colossusRig.transform, colossusLegMesh, solidColossusMaterial,
-                    legAnchors[leg], Vector3.one, act.bodyRenderers, castShadows: true).transform;
+                var legMr = AddPart($"MossPillarLeg_{leg}", act.colossusRig.transform, colossusLegMesh, solidColossusMaterial,
+                    legAnchors[leg], Vector3.one, act.bodyRenderers, castShadows: true);
+                var legTf = legMr.transform;
                 legTf.localRotation = Quaternion.Euler(0f, side < 0f ? 180f : 0f, 0f);
                 act.colossusLegs[leg] = legTf;
+                act.colossusLegMrs[leg] = legMr;
             }
-            for (int f = 0; f < 4; f++)
+            for (int f = 0; f < 6; f++)
             {
                 float side = (f % 2 == 0) ? -1f : 1f;
-                float zOff = f < 2 ? 0.45f : -0.65f;
-                var frond = AddPart($"MossBackFrond_{f}", act.colossusBody, colossusFernMesh, solidColossusMaterial,
-                    new Vector3(side * 0.46f, 0.82f, zOff), Vector3.one * 0.72f, act.bodyRenderers, castShadows: true).transform;
+                int row = f / 2;
+                float zOff = Mathf.Lerp(0.75f, -0.95f, row / 2f);
+                var frondMr = AddPart($"MossBackFrond_{f}", act.colossusBody, colossusFernMesh, solidColossusMaterial,
+                    new Vector3(side * 0.50f, 0.82f, zOff), Vector3.one * 0.72f, act.bodyRenderers, castShadows: true);
+                var frond = frondMr.transform;
                 frond.localRotation = Quaternion.Euler(14f, side * 35f, side * 18f);
                 act.colossusFronds[f] = frond;
+                act.colossusFrondMrs[f] = frondMr;
             }
+
+            Vector3[] truffleAnchors =
+            {
+                new Vector3( 0.00f, 0.94f,  0.65f),
+                new Vector3(-0.34f, 0.92f, -0.25f),
+                new Vector3( 0.34f, 0.90f, -0.78f)
+            };
+            for (int tr = 0; tr < 3; tr++)
+            {
+                var trMr = AddPart($"ColossusBackTruffle_{tr}", act.colossusBody, colossusTruffleMesh, solidColossusMaterial,
+                    truffleAnchors[tr], Vector3.one * 0.86f, null, castShadows: false);
+                act.colossusTruffles[tr] = trMr.transform;
+                act.colossusTruffleMrs[tr] = trMr;
+                act.colossusTruffleReady[tr] = true;
+                act.colossusTruffleTimers[tr] = 0f;
+            }
+
+            var crackGo = new GameObject($"QuakeCrackTelegraph_{idx}");
+            crackGo.transform.SetParent(_root, false);
+            crackGo.AddComponent<MeshFilter>().sharedMesh = stickyWebMesh != null ? stickyWebMesh : discMesh;
+            var crackMr = crackGo.AddComponent<MeshRenderer>();
+            act.quakeCrackMat = CreateTransparentUnlit(new Color(0.95f, 0.56f, 0.16f, 0.65f));
+            crackMr.sharedMaterial = act.quakeCrackMat;
+            crackMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            crackMr.receiveShadows = false;
+            crackGo.SetActive(false);
+            act.quakeCrackTf = crackGo.transform;
 
             root.SetActive(false);
 
@@ -1308,7 +1397,7 @@ namespace Primordia.Gameplay
                 chunkMat.renderQueue = 3015;
             }
             chunkMr.sharedMaterial = chunkMat != null ? chunkMat : predatorMaterial;
-            chunkMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            chunkMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
 
             var warnGo = new GameObject("Telegraph");
             warnGo.transform.SetParent(root.transform, false);
@@ -1324,6 +1413,7 @@ namespace Primordia.Gameplay
             {
                 root = root,
                 chunkTf = chunkGo.transform,
+                chunkMr = chunkMr,
                 chunkMat = chunkMat,
                 warnGo = warnGo,
                 warnTf = warnGo.transform,
@@ -1357,6 +1447,10 @@ namespace Primordia.Gameplay
             EraElapsedSeconds = 0f;
             TotalHeavyFootstepsDebug = 0;
             LastFootstepQuakeIntensityDebug = 0f;
+            TotalColossusQuakesDebug = 0;
+            TotalQuakeRocksLaunchedDebug = 0;
+            TotalColossalTrufflesCollectedDebug = 0;
+            LastDuelDebrisOriginDebug = Vector3.zero;
             _leviathanNotifiedThisEra = false;
             _targetActiveFromTimer = 2;
             ResetLeviathanDuelState();
@@ -1377,6 +1471,8 @@ namespace Primordia.Gameplay
                 _leviathans[i].root.SetActive(false);
                 if (_leviathans[i].areaFieldGo != null)
                     _leviathans[i].areaFieldGo.SetActive(false);
+                if (_leviathans[i].quakeCrackTf != null)
+                    _leviathans[i].quakeCrackTf.gameObject.SetActive(false);
                 if (_leviathans[i].hpBarRoot != null)
                     _leviathans[i].hpBarRoot.SetActive(false);
             }
@@ -1418,6 +1514,7 @@ namespace Primordia.Gameplay
         private float SanctuaryRadius => (_cfg != null ? _cfg.zone1Radius : 10.5f) + 0.6f;
         private float OuterRadius => (_cfg != null ? _cfg.playableRadius : 26f) - 1.2f;
         private float PlaneY => _cfg != null ? _cfg.playPlaneHeight : 0.25f;
+        private float GroundYAt(Vector3 pos) => PlaneY + TerrainRelief.GroundOffset(_scaleIndex, pos.x, pos.z);
         private float PredatorScale => GetEraProfile(_scaleIndex).predatorScale;
         private float PatrolSpeed => GetEraProfile(_scaleIndex).patrolSpeed;
         private float DetectRadius => GetEraProfile(_scaleIndex).detectRadius;
@@ -1575,11 +1672,58 @@ namespace Primordia.Gameplay
             }
             if (target == null || !target.active) return false;
 
+            if (target.profile != null && target.profile.isColossusQuadruped)
+            {
+                if (target.areaFieldGo != null) target.areaFieldGo.SetActive(false);
+                target.areaCooldown = 0f;
+                target.areaChargeTimer = 1.15f;
+                target.areaDischargeTimer = 0f;
+                target.areaDamageApplied = false;
+                PrimordiaAudio.Instance?.PlayColossusQuakeTelegraph();
+                return true;
+            }
+
             target.areaCooldown = 0f;
             target.areaChargeTimer = 2.4f;
             target.areaDischargeTimer = 0f;
             target.areaDamageApplied = false;
             PrimordiaAudio.Instance?.PlayLeviathanCharge();
+            return true;
+        }
+
+        public bool TriggerColossusQuakeDebug(bool immediateImpact = false)
+        {
+            if (_scaleIndex < 3) return false;
+            LeviathanActor target = null;
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                if (_leviathans[i].active && _leviathans[i].profile != null && _leviathans[i].profile.isColossusQuadruped)
+                {
+                    target = _leviathans[i];
+                    break;
+                }
+            }
+            if (target == null)
+            {
+                SpawnLeviathanDebug();
+                for (int i = 0; i < _leviathans.Count; i++)
+                    if (_leviathans[i].active) { target = _leviathans[i]; break; }
+            }
+            if (target == null || !target.active) return false;
+
+            if (target.areaFieldGo != null) target.areaFieldGo.SetActive(false);
+            if (immediateImpact)
+            {
+                TriggerColossusSeismicSlam(target, PlayerOrganismController.Instance,
+                    PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero,
+                    false);
+                return true;
+            }
+            target.areaCooldown = 0f;
+            target.areaChargeTimer = 1.15f;
+            target.areaDischargeTimer = 0f;
+            target.areaDamageApplied = false;
+            PrimordiaAudio.Instance?.PlayColossusQuakeTelegraph();
             return true;
         }
 
@@ -1614,7 +1758,15 @@ namespace Primordia.Gameplay
             act.footstepLegIndex = 0;
             ResetLeviathanVisualPose(act);
             if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
+            if (act.quakeCrackTf != null) act.quakeCrackTf.gameObject.SetActive(false);
             if (act.hpBarRoot != null) act.hpBarRoot.SetActive(false);
+            for (int tr = 0; tr < act.colossusTruffles.Length; tr++)
+            {
+                act.colossusTruffleReady[tr] = prof.isColossusQuadruped;
+                act.colossusTruffleTimers[tr] = 0f;
+                if (act.colossusTruffles[tr] != null)
+                    act.colossusTruffles[tr].gameObject.SetActive(prof.isColossusQuadruped);
+            }
 
             bool showMedusa = !prof.isSegmentedArthropod && !prof.isColossusQuadruped;
             act.medusaRig.SetActive(showMedusa);
@@ -1764,7 +1916,8 @@ namespace Primordia.Gameplay
             free.active = true;
             free.life = 14f;
             free.radius = 2.35f;
-            free.pos = new Vector3(worldPos.x, PlaneY + 0.04f, worldPos.z);
+            float webY = GroundYAt(worldPos) + 0.07f;
+            free.pos = new Vector3(worldPos.x, webY, worldPos.z);
             free.tf.position = free.pos;
             free.tf.rotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
             free.tf.localScale = Vector3.one * free.radius;
@@ -2100,7 +2253,7 @@ namespace Primordia.Gameplay
                     SpawnStickyWeb(next);
                 }
             }
-            next.y = PlaneY + (_scaleIndex >= 3 ? 0.04f : Mathf.Sin(Time.time * 2.2f + p.phase) * 0.08f);
+            next.y = GroundYAt(next) + (_scaleIndex >= 3 ? 0.04f : Mathf.Sin(Time.time * 2.2f + p.phase) * 0.08f);
             p.tf.position = next;
 
             Vector3 faceDir = p.state == PredState.Telegraph ? p.lungeDir : p.velocity;
@@ -2397,8 +2550,11 @@ namespace Primordia.Gameplay
             float maxR = Mathf.Max(minR + 5.5f, OuterRadius - 2.0f);
             float rMod = 0.5f + 0.5f * Mathf.Sin(ang * 2.0f + act.phase);
             float r = Mathf.Lerp(minR, maxR, rMod);
-            float y = PlaneY + 0.58f + Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f;
-            return new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+            float x = Mathf.Cos(ang) * r;
+            float z = Mathf.Sin(ang) * r;
+            float groundY = PlaneY + TerrainRelief.GroundOffset(_scaleIndex, x, z);
+            float bob = (act.profile != null && act.profile.isColossusQuadruped) ? 0f : Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f;
+            return new Vector3(x, groundY + 0.58f + bob, z);
         }
 
         private void UpdateLeviathan(LeviathanActor act, float dt, PlayerOrganismController player, Vector3 playerPos, bool playerInSanctuary)
@@ -2434,24 +2590,27 @@ namespace Primordia.Gameplay
             // Hotfix v0.2.1: recorte exacto del 50% en velocidad de carrera respecto al 2.0x de v0.2 (1.00x = justa desde todo el mapa)
             float raceMult = 1.0f;
             act.lastSpeedMultiplier = raceMult;
-            float speedScale = (charging ? 0.38f : (discharging ? 0.55f : 1.0f)) * overloadSpeedMult * raceMult;
+            float speedScale = (charging ? (act.profile.isColossusQuadruped ? 0.08f : 0.38f) : (discharging ? 0.55f : 1.0f)) * overloadSpeedMult * raceMult;
             Vector3 targetPos;
             bool hostile = _scaleIndex >= 2 && act.isProvokedByPlayer;
             float hostileRoll = 0f;
-            float hostilePitch = 0f;
+            float hostilePitch = (act.profile.isColossusQuadruped && charging) ? -24f : (act.profile.isColossusQuadruped && discharging ? 10f : 0f);
             float hostileArch = 0f;
             float hostileAnimBoost = 1f;
 
             if (huntNucleus)
             {
                 Vector3 nuc = evt.MutagenicNucleusWorldPos;
-                targetPos = new Vector3(nuc.x, PlaneY + 0.58f + Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f, nuc.z);
+                targetPos = new Vector3(nuc.x, GroundYAt(nuc) + 0.58f, nuc.z);
                 Vector3 toNuc = targetPos - prevPos;
                 toNuc.y = 0f;
                 float moveSpeed = Mathf.Max(2.2f, act.profile.cruiseSpeed) * speedScale;
                 Vector3 step = toNuc.magnitude > 0.05f ? toNuc.normalized * (moveSpeed * dt) : Vector3.zero;
                 if (step.magnitude > toNuc.magnitude) step = toNuc;
-                act.tf.position = new Vector3(prevPos.x + step.x, targetPos.y, prevPos.z + step.z);
+                float nx = prevPos.x + step.x;
+                float nz = prevPos.z + step.z;
+                float bobH = act.profile.isColossusQuadruped ? 0f : Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f;
+                act.tf.position = new Vector3(nx, GroundYAt(new Vector3(nx, 0f, nz)) + 0.58f + bobH, nz);
                 act.angle = Mathf.Atan2(act.tf.position.z, act.tf.position.x);
 
                 Vector3 mouthPos = act.profile.isColossusQuadruped
@@ -2470,8 +2629,8 @@ namespace Primordia.Gameplay
             {
                 float retSpd = Mathf.Max(2.6f, act.profile.cruiseSpeed) * 1.18f;
                 Vector3 next = prevPos + act.retreatDir * (retSpd * dt);
-                next.y = PlaneY + 0.58f + Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f;
                 next = ClampToProvokedHuntBand(next);
+                next.y = GroundYAt(next) + 0.58f + (act.profile.isColossusQuadruped ? 0f : Mathf.Sin(Time.time * 1.1f + act.phase) * 0.16f);
                 act.tf.position = next;
                 act.angle = Mathf.Atan2(next.z, next.x);
                 if (new Vector2(next.x, next.z).magnitude >= SanctuaryRadius + 14.5f)
@@ -2479,7 +2638,7 @@ namespace Primordia.Gameplay
             }
             else if (hostile && player != null)
             {
-                float hoverY = PlaneY + 0.58f + Mathf.Sin(Time.time * 1.3f + act.phase) * 0.16f;
+                float hoverY = GroundYAt(prevPos) + 0.58f + (act.profile.isColossusQuadruped ? 0f : Mathf.Sin(Time.time * 1.3f + act.phase) * 0.16f);
                 Vector3 toPl = playerPos - prevPos;
                 toPl.y = 0f;
                 float distXZ = toPl.magnitude;
@@ -2527,6 +2686,7 @@ namespace Primordia.Gameplay
                     Vector3 step = toTarget.magnitude > 0.05f ? toTarget.normalized * (chaseSpeed * dt) : Vector3.zero;
                     if (step.magnitude > toTarget.magnitude) step = toTarget;
                     Vector3 next = ClampToProvokedHuntBand(new Vector3(prevPos.x + step.x, hoverY, prevPos.z + step.z));
+                    next.y = GroundYAt(next) + 0.58f + (act.profile.isColossusQuadruped ? 0f : Mathf.Sin(Time.time * 1.3f + act.phase) * 0.16f);
                     act.tf.position = next;
                     hostileAnimBoost = 1.38f;
 
@@ -2636,8 +2796,15 @@ namespace Primordia.Gameplay
 
             UpdateLeviathanHpBar(act, damageable);
 
+            // Regeneracion y cosecha aerea de Trufas Colosales sobre la espalda del Coloso Musgoso (Era III)
+            if (act.profile.isColossusQuadruped && _scaleIndex >= 3)
+                UpdateAndCheckColossusBackTruffles(act, dt, player, playerPos, damageable);
+
             // Dano por contacto multi-segmento preciso contra la silueta real del Leviatan (~88%)
-            if (player != null && !player.IsInvulnerable && !playerInSanctuary && !(damageable && player.IsDashing))
+            bool leapingAboveColossusBack = act.profile.isColossusQuadruped
+                && player != null && player.IsLeaping
+                && playerPos.y >= GroundYAt(act.tf.position) + 1.55f;
+            if (player != null && !player.IsInvulnerable && !playerInSanctuary && !(damageable && player.IsDashing) && !leapingAboveColossusBack)
             {
                 float playerProbeR = _scaleIndex >= 2 ? 0.70f : 0.55f;
                 if (EvaluateLeviathanBodyHit(act, playerPos, playerProbeR, out Vector3 hitSource))
@@ -2656,7 +2823,8 @@ namespace Primordia.Gameplay
             if (act.shadowTf != null)
             {
                 Vector3 wp = act.tf.position;
-                act.shadowTf.position = new Vector3(wp.x, PlaneY - 0.14f, wp.z);
+                float sy = act.profile.isColossusQuadruped ? (GroundYAt(wp) + 0.03f) : (PlaneY - 0.14f);
+                act.shadowTf.position = new Vector3(wp.x, sy, wp.z);
             }
 
             float t = Time.time + act.phase;
@@ -2701,11 +2869,11 @@ namespace Primordia.Gameplay
                         act.footstepTimer = Mathf.Max(0.35f, act.profile.footstepInterval);
                         int legIdx = act.footstepLegIndex % act.colossusLegs.Length;
                         act.footstepLegIndex = (act.footstepLegIndex + 1) % act.colossusLegs.Length;
-                        Transform footTf = act.colossusLegs[legIdx];
+                    Transform footTf = act.colossusLegs[legIdx];
                         Vector3 stepPos = footTf != null
                             ? footTf.TransformPoint(new Vector3(0f, -1.55f, 0f))
                             : act.tf.position;
-                        stepPos.y = PlaneY + 0.06f;
+                        stepPos.y = GroundYAt(stepPos) + 0.06f;
 
                         EmitWakeParticle(stepPos, Vector3.up + UnityEngine.Random.insideUnitSphere * 0.5f, PrimordiaPalette.Hex("#6B5B45"), 0.44f);
                         EmitWakeParticle(stepPos, -act.tf.forward + UnityEngine.Random.insideUnitSphere * 0.4f, PrimordiaPalette.Leviathan3Glow, 0.28f);
@@ -2838,6 +3006,57 @@ namespace Primordia.Gameplay
             if (decay01 > 0.001f)
                 act.tf.localScale = Vector3.one * (act.profile.baseScale * Mathf.Lerp(1.0f, 0.48f, decay01));
 
+            if (act.profile.isColossusQuadruped)
+            {
+                Color slateRock = PrimordiaPalette.Hex("#8D99A1");
+                Color barkBrown = PrimordiaPalette.Hex("#8A5B36");
+                Color deepMoss = PrimordiaPalette.Hex("#2A6E33");
+                Color fernMoss = PrimordiaPalette.Hex("#5CAD42");
+                Color corpseDark = new Color(0.14f, 0.16f, 0.14f, 1f);
+                Color flashCol = Color.Lerp(PrimordiaPalette.PredatorCrimson, PrimordiaPalette.AnomalocarisGold, 0.35f);
+
+                void ApplyPartColor(MeshRenderer partMr, Color baseCol, float baseBoost, float baseEmit)
+                {
+                    if (partMr == null) return;
+                    Color c = baseCol;
+                    if (overload01 > 0.01f || huntNucleus)
+                    {
+                        Color overCol = PrimordiaPalette.AnomalocarisGold;
+                        c = Color.Lerp(c, overCol, Mathf.Max(overload01 * 0.55f, huntNucleus ? 0.24f : 0f));
+                    }
+                    if (hit01 > 0.01f)
+                        c = Color.Lerp(c, flashCol, hit01 * 0.85f);
+                    if (decay01 > 0.001f)
+                        c = Color.Lerp(c, corpseDark, decay01 * 0.86f);
+                    float boost = (baseBoost + overload01 * 0.42f + hit01 * 0.85f) * (1f - decay01 * 0.88f);
+                    act.mpb.SetColor("_InstanceTint", c);
+                    act.mpb.SetFloat("_InstanceBoost", boost);
+                    act.mpb.SetFloat("_InstanceEmission", (baseEmit + hit01 * 0.55f) * (1f - decay01 * 0.90f));
+                    partMr.SetPropertyBlock(act.mpb);
+                }
+
+                ApplyPartColor(act.colossusBodyMr, slateRock, 0.32f, 0.08f);
+                ApplyPartColor(act.colossusHeadMr, Color.Lerp(slateRock, barkBrown, 0.24f), 0.34f, 0.10f);
+                ApplyPartColor(act.colossusMantleMr, deepMoss, 0.34f, 0.16f);
+                for (int leg = 0; leg < act.colossusLegMrs.Length; leg++)
+                    ApplyPartColor(act.colossusLegMrs[leg], barkBrown, 0.28f, 0.06f);
+                for (int f = 0; f < act.colossusFrondMrs.Length; f++)
+                    ApplyPartColor(act.colossusFrondMrs[f], (f % 2 == 0) ? deepMoss : fernMoss, 0.38f, 0.22f);
+
+                for (int tr = 0; tr < act.colossusTruffleMrs.Length; tr++)
+                {
+                    MeshRenderer trMr = act.colossusTruffleMrs[tr];
+                    if (trMr == null || !act.colossusTruffleReady[tr]) continue;
+                    float trPulse = 0.5f + 0.5f * Mathf.Sin(t * 4.5f + tr * 1.4f);
+                    Color trCol = Color.Lerp(PrimordiaPalette.Hex("#F59E0B"), PrimordiaPalette.Hex("#FDE047"), trPulse);
+                    act.mpb.SetColor("_InstanceTint", trCol);
+                    act.mpb.SetFloat("_InstanceBoost", (0.85f + trPulse * 0.45f) * (1f - decay01 * 0.9f));
+                    act.mpb.SetFloat("_InstanceEmission", (0.65f + trPulse * 0.35f) * (1f - decay01 * 0.9f));
+                    trMr.SetPropertyBlock(act.mpb);
+                }
+                return;
+            }
+
             for (int i = 0; i < act.bodyRenderers.Count; i++)
             {
                 MeshRenderer mr = act.bodyRenderers[i];
@@ -2939,6 +3158,7 @@ namespace Primordia.Gameplay
             _duelBioArcTimer = 0f;
             _duelSecondLootSpawned = false;
             _duelDebrisSpawnTimer = 1.6f;
+            _duelAreaSkillCooldown = 3.2f;
 
             for (int i = 0; i < 2; i++)
             {
@@ -2950,6 +3170,7 @@ namespace Primordia.Gameplay
                 act.lungeTimer = 0f;
                 act.calmRetreatTimer = 0f;
                 if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
+                if (act.quakeCrackTf != null) act.quakeCrackTf.gameObject.SetActive(false);
                 if (act.hpBarRoot != null) act.hpBarRoot.SetActive(false);
                 ResetLeviathanVisualPose(act);
             }
@@ -3121,7 +3342,7 @@ namespace Primordia.Gameplay
                 Vector3 dir = toC.normalized;
                 Vector3 step = dir * Mathf.Min(toC.magnitude, spd * dt);
                 Vector3 next = ClampToHuntBand(cur + step);
-                next.y = PlaneY + 0.58f + Mathf.Sin(Time.time * 1.3f + act.phase) * 0.14f;
+                next.y = GroundYAt(next) + 0.58f + (act.profile != null && act.profile.isColossusQuadruped ? 0f : Mathf.Sin(Time.time * 1.3f + act.phase) * 0.14f);
                 act.tf.position = next;
                 Quaternion look = Quaternion.LookRotation(dir, Vector3.up);
                 act.tf.rotation = Quaternion.Slerp(act.tf.rotation, look, 1f - Mathf.Exp(-5.5f * dt));
@@ -3150,7 +3371,30 @@ namespace Primordia.Gameplay
 
         private void SpawnDuelDebrisWave(int count)
         {
+            Vector3 srcPos = _duelCenter + Vector3.up * 1.5f;
+            if (_duelVictorIdx >= 0 && _duelVictorIdx < _leviathans.Count && _duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count)
+            {
+                LeviathanActor v = _leviathans[_duelVictorIdx];
+                LeviathanActor l = _leviathans[_duelLoserIdx];
+                if (v != null && l != null && v.active && l.active)
+                    srcPos = Vector3.Lerp(v.tf.position, l.tf.position, 0.5f) + Vector3.up * 1.55f;
+            }
+            LaunchParabolicRockWave(srcPos, count, 4.0f, 14.0f, 2.15f, 4.8f, isQuakeRock: _scaleIndex >= 3);
+        }
+
+        private void LaunchParabolicRockWave(
+            Vector3 originPos,
+            int count,
+            float minDist,
+            float maxDist,
+            float impactRadius,
+            float arcHeight,
+            bool isQuakeRock)
+        {
             float maxR = Mathf.Max(SanctuaryRadius + 2f, OuterRadius - 0.8f);
+            float baseAngOffset = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            LastDuelDebrisOriginDebug = originPos;
+
             for (int i = 0; i < count; i++)
             {
                 DuelDebrisStrike slot = null;
@@ -3160,26 +3404,40 @@ namespace Primordia.Gameplay
                 }
                 if (slot == null) break;
 
-                float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-                float dist = UnityEngine.Random.Range(3.5f, 13.5f);
-                Vector3 wp = _duelCenter + new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
+                // En Terremoto Sismico o duel wave, distribucion radial 360 grados con ligera variacion organica
+                float sectorAng = baseAngOffset + (i / (float)Mathf.Max(1, count)) * Mathf.PI * 2f + UnityEngine.Random.Range(-0.22f, 0.22f);
+                float dist = UnityEngine.Random.Range(minDist, maxDist);
+                Vector3 wp = new Vector3(originPos.x + Mathf.Cos(sectorAng) * dist, 0f, originPos.z + Mathf.Sin(sectorAng) * dist);
                 Vector2 xz = new Vector2(wp.x, wp.z);
                 if (xz.magnitude > maxR) xz = xz.normalized * maxR;
-                wp = new Vector3(xz.x, PlaneY, xz.y);
+                wp = new Vector3(xz.x, GroundYAt(wp), xz.y);
 
                 slot.active = true;
+                slot.originPos = originPos;
                 slot.targetPos = wp;
+                slot.arcPeakHeight = arcHeight + UnityEngine.Random.Range(-0.55f, 0.95f);
+                slot.impactRadius = impactRadius;
+                slot.isRockChunk = isQuakeRock || _scaleIndex >= 3;
                 slot.elapsed = 0f;
-                slot.totalFallTime = UnityEngine.Random.Range(0.88f, 1.18f) + i * 0.14f;
-                slot.startHeight = UnityEngine.Random.Range(8.5f, 12.0f);
-                slot.rotSpeed = new Vector3(UnityEngine.Random.Range(70f, 160f), UnityEngine.Random.Range(-140f, 140f), UnityEngine.Random.Range(60f, 130f));
+                slot.totalFallTime = UnityEngine.Random.Range(0.78f, 1.08f) + (isQuakeRock ? i * 0.04f : i * 0.09f);
+                slot.rotSpeed = new Vector3(UnityEngine.Random.Range(95f, 210f), UnityEngine.Random.Range(-180f, 180f), UnityEngine.Random.Range(85f, 175f));
 
                 slot.root.SetActive(true);
-                slot.warnTf.position = new Vector3(wp.x, PlaneY + 0.05f, wp.z);
+                slot.warnTf.position = new Vector3(wp.x, wp.y + 0.06f, wp.z);
                 slot.warnTf.rotation = Quaternion.identity;
-                slot.warnTf.localScale = Vector3.one * 2.15f;
-                slot.chunkTf.position = wp + Vector3.up * slot.startHeight;
-                slot.chunkTf.localScale = Vector3.one * UnityEngine.Random.Range(0.75f, 1.05f);
+                slot.warnTf.localScale = Vector3.one * impactRadius;
+                slot.chunkTf.position = originPos;
+                slot.chunkTf.localScale = Vector3.one * UnityEngine.Random.Range(0.72f, 1.08f);
+                if (slot.chunkMat != null)
+                {
+                    Color c = slot.isRockChunk
+                        ? PrimordiaPalette.Hex("#6B5B45")
+                        : Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.PredatorCrimson, 0.35f);
+                    slot.chunkMat.SetColor("_BaseColor", c);
+                }
+
+                if (isQuakeRock)
+                    TotalQuakeRocksLaunchedDebug++;
             }
         }
 
@@ -3192,27 +3450,39 @@ namespace Primordia.Gameplay
 
                 s.elapsed += dt;
                 float u = Mathf.Clamp01(s.elapsed / Mathf.Max(0.1f, s.totalFallTime));
-                float fallY = Mathf.Lerp(s.startHeight, 0.12f, u * u);
-                s.chunkTf.position = s.targetPos + Vector3.up * fallY;
+                Vector3 pos = Vector3.Lerp(s.originPos, s.targetPos + Vector3.up * 0.14f, u);
+                pos.y += 4f * s.arcPeakHeight * u * (1f - u);
+                s.chunkTf.position = pos;
                 s.chunkTf.Rotate(s.rotSpeed * dt, Space.Self);
 
                 float pulse = 0.90f + 0.14f * Mathf.Sin(Time.time * 18f + i);
-                s.warnTf.localScale = Vector3.one * (2.15f * pulse);
+                s.warnTf.localScale = Vector3.one * (s.impactRadius * pulse);
                 if (s.warnMat != null)
                 {
-                    Color wc = Color.Lerp(new Color(0.95f, 0.30f, 0.16f, 0.32f), new Color(1.0f, 0.72f, 0.18f, 0.72f), u);
+                    Color wc = Color.Lerp(new Color(0.95f, 0.30f, 0.16f, 0.32f), new Color(1.0f, 0.72f, 0.18f, 0.76f), u);
                     s.warnMat.SetColor("_BaseColor", wc);
                 }
 
                 if (u >= 1f)
                 {
-                    PrimordiaAudio.Instance?.PlayDetritusImpact();
-                    ShockwavePulseEffect.Instance?.SpawnCollectPop(s.targetPos, PrimordiaPalette.PredatorCrimson);
-                    ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(s.targetPos, 2.3f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.PredatorCrimson, 14, 1.6f, 5.2f);
+                    if (s.isRockChunk)
+                    {
+                        PrimordiaAudio.Instance?.PlayRockImpactThud();
+                        ShockwavePulseEffect.Instance?.SpawnCollectPop(s.targetPos, PrimordiaPalette.Hex("#8B6947"));
+                        ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(s.targetPos, s.impactRadius,
+                            PrimordiaPalette.Hex("#785C3A"), PrimordiaPalette.AnomalocarisGold, 18, 2.2f, 6.8f);
+                    }
+                    else
+                    {
+                        PrimordiaAudio.Instance?.PlayDetritusImpact();
+                        ShockwavePulseEffect.Instance?.SpawnCollectPop(s.targetPos, PrimordiaPalette.PredatorCrimson);
+                        ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(s.targetPos, s.impactRadius,
+                            PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.PredatorCrimson, 14, 1.6f, 5.2f);
+                    }
                     if (player != null && !player.IsInvulnerable && !player.IsLeaping && !playerInSanctuary)
                     {
                         float d = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(s.targetPos.x, s.targetPos.z));
-                        if (d <= 2.15f)
+                        if (d <= s.impactRadius)
                         {
                             Vector3 push = playerPos - s.targetPos;
                             push.y = 0f;
@@ -3247,6 +3517,33 @@ namespace Primordia.Gameplay
             bool victorAttacks = (_duelTurnIndex >= _duelTotalExchanges - 2) || (_duelTurnIndex % 2 == 0);
             LeviathanActor attacker = victorAttacks ? victor : loser;
             LeviathanActor defender = victorAttacks ? loser : victor;
+
+            // Habilitar habilidades de area activas durante los intercambios de duelo
+            _duelAreaSkillCooldown -= dt;
+            if (_duelAreaSkillCooldown <= 0f && _duelSubStage == 0)
+            {
+                _duelAreaSkillCooldown = 6.2f;
+                PlayerOrganismController pl = PlayerOrganismController.Instance;
+                Vector3 pPos = pl != null ? pl.transform.position : Vector3.zero;
+                bool pSanc = new Vector2(pPos.x, pPos.z).magnitude < _cfg.zone1Radius;
+                if (attacker.profile != null && attacker.profile.isColossusQuadruped)
+                {
+                    TriggerColossusSeismicSlam(attacker, pl, pPos, pSanc, rockCount: 6);
+                }
+                else
+                {
+                    // Descarga bioelectrica/Voronoi del atacante durante el duelo en Eras I-II
+                    if (attacker.areaFieldGo != null)
+                    {
+                        attacker.areaChargeTimer = 0f;
+                        attacker.areaDischargeTimer = 1.0f;
+                        attacker.areaDamageApplied = false;
+                        PrimordiaAudio.Instance?.PlayLeviathanDischarge();
+                        ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(attacker.tf.position + Vector3.up * 0.25f,
+                            attacker.areaRadius * 0.55f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.MedusaMagenta, 32, 3.2f, 9.5f);
+                    }
+                }
+            }
 
             _duelSubTimer -= dt;
             switch (_duelSubStage)
@@ -3369,6 +3666,9 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayLeviathanDuelImpact();
             ShockwavePulseEffect.Instance?.SpawnPulse(hitPos, 6.6f);
             ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(hitPos, 4.8f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.PredatorCrimson, 32, 3.5f, 10.5f);
+
+            // Al chocar fisicamente, los escombros/proyectiles nacen de los propios colosos
+            LaunchParabolicRockWave(hitPos + Vector3.up * 1.45f, 3, 5.0f, 13.0f, 2.0f, 4.6f, isQuakeRock: _scaleIndex >= 3);
 
             // Cada 2-3 golpes: arcos bioelectricos entre ambos colosos + 4-6 trozos jugosos de biomasa
             if (_duelTurnIndex % 2 == 1)
@@ -3735,6 +4035,188 @@ namespace Primordia.Gameplay
             return false;
         }
 
+        private void UpdateAndCheckColossusBackTruffles(
+            LeviathanActor act,
+            float dt,
+            PlayerOrganismController player,
+            Vector3 playerPos,
+            bool damageable)
+        {
+            for (int tr = 0; tr < act.colossusTruffles.Length; tr++)
+            {
+                if (!act.colossusTruffleReady[tr])
+                {
+                    act.colossusTruffleTimers[tr] -= dt;
+                    if (act.colossusTruffleTimers[tr] <= 0f)
+                    {
+                        act.colossusTruffleReady[tr] = true;
+                        if (act.colossusTruffles[tr] != null)
+                            act.colossusTruffles[tr].gameObject.SetActive(true);
+                    }
+                    continue;
+                }
+
+                Transform tf = act.colossusTruffles[tr];
+                if (tf == null) continue;
+
+                // Cosecha aerea o sobre el lomo mediante Salto Anfibio [E]
+                if (player != null && !player.IsRespawning && player.IsLeaping && playerPos.y >= GroundYAt(playerPos) + 1.25f)
+                {
+                    Vector3 wPos = tf.position;
+                    float distXZ = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(wPos.x, wPos.z));
+                    if (distXZ <= 2.75f)
+                    {
+                        act.colossusTruffleReady[tr] = false;
+                        act.colossusTruffleTimers[tr] = 24f;
+                        tf.gameObject.SetActive(false);
+                        TotalColossalTrufflesCollectedDebug++;
+
+                        EconomyManager eco = EconomyManager.Instance;
+                        double reward = eco != null ? eco.CollectResource(3, wPos, true, extraMultiplier: 3.8) : 1200.0;
+                        BiologicalCodex.Discover("g_vertical_truffles");
+                        PrimordiaAudio.Instance?.PlayColossalTrufflePickup();
+                        ShockwavePulseEffect.Instance?.SpawnCollectPop(wPos, PrimordiaPalette.Hex("#FBBF24"));
+                        ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(wPos, 2.4f,
+                            PrimordiaPalette.Hex("#FDE047"), PrimordiaPalette.MycelialVein, 26, 2.5f, 7.5f);
+                        PopupRequested?.Invoke($"+TRUFA COLOSAL! +{NumberFormatter.Format(reward)}", wPos + Vector3.up * 1.1f, PrimordiaPalette.Hex("#FDE047"));
+
+                        Vector3 away = playerPos - act.tf.position;
+                        away.y = 0f;
+                        if (away.sqrMagnitude < 0.01f) away = act.tf.right;
+                        player.TriggerAerialBounceAway(away.normalized);
+
+                        if (damageable)
+                        {
+                            float critDmg = 240f + (eco != null ? eco.LeapDamage * 0.45f : 90f);
+                            DamageLeviathan(act, critDmg, wPos, isVortex: false);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void UpdateColossusSeismicQuake(
+            LeviathanActor act,
+            float dt,
+            PlayerOrganismController player,
+            Vector3 playerPos,
+            bool playerInSanctuary)
+        {
+            if (act.areaFieldGo != null && act.areaFieldGo.activeSelf)
+                act.areaFieldGo.SetActive(false);
+
+            Vector3 wp = act.tf.position;
+            float groundY = GroundYAt(wp);
+
+            if (act.areaChargeTimer <= 0f && act.areaDischargeTimer <= 0f)
+            {
+                act.areaCooldown -= dt;
+                if (act.areaCooldown <= 0f)
+                {
+                    act.areaChargeTimer = 1.15f;
+                    act.areaDamageApplied = false;
+                    PrimordiaAudio.Instance?.PlayColossusQuakeTelegraph();
+                    ToastRequested?.Invoke("¡TERREMOTO SÍSMICO DE COLOSO MUSGOSO! · ¡SALTA [E] Y ESQUIVA LAS ROCAS!", PrimordiaPalette.AnomalocarisGold);
+                }
+                else
+                {
+                    if (act.quakeCrackTf != null && act.quakeCrackTf.gameObject.activeSelf)
+                        act.quakeCrackTf.gameObject.SetActive(false);
+                    return;
+                }
+            }
+
+            if (act.areaChargeTimer > 0f)
+            {
+                act.areaChargeTimer = Mathf.Max(0f, act.areaChargeTimer - dt);
+                float charge01 = 1f - (act.areaChargeTimer / 1.15f);
+                if (act.quakeCrackTf != null)
+                {
+                    if (!act.quakeCrackTf.gameObject.activeSelf) act.quakeCrackTf.gameObject.SetActive(true);
+                    act.quakeCrackTf.position = new Vector3(wp.x, groundY + 0.08f, wp.z);
+                    act.quakeCrackTf.Rotate(Vector3.up, dt * 18f, Space.World);
+                    float crackScale = Mathf.Lerp(3.2f, 7.4f, charge01);
+                    act.quakeCrackTf.localScale = Vector3.one * crackScale;
+                    if (act.quakeCrackMat != null)
+                    {
+                        Color kc = Color.Lerp(new Color(0.92f, 0.54f, 0.14f, 0.35f), new Color(1.0f, 0.80f, 0.20f, 0.90f), charge01);
+                        act.quakeCrackMat.SetColor("_BaseColor", kc);
+                    }
+                }
+
+                if (UnityEngine.Random.value < dt * 14f)
+                {
+                    ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                        new Vector3(wp.x, groundY + 0.18f, wp.z), 4.2f,
+                        PrimordiaPalette.Hex("#8B6947"), PrimordiaPalette.AnomalocarisGold, 4, 0.8f, 3.0f);
+                }
+
+                if (act.areaChargeTimer <= 0f)
+                    TriggerColossusSeismicSlam(act, player, playerPos, playerInSanctuary, rockCount: 8);
+            }
+            else if (act.areaDischargeTimer > 0f)
+            {
+                act.areaDischargeTimer = Mathf.Max(0f, act.areaDischargeTimer - dt);
+                if (act.quakeCrackTf != null)
+                {
+                    float u = act.areaDischargeTimer / 0.85f;
+                    if (act.quakeCrackMat != null)
+                    {
+                        Color kc = PrimordiaPalette.AnomalocarisGold;
+                        kc.a = Mathf.Clamp01(u * 0.85f);
+                        act.quakeCrackMat.SetColor("_BaseColor", kc);
+                    }
+                    if (act.areaDischargeTimer <= 0f)
+                        act.quakeCrackTf.gameObject.SetActive(false);
+                }
+                if (act.areaDischargeTimer <= 0f)
+                    act.areaCooldown = act.isProvokedByPlayer ? UnityEngine.Random.Range(10f, 13f) : UnityEngine.Random.Range(16f, 20f);
+            }
+        }
+
+        private void TriggerColossusSeismicSlam(
+            LeviathanActor act,
+            PlayerOrganismController player,
+            Vector3 playerPos,
+            bool playerInSanctuary,
+            int rockCount = 8)
+        {
+            if (act == null || act.tf == null) return;
+            if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
+
+            Vector3 wp = act.tf.position;
+            float groundY = GroundYAt(wp);
+            Vector3 slamPos = new Vector3(wp.x, groundY + 0.12f, wp.z);
+
+            act.areaDischargeTimer = 0.85f;
+            TotalColossusQuakesDebug++;
+            BiologicalCodex.Discover("g_seismic_quake");
+
+            float distToPl = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(wp.x, wp.z));
+            float atten = Mathf.Clamp01(1f - distToPl / 34f);
+            atten = atten * atten;
+            if (atten > 0.02f)
+                OrbitalCameraRig.Instance?.AddCameraShake(Mathf.Lerp(0.18f, 0.74f, atten), 0.36f);
+
+            PrimordiaAudio.Instance?.PlayColossusQuakeSlam();
+            ShockwavePulseEffect.Instance?.SpawnPulse(slamPos, 9.2f);
+            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                slamPos, 5.2f,
+                PrimordiaPalette.Hex("#6B5B45"), PrimordiaPalette.AnomalocarisGold, 54, 4.5f, 12.5f);
+
+            // Dano cercano al golpear (100% esquivable saltando [E])
+            if (player != null && !player.IsInvulnerable && !player.IsLeaping && !playerInSanctuary && distToPl <= 7.2f)
+            {
+                Vector3 push = playerPos - wp;
+                push.y = 0f;
+                ApplyHitToPlayer(wp, push.sqrMagnitude > 0.01f ? push.normalized : act.tf.right, player, playerPos, isLeviathan: true);
+            }
+
+            // Eyeccion radial 360 grados de 6-10 rocas 3D en arco parabolico real
+            LaunchParabolicRockWave(slamPos + Vector3.up * 0.95f, Mathf.Clamp(rockCount, 6, 10), 6.5f, 20.5f, 2.25f, 5.2f, isQuakeRock: true);
+        }
+
         private void UpdateLeviathanOrganicArea(
             LeviathanActor act,
             float dt,
@@ -3744,6 +4226,12 @@ namespace Primordia.Gameplay
             Vector3 playerPos,
             bool playerInSanctuary)
         {
+            if (act.profile != null && act.profile.isColossusQuadruped)
+            {
+                UpdateColossusSeismicQuake(act, dt, player, playerPos, playerInSanctuary);
+                return;
+            }
+
             Vector3 wp = act.tf.position;
             if (act.areaChargeTimer <= 0f && act.areaDischargeTimer <= 0f)
             {

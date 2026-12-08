@@ -237,7 +237,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "l3_moss_colossus", "Coloso Musgoso", "ERA III", 3, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#65A30D",
-                "Titán cuadrúpedo de roca y musgo vivo anticipo de la Era IV Silvestre. Cada pisada pesada levanta polvo y provoca microterremotos proporcionales a su cercanía, pudiendo ser atacado en tu fase avanzada de Era III."),
+                "Titán cuadrúpedo de pizarra, corteza y musgo vivo anticipo de la Era IV Silvestre. Su lomo alberga Trufas Colosales alcanzables con Salto Anfibio [E], y al golpear el suelo desata un Terremoto Sísmico con lluvia radial de rocas."),
 
             // 6. GUÍA Y HABILIDADES (11 fichas desbloqueadas desde el inicio)
             new CodexEntry(
@@ -293,7 +293,17 @@ namespace Primordia.Core
             new CodexEntry(
                 "g_amphibious_leap", "Salto Anfibio [E] e Impacto Sísmico", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FBBF24",
-                "Habilidad exclusiva terrestre de Era III indicada por el 3er arco esmeralda-ámbar. Lanza una parábola aérea para franquear rocas, raíces, telarañas pegajosas y depredadores bajos, liberando al caer una onda sísmica aturdidora.",
+                "Habilidad exclusiva terrestre de Era III indicada por el 3er arco esmeralda-ámbar. Lanza una parábola aérea ajustable para posarte sobre sombreros de hongos gigantes, franquear telarañas y aturdir depredadores bajos al caer.",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_vertical_truffles", "Trufas de Dosel y Trufas Colosales", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#FDE047",
+                "Las Trufas de Dosel brillan en lo alto de los hongos gigantes y las Trufas Colosales crecen sobre la espalda del Coloso Musgoso. ¡No podrás alcanzarlas caminando: usa Salto Anfibio [E] para saltar hasta ellas o rebotar sobre el coloso!",
+                isAlwaysUnlocked: true),
+            new CodexEntry(
+                "g_seismic_quake", "Terremoto Sísmico del Coloso", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#F97316",
+                "El Coloso Musgoso se yergue sobre sus patas traseras entre grietas telúricas antes de golpear el suelo, expulsando rocas en 360 grados. ¡Usa Salto Anfibio [E] para esquivar la onda cercana y apártate de las marcas de impacto!",
                 isAlwaysUnlocked: true)
         };
 
@@ -311,7 +321,20 @@ namespace Primordia.Core
                 return count;
             }
         }
-        public static int DiscoveredCount => DiscoveredIds.Count;
+        public static int DiscoveredCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (string id in DiscoveredIds)
+                {
+                    CodexEntry entry = GetEntry(id);
+                    if (entry != null && !entry.IsAlwaysUnlocked)
+                        count++;
+                }
+                return count;
+            }
+        }
 
         public static int UnseenCount
         {
@@ -353,7 +376,7 @@ namespace Primordia.Core
         {
             if (string.IsNullOrEmpty(id)) return false;
             CodexEntry entry = GetEntry(id);
-            if (entry == null) return false;
+            if (entry == null || entry.IsAlwaysUnlocked) return false;
             if (!DiscoveredIds.Add(id)) return false;
 
             EntryDiscovered?.Invoke(entry);
@@ -403,7 +426,8 @@ namespace Primordia.Core
             {
                 for (int i = 0; i < ids.Count; i++)
                 {
-                    if (!string.IsNullOrEmpty(ids[i]) && GetEntry(ids[i]) != null)
+                    CodexEntry e = !string.IsNullOrEmpty(ids[i]) ? GetEntry(ids[i]) : null;
+                    if (e != null && !e.IsAlwaysUnlocked)
                     {
                         DiscoveredIds.Add(ids[i]);
                         if (!hasExplicitSeen)

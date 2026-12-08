@@ -138,6 +138,26 @@ namespace Primordia.Core
         public void OpenMutagenicChoiceModal()
         {
             if (Mode != PrimordiaMode.Playing) return;
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null) return;
+            int eligible = eco.EligibleMutagenicAbilityCount;
+            if (eligible < 2)
+            {
+                if (eligible == 1)
+                {
+                    int idx = eco.SingleEligibleMutagenicAbilityIndex;
+                    if (idx == 0) eco.GrantMutagenicDashUpgrade();
+                    else if (idx == 1) eco.GrantMutagenicVortexUpgrade();
+                    else if (idx == 2) eco.GrantMutagenicLeapUpgrade();
+                }
+                else
+                {
+                    eco.ActivateMutagenicFrenzy();
+                    PrimordiaAudio.Instance?.PlayMutagenicFrenzyStart();
+                }
+                Time.timeScale = 1f;
+                return;
+            }
             Mode = PrimordiaMode.MutagenicChoice;
             Time.timeScale = 0f;
             ModeChanged?.Invoke(Mode);

@@ -49,6 +49,9 @@ namespace Primordia.Visuals
         private float _shakeIntensity;
         private float _shakeRemaining;
         private float _shakeDuration = 0.25f;
+        private float _dashFovKick;
+        private float _dashFovTimer;
+        private float _dashFovDuration = 0.34f;
 
         public float CurrentEvolutionZoomMultiplier => _evolutionZoomMult;
         public float LastAppliedShakeIntensity { get; private set; }
@@ -113,6 +116,13 @@ namespace Primordia.Visuals
             LastAppliedShakeIntensity = Mathf.Max(LastAppliedShakeIntensity, intensity);
         }
 
+        public void TriggerDashFovKick(float deltaFov = 4.2f, float duration = 0.34f)
+        {
+            _dashFovKick = Mathf.Clamp(deltaFov, 0f, 10f);
+            _dashFovDuration = Mathf.Max(0.10f, duration);
+            _dashFovTimer = _dashFovDuration;
+        }
+
         private Vector3 ResolveFollowTarget()
         {
             if (PlayerOrganismController.Instance != null)
@@ -144,6 +154,8 @@ namespace Primordia.Visuals
                 if (_shakeRemaining <= 0f)
                     _shakeIntensity = 0f;
             }
+            if (_dashFovTimer > 0f)
+                _dashFovTimer = Mathf.Max(0f, _dashFovTimer - dt);
 
             ApplyTransform();
         }
@@ -220,7 +232,10 @@ namespace Primordia.Visuals
             virtualCamera.transform.LookAt(lookTarget, Vector3.up);
 
             var lens = virtualCamera.Lens;
-            lens.FieldOfView = Mathf.Clamp(_baseFov + _transitionFovOffset, 26f, 82f);
+            float fovKick = _dashFovTimer > 0f
+                ? _dashFovKick * Mathf.Sin((_dashFovTimer / Mathf.Max(0.05f, _dashFovDuration)) * Mathf.PI)
+                : 0f;
+            lens.FieldOfView = Mathf.Clamp(_baseFov + _transitionFovOffset + fovKick, 26f, 82f);
             virtualCamera.Lens = lens;
         }
     }

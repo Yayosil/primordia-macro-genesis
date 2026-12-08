@@ -110,6 +110,16 @@ El jugador controla directamente a su organismo y navega libremente por arenas b
   - **Fauna Terrestre Sólida y Pasos Sísmicos Selectivos del *Coloso Musgoso*:** *Escolopendras de Musgo*, *Arácnidos de Ceniza* (con parches de telaraña pegajosa ralentizantes), simbiontes terrestres (*Colémbolos Luminosos* saltarines y *Escarabajos Esporíferos*) y Leviatán *Coloso Musgoso* cuadrúpedo con pasos sonoros, polvo en las pisadas y microterremotos atenuados por distancia (`HasHeavyFootsteps = true`, estrictamente desactivado en Eras I y II).
   - **Bichopedia `39/39` + Cierre de Demo en Era III:** 12 nuevas especies/recursos PBR sólidos horneados en `PrimordiaCodexIconBaker` + 2 fichas de guía (*Red Micorrízica Viva*, *Salto Anfibio [E]*), `[3] ERA III` en overlay dev `F12`, botón de Ascensión Era II $\rightarrow$ III preservando Nivel Visual Continuo y pantalla `FIN DE LA DEMO` desplazada al completar Era III anunciando `IV. ERA SILVESTRE`.
 
+### Completado — Fix Núcleo/Era II + Rehaul Next-Level de III. Era Micorrízica
+- [x] **Fix Definitivo del Hardlock `NÚCLEO MUTAGÉNICO ABSORBIDO` y Colisiones OBB en Área 2:**
+  - Desacoplada completamente la elegibilidad mutagénica (`CanMutagenicUpgradeDash/Vortex/Leap`) de `PendingSkillPoints`, con regla estricta `< 2` sin pausa ni modal y failsafe de autociere en el mismo frame en `PrimordiaHUD`.
+  - Sustituidos los círculos aproximados de `ArchitecturalSlab_0..3` en Era II por colisiones **OBB orientadas exactas** (`OrientedBoxObstacle`), eliminando al 100% cualquier micro-bloqueo invisible en agua abierta.
+- [x] **Duelos de Leviatanes Mejorados (Todas las Eras):**
+  - Proyectiles/escombros (`DuelDebrisStrike`) nacen físicamente de los Leviatanes en colisión en arco parabólico 3D real (cero lluvia vertical del cielo) y activan habilidades de área durante `CombatExchange` (Voronoi en Eras I–II; Terremoto Sísmico radial en Era III).
+- [x] **Rehaul Visual, Físico y Sonoro Next-Level de III. Era Micorrízica:**
+  - **Terreno Procedural Iluminado (`TerrainRelief.cs` + `MycelialTerrain.shader`):** Relieve 3D continuo (`0.0m..1.05m`) sincronizado en malla, jugadores, depredadores, colosos, sombras y nodos; eliminados por completo suelos negros y líneas blancas rectas (filamentos micorrízicos curvos/ramificados con pulsos luminosos y setitas), **Suelo Ácido Estéril** ocre-lima burbujeante con costra mineral agrietada, telarañas gris-plateadas de alto contraste y generador determinista de bioma (hongos gigantes variados, troncos caídos musgosos, rocas estratificadas, raíces, helechos, guijarros y vapor ácido).
+  - **Física Terrestre Real y Verticalidad (`[E]`):** Tracción seca en tierra, derrapes con polvo y audio de raspado, pasos rítmicos con inclinación de pendiente, Dash terrestre con agachado + partículas de tierra + *FOV kick* (`OrbitalCameraRig`), halo terroso discreto en Era III, **Trufas de Dosel** sobre sombreros de hongos gigantes (inalcanzables caminando debajo) y **Trufas Colosales** sobre el lomo multi-material (pizarra/corteza/musgo) del **Coloso Musgoso**, más **`TERREMOTO SÍSMICO`** con eyección radial 360° de rocas (cero Voronoi en Era III) y banco de audio terrestre procedural completo (`PrimordiaAudio.cs`).
+
 ### Próximas Fases Pendientes
 - [ ] **Fase 4 — Acto 3 / IV. Era Silvestre**
 - [ ] **Fase 5 — Acto 4 (Continente)**

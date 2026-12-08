@@ -48,6 +48,9 @@ namespace Primordia.Gameplay
             public float streamLifeRemaining;
             public float burstSlideTimer;
             public Vector3 burstTargetPos;
+
+            public bool isElevatedCanopy;
+            public int canopyCapIndex = -1;
         }
 
         private class SymbioticAlly
@@ -120,8 +123,24 @@ namespace Primordia.Gameplay
         private ScaleConfig _cfg;
         private int _scaleIndex = 1;
         private float _respawnTimer;
+        private float _canopyRespawnTimer = 4f;
+        private float _canopySporeTimer;
 
+        public int TotalCanopyTrufflesCollectedDebug { get; private set; }
         public event Action<double, Vector3, int> ResourcePopupRequested;
+        public event Action<string, Vector3, Color> SpecialPopupRequested;
+
+        private float GroundYAt(float x, float z)
+        {
+            float baseY = _cfg != null ? _cfg.playPlaneHeight : 0.35f;
+            return baseY + TerrainRelief.GroundOffset(_scaleIndex, x, z);
+        }
+
+        private static bool CanPlayerReachNodeVertically(PooledNode n, Vector3 nodePos, Vector3 playerPos)
+        {
+            if (n == null || !n.isElevatedCanopy) return true;
+            return Mathf.Abs(nodePos.y - playerPos.y) <= 1.65f;
+        }
 
         private void Awake()
         {
@@ -401,6 +420,8 @@ namespace Primordia.Gameplay
         {
             _scaleIndex = Mathf.Clamp(scaleIndex, 1, 3);
             _cfg = cfg;
+            TotalCanopyTrufflesCollectedDebug = 0;
+            _canopyRespawnTimer = 3.5f;
             EnsureInitializedFallback();
 
             for (int i = 0; i < _nodes.Count; i++)
@@ -408,6 +429,8 @@ namespace Primordia.Gameplay
                 _nodes[i].active = false;
                 _nodes[i].pulled = false;
                 _nodes[i].isStreaming = false;
+                _nodes[i].isElevatedCanopy = false;
+                _nodes[i].canopyCapIndex = -1;
                 _nodes[i].go.SetActive(false);
             }
 
@@ -418,6 +441,9 @@ namespace Primordia.Gameplay
             desired = Mathf.Clamp(desired, 30, PoolSize);
             for (int i = 0; i < desired; i++)
                 TrySpawnOneNode();
+
+            if (_scaleIndex >= 3)
+                EnsureCanopyTruffles(maxActive: 5);
 
             SyncSymbioticAllies();
         }
@@ -492,6 +518,7 @@ namespace Primordia.Gameplay
             {
                 PooledNode n = _nodes[i];
                 if (!n.active || n.pulled) continue;
+                if (!CanPlayerReachNodeVertically(n, n.go.transform.position, playerTf.position)) continue;
 
                 Vector2 d = new Vector2(n.go.transform.position.x - center.x, n.go.transform.position.z - center.z);
                 if (d.magnitude <= pulseRadius)
@@ -518,6 +545,7 @@ namespace Primordia.Gameplay
             {
                 PooledNode n = _nodes[i];
                 if (!n.active || n.pulled) continue;
+                if (!CanPlayerReachNodeVertically(n, n.go.transform.position, playerTf.position)) continue;
 
                 Vector2 d = new Vector2(n.go.transform.position.x - center.x, n.go.transform.position.z - center.z);
                 float dist = d.magnitude;
@@ -546,7 +574,9 @@ namespace Primordia.Gameplay
                 int tier = UnityEngine.Random.Range(minTier, maxTier + 1);
                 float ang = (c / (float)count) * Mathf.PI * 2f + UnityEngine.Random.Range(-0.2f, 0.2f);
                 float r = UnityEngine.Random.Range(1.6f, spreadRadius);
-                Vector3 targetPos = new Vector3(center.x + Mathf.Cos(ang) * r, _cfg.playPlaneHeight, center.z + Mathf.Sin(ang) * r);
+                float tx = center.x + Mathf.Cos(ang) * r;
+                float tz = center.z + Mathf.Sin(ang) * r;
+                Vector3 targetPos = new Vector3(tx, GroundYAt(tx, tz) + (_scaleIndex >= 3 ? 0.16f : 0f), tz);
 
                 float maxPlayR = _cfg.playableRadius - 1.2f;
                 Vector2 xz = new Vector2(targetPos.x, targetPos.z);
@@ -619,6 +649,16 @@ namespace Primordia.Gameplay
                 }
             }
 
+            if (_scaleIndex >= 3)
+            {
+                _canopyRespawnTimer -= dt;
+                if (_canopyRespawnTimer <= 0f)
+                {
+                    _canopyRespawnTimer = 8.0f;
+                    EnsureCanopyTruffles(maxActive: 5);
+                }
+            }
+
             SyncSymbioticAllies();
             UpdateNodes(dt, eco);
             UpdateAllies(dt, eco);
@@ -676,10 +716,15 @@ namespace Primordia.Gameplay
                             continue;
                         }
                         Vector3 next = tf.position + n.streamVelocity * dt;
-                        next.y = _cfg.playPlaneHeight + Mathf.Sin(Time.time * 3.4f + n.driftPhase) * 0.10f;
+                        next.y = GroundYAt(next.x, next.z) + (_scaleIndex >= 3 ? 0.25f : 0f) + Mathf.Sin(Time.time * 3.4f + n.driftPhase) * 0.10f;
                         tf.position = next;
                         if (n.streamVelocity.sqrMagnitude > 0.001f)
                             tf.rotation = Quaternion.LookRotation(n.streamVelocity.normalized, Vector3.up);
+                    }
+                    else if (n.isElevatedCanopy)
+                    {
+                        float bob = Mathf.Sin(Time.time * 2.6f + n.driftPhase) * 0.10f;
+                        tf.position = new Vector3(n.homePos.x, n.homePos.y + bob, n.homePos.z);
                     }
                     else
                     {
@@ -691,14 +736,27 @@ namespace Primordia.Gameplay
                             if (r < _cfg.zone1Radius * 0.85f || r > _cfg.zone2Radius * 1.05f)
                                 n.driftDir = -n.driftDir;
                             else
-                                tf.position = new Vector3(next.x, _cfg.playPlaneHeight + bob, next.z);
+                                tf.position = new Vector3(next.x, GroundYAt(next.x, next.z) + (_scaleIndex >= 3 ? 0.16f : 0f) + bob, next.z);
 
                             if (n.driftDir.sqrMagnitude > 0.01f)
                                 tf.Rotate(new Vector3(18f, 48f, 12f) * dt, Space.Self);
                         }
                         else
                         {
-                            tf.position = new Vector3(n.homePos.x, _cfg.playPlaneHeight + bob, n.homePos.z);
+                            tf.position = new Vector3(n.homePos.x, GroundYAt(n.homePos.x, n.homePos.z) + (_scaleIndex >= 3 ? 0.16f : 0f) + bob, n.homePos.z);
+                        }
+                    }
+
+                    // Columna sutil de esporas doradas ascendentes en Trufas de Dosel
+                    if (n.isElevatedCanopy)
+                    {
+                        _canopySporeTimer += dt;
+                        if (_canopySporeTimer >= 0.42f)
+                        {
+                            _canopySporeTimer = 0f;
+                            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                                tf.position + Vector3.up * 0.15f, 0.35f,
+                                PrimordiaPalette.Hex("#FBBF24"), PrimordiaPalette.Hex("#FEF08A"), 2, 1.2f, 2.8f);
                         }
                     }
 
@@ -725,9 +783,10 @@ namespace Primordia.Gameplay
                     if (playerTf != null)
                     {
                         float d = Vector2.Distance(new Vector2(tf.position.x, tf.position.z), new Vector2(playerPos.x, playerPos.z));
-                        if (d <= absRadius)
+                        bool reachY = CanPlayerReachNodeVertically(n, tf.position, playerPos);
+                        if (d <= absRadius && reachY)
                         {
-                            if (n.tier == 3 && !n.isStreaming && n.burstSlideTimer <= 0f && tier3Delay > 0.05f)
+                            if (n.tier == 3 && !n.isStreaming && !n.isElevatedCanopy && n.burstSlideTimer <= 0f && tier3Delay > 0.05f)
                             {
                                 n.channelTimer += dt;
                                 float jitter = 1f + Mathf.Sin(Time.time * 28f) * 0.12f;
@@ -830,15 +889,18 @@ namespace Primordia.Gameplay
         private void CompleteNodeCollection(PooledNode n, Vector3 collectWorldPos)
         {
             bool wasStreaming = n.isStreaming;
+            bool wasCanopy = n.isElevatedCanopy;
             n.active = false;
             n.pulled = false;
             n.isStreaming = false;
+            n.isElevatedCanopy = false;
+            n.canopyCapIndex = -1;
             n.channelTimer = 0f;
             n.go.SetActive(false);
 
             EconomyManager eco = EconomyManager.Instance;
             double gained = eco != null
-                ? eco.CollectResource(n.tier, collectWorldPos, n.pulledByPlayer)
+                ? eco.CollectResource(n.tier, collectWorldPos, n.pulledByPlayer, wasCanopy ? 2.6 : 1.0)
                 : 1.0;
 
             if (n.pulledByPlayer)
@@ -849,6 +911,11 @@ namespace Primordia.Gameplay
                     : (n.tier >= 3 ? "f_plasmid" : (n.tier == 2 ? "f_rna" : "f_atp"));
                 BiologicalCodex.Discover(foodId);
                 if (wasStreaming) BiologicalCodex.Discover("f_spore_current");
+                if (wasCanopy)
+                {
+                    TotalCanopyTrufflesCollectedDebug++;
+                    BiologicalCodex.Discover("g_vertical_truffles");
+                }
             }
 
             if (n.tier >= 3 && n.pulledByPlayer && eco != null && eco.HasMilestoneChainCatalysis && PlayerOrganismController.Instance != null)
@@ -861,6 +928,7 @@ namespace Primordia.Gameplay
                 {
                     PooledNode other = _nodes[i];
                     if (!other.active || other.pulled || other == n) continue;
+                    if (!CanPlayerReachNodeVertically(other, other.go.transform.position, pTf.position)) continue;
                     Vector2 d2 = new Vector2(other.go.transform.position.x - collectWorldPos.x, other.go.transform.position.z - collectWorldPos.z);
                     if (d2.magnitude <= chainRadius)
                         DetachNode(other, pTf, byPlayer: true, pullSpeed);
@@ -870,10 +938,17 @@ namespace Primordia.Gameplay
             ShockwavePulseEffect.Instance?.SpawnCollectPop(collectWorldPos, n.baseColor);
             bool highFlow = eco != null && eco.IsHighFlow;
             int comboStep = eco != null ? eco.CollectComboStep : 0;
-            PrimordiaAudio.Instance?.PlayCollectPop(n.tier, highFlow, comboStep, n.pulledByPlayer);
-
-            if (n.pulledByPlayer || n.tier >= 2)
-                ResourcePopupRequested?.Invoke(gained, collectWorldPos, n.tier);
+            if (wasCanopy)
+            {
+                PrimordiaAudio.Instance?.PlayCanopyTrufflePickup();
+                SpecialPopupRequested?.Invoke($"+TRUFA DE DOSEL! +{NumberFormatter.Format(gained)}", collectWorldPos + Vector3.up * 0.95f, PrimordiaPalette.Hex("#FDE047"));
+            }
+            else
+            {
+                PrimordiaAudio.Instance?.PlayCollectPop(n.tier, highFlow, comboStep, n.pulledByPlayer);
+                if (n.pulledByPlayer || n.tier >= 2)
+                    ResourcePopupRequested?.Invoke(gained, collectWorldPos, n.tier);
+            }
         }
 
         private void SyncSymbioticAllies()
@@ -1106,19 +1181,20 @@ namespace Primordia.Gameplay
 
                 float tPhase = Time.time * ally.freqScale + ally.phase;
                 Vector3 nextPos = atf.position + moveDir * (allySpeed * dt);
+                float gBase = GroundYAt(nextPos.x, nextPos.z);
                 if (isSpringtail)
                 {
                     float hop = Mathf.Abs(Mathf.Sin(tPhase * 4.4f));
-                    nextPos.y = _cfg.playPlaneHeight + 0.14f + hop * hop * 0.36f;
+                    nextPos.y = gBase + 0.14f + hop * hop * 0.36f;
                 }
                 else if (isBeetle)
                 {
-                    nextPos.y = _cfg.playPlaneHeight + 0.15f + Mathf.Abs(Mathf.Sin(tPhase * 8.2f)) * 0.03f;
+                    nextPos.y = gBase + 0.15f + Mathf.Abs(Mathf.Sin(tPhase * 8.2f)) * 0.03f;
                 }
                 else
                 {
                     float hoverAmp = isMicroMedusa ? 0.11f : 0.07f;
-                    nextPos.y = _cfg.playPlaneHeight + 0.15f + Mathf.Sin(tPhase * 2.8f) * hoverAmp;
+                    nextPos.y = gBase + 0.15f + Mathf.Sin(tPhase * 2.8f) * hoverAmp;
                 }
                 atf.position = nextPos;
 
@@ -1182,7 +1258,7 @@ namespace Primordia.Gameplay
             for (int i = 0; i < _nodes.Count; i++)
             {
                 PooledNode n = _nodes[i];
-                if (!n.active || n.pulled || n.tier > maxTierAllowed) continue;
+                if (!n.active || n.pulled || n.isElevatedCanopy || n.tier > maxTierAllowed) continue;
                 float sqr = (n.go.transform.position - fromPos).sqrMagnitude;
                 if (sqr < bestSqr)
                 {
@@ -1262,7 +1338,7 @@ namespace Primordia.Gameplay
                     float maxRing = _scaleIndex >= 2 ? 28.0f : 18.0f;
                     float nearDist = UnityEngine.Random.Range(minRing, maxRing);
                     float nearAng = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-                    candidate = new Vector3(playerPos.x + Mathf.Cos(nearAng) * nearDist, _cfg.playPlaneHeight, playerPos.z + Mathf.Sin(nearAng) * nearDist);
+                    candidate = new Vector3(playerPos.x + Mathf.Cos(nearAng) * nearDist, GroundYAt(playerPos.x + Mathf.Cos(nearAng) * nearDist, playerPos.z + Mathf.Sin(nearAng) * nearDist) + (_scaleIndex >= 3 ? 0.16f : 0f), playerPos.z + Mathf.Sin(nearAng) * nearDist);
                     float maxAllowedR = Mathf.Max(4f, _cfg.playableRadius - 1.5f);
                     Vector2 xz = new Vector2(candidate.x, candidate.z);
                     if (xz.magnitude > maxAllowedR)
@@ -1271,12 +1347,15 @@ namespace Primordia.Gameplay
                         candidate.x = xz.x;
                         candidate.z = xz.y;
                     }
+                    candidate.y = GroundYAt(candidate.x, candidate.z) + (_scaleIndex >= 3 ? 0.16f : 0f);
                 }
                 else
                 {
                     float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                     float dist = Mathf.Sqrt(UnityEngine.Random.Range(rMin * rMin, Mathf.Max(rMin * rMin + 1f, rMax * rMax)));
-                    candidate = new Vector3(Mathf.Cos(ang) * dist, _cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
+                    float cx = Mathf.Cos(ang) * dist;
+                    float cz = Mathf.Sin(ang) * dist;
+                    candidate = new Vector3(cx, GroundYAt(cx, cz) + (_scaleIndex >= 3 ? 0.16f : 0f), cz);
                 }
 
                 if (hasPlayer)
@@ -1347,12 +1426,59 @@ namespace Primordia.Gameplay
             ConfigureNodeAppearance(free, tier, pos);
         }
 
+        private void EnsureCanopyTruffles(int maxActive = 5)
+        {
+            if (_scaleIndex < 3) return;
+            Scale3MycorrhizalRig rig = Scale3MycorrhizalRig.Instance;
+            if (rig == null || rig.MushroomCaps == null || rig.MushroomCaps.Count == 0) return;
+
+            int activeCanopyCount = 0;
+            for (int i = 0; i < _nodes.Count; i++)
+                if (_nodes[i].active && _nodes[i].isElevatedCanopy) activeCanopyCount++;
+            if (activeCanopyCount >= maxActive) return;
+
+            int capCount = rig.MushroomCaps.Count;
+            int offset = UnityEngine.Random.Range(0, capCount);
+            for (int step = 0; step < capCount && activeCanopyCount < maxActive; step++)
+            {
+                int capIdx = (offset + step) % capCount;
+                bool occupied = false;
+                for (int i = 0; i < _nodes.Count; i++)
+                {
+                    if (_nodes[i].active && _nodes[i].isElevatedCanopy && _nodes[i].canopyCapIndex == capIdx)
+                    {
+                        occupied = true;
+                        break;
+                    }
+                }
+                if (occupied) continue;
+
+                PooledNode free = AcquireFreeNode();
+                if (free == null) break;
+                var cap = rig.MushroomCaps[capIdx];
+                Vector3 canopyPos = new Vector3(cap.centerXZ.x, cap.capTopY + 0.36f, cap.centerXZ.y);
+                ConfigureNodeAppearance(free, 3, canopyPos);
+                free.isElevatedCanopy = true;
+                free.canopyCapIndex = capIdx;
+                free.baseScale = 0.96f;
+                free.baseColor = PrimordiaPalette.Hex("#FBBF24");
+                free.mpb.SetColor("_InstanceTint", free.baseColor);
+                free.mpb.SetFloat("_InstanceBoost", 0.72f);
+                free.mpb.SetFloat("_InstanceEmission", 1.05f);
+                free.mr.SetPropertyBlock(free.mpb);
+                free.go.transform.localScale = Vector3.one * free.baseScale;
+                activeCanopyCount++;
+            }
+        }
+
         private void ConfigureNodeAppearance(PooledNode free, int tier, Vector3 pos)
         {
             float scaleUnit = _scaleIndex >= 2 ? 1.35f : 1.0f;
             free.active = true;
             free.pulled = false;
             free.isStreaming = false;
+            free.isElevatedCanopy = false;
+            free.canopyCapIndex = -1;
             free.burstSlideTimer = 0f;
             free.pullTarget = null;
             free.channelTimer = 0f;

@@ -198,8 +198,8 @@ Shader "Primordia/SolidPBR"
                 float heightAboveGround = max(0.0, IN.positionWS.y - _GroundY);
                 float groundAO = lerp(1.0 - _GroundAOStrength * 0.65, 1.0, saturate(heightAboveGround / 0.85));
 
-                float3 skyAmbient = float3(0.14, 0.24, 0.22);
-                float3 groundBounce = float3(0.05, 0.08, 0.06);
+                float3 skyAmbient = float3(0.30, 0.40, 0.34);
+                float3 groundBounce = float3(0.18, 0.20, 0.15);
                 float hemi = geoN.y * 0.5 + 0.5;
                 float3 ambient = lerp(groundBounce, skyAmbient, hemi) * groundAO;
 

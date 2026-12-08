@@ -89,6 +89,7 @@ namespace Primordia.Player
         private int _activeScale = 1;
         private int _lastActiveStage = -1;
         private readonly List<Vector3> _obstacles = new List<Vector3>();
+        private readonly List<Primordia.Scales.ScaleRig.OrientedBoxObstacle> _obbObstacles = new List<Primordia.Scales.ScaleRig.OrientedBoxObstacle>();
 
         private Vector3 _velocity;
         private Vector3 _lastDesiredDir = Vector3.forward;
@@ -122,12 +123,22 @@ namespace Primordia.Player
         private float _prevLeapReady = 1f;
 
         // Salto Anfibio / Impacto Sismico [E] (Exclusivo Era III+)
-        private const float LeapDurationSeconds = 0.60f;
-        private const float LeapPeakHeight = 3.65f;
+        private const float LeapDurationSeconds = 0.68f;
+        private const float LeapPeakHeight = 4.60f;
         private float _leapCooldownRemaining;
         private float _leapActiveTimer;
         private Vector3 _leapStartXZ;
         private Vector3 _leapEndXZ;
+        private bool _isPerchedOnCap;
+        private float _perchedCapY;
+        private float _prevWalkSin;
+        private float _skidCooldown;
+
+        private float GroundYAt(Vector3 pos)
+        {
+            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : 0.35f;
+            return planeY + TerrainRelief.GroundOffset(_activeScale, pos.x, pos.z);
+        }
         private float _walkPhase;
         private float _stepDustTimer;
         private float _mossFootprintTimer;
@@ -371,7 +382,11 @@ namespace Primordia.Player
             dashBurstParticles = dashPs;
         }
 
-        public void ConfigureForScale(int scaleIndex, ScaleConfig cfg, IReadOnlyList<Vector3> obstacles = null)
+        public void ConfigureForScale(
+            int scaleIndex,
+            ScaleConfig cfg,
+            IReadOnlyList<Vector3> obstacles = null,
+            IReadOnlyList<Primordia.Scales.ScaleRig.OrientedBoxObstacle> obbObstacles = null)
         {
             _activeScale = Mathf.Max(1, scaleIndex);
             _activeConfig = cfg;
@@ -379,6 +394,9 @@ namespace Primordia.Player
             _obstacles.Clear();
             if (obstacles != null)
                 _obstacles.AddRange(obstacles);
+            _obbObstacles.Clear();
+            if (obbObstacles != null)
+                _obbObstacles.AddRange(obbObstacles);
 
             float y = cfg != null ? cfg.playPlaneHeight : 0.35f;
             transform.position = new Vector3(0f, y, 0f);
@@ -389,6 +407,10 @@ namespace Primordia.Player
             _dashKnockbackGraceTimer = 0f;
             _leapActiveTimer = 0f;
             _leapCooldownRemaining = 0f;
+            _isPerchedOnCap = false;
+            _perchedCapY = 0f;
+            _prevWalkSin = 0f;
+            _skidCooldown = 0f;
             CurrentLeapHeightOffset = 0f;
             if (leapGroundShadowTf != null) leapGroundShadowTf.gameObject.SetActive(false);
             for (int f = 0; f < _mossFootprints.Count; f++)
@@ -504,6 +526,8 @@ namespace Primordia.Player
                 _slipstreamTimer = Mathf.Max(0f, _slipstreamTimer - dt);
             if (_invulnTimer > 0f)
                 _invulnTimer = Mathf.Max(0f, _invulnTimer - dt);
+            if (_skidCooldown > 0f)
+                _skidCooldown = Mathf.Max(0f, _skidCooldown - dt);
             if (_dashGlintTimer > 0f)
                 _dashGlintTimer = Mathf.Max(0f, _dashGlintTimer - dt);
             if (_vortexGlintTimer > 0f)
@@ -614,10 +638,27 @@ namespace Primordia.Player
             {
                 _leapActiveTimer = Mathf.Max(0f, _leapActiveTimer - dt);
                 float u = 1f - Mathf.Clamp01(_leapActiveTimer / LeapDurationSeconds);
+
+                // Control aereo tactico ligero durante el salto [E]
+                if (desiredDir.sqrMagnitude > 0.01f)
+                {
+                    _leapEndXZ += desiredDir * (4.4f * dt);
+                    float maxR = lethalRadius + 16.0f;
+                    Vector2 endXZ = new Vector2(_leapEndXZ.x, _leapEndXZ.z);
+                    if (endXZ.magnitude > maxR)
+                    {
+                        endXZ = endXZ.normalized * maxR;
+                        _leapEndXZ.x = endXZ.x;
+                        _leapEndXZ.z = endXZ.y;
+                    }
+                }
+
                 Vector3 pos = Vector3.Lerp(_leapStartXZ, _leapEndXZ, u);
+                float endGroundY = GroundYAt(_leapEndXZ);
+                float baseGroundY = Mathf.Lerp(_leapStartXZ.y, endGroundY, u);
                 float h = 4.0f * LeapPeakHeight * u * (1f - u);
                 CurrentLeapHeightOffset = h;
-                pos.y = planeY + h;
+                pos.y = baseGroundY + h;
 
                 float dCenter = new Vector2(pos.x, pos.z).magnitude;
                 IsInToxicZone = dCenter > zone2R;
@@ -627,12 +668,16 @@ namespace Primordia.Player
                 if (leapGroundShadowTf != null)
                 {
                     if (!leapGroundShadowTf.gameObject.activeSelf) leapGroundShadowTf.gameObject.SetActive(true);
-                    leapGroundShadowTf.position = new Vector3(pos.x, planeY + 0.05f, pos.z);
-                    float s = Mathf.Lerp(1.65f, 0.88f, Mathf.Clamp01(h / LeapPeakHeight));
+                    Vector3 markerXZ = Vector3.Lerp(pos, _leapEndXZ, 0.35f);
+                    float markerGroundY = GroundYAt(markerXZ);
+                    leapGroundShadowTf.position = new Vector3(markerXZ.x, markerGroundY + 0.06f, markerXZ.z);
+                    float s = Mathf.Lerp(1.65f, 0.92f, Mathf.Clamp01(h / LeapPeakHeight));
                     leapGroundShadowTf.localScale = new Vector3(s, 1f, s);
                     if (leapGroundShadowMr != null && _leapShadowMpb != null)
                     {
-                        _leapShadowMpb.SetColor("_BaseColor", new Color(0.02f, 0.04f, 0.03f, Mathf.Lerp(0.62f, 0.25f, Mathf.Clamp01(h / LeapPeakHeight))));
+                        Color shadowCol = Color.Lerp(new Color(0.02f, 0.04f, 0.03f, 0.58f), new Color(0.68f, 0.52f, 0.16f, 0.42f), u * 0.45f);
+                        shadowCol.a = Mathf.Lerp(0.60f, 0.28f, Mathf.Clamp01(h / LeapPeakHeight));
+                        _leapShadowMpb.SetColor("_BaseColor", shadowCol);
                         leapGroundShadowMr.SetPropertyBlock(_leapShadowMpb);
                     }
                 }
@@ -643,7 +688,7 @@ namespace Primordia.Player
                     transform.rotation = Quaternion.LookRotation(leapFwd.normalized, Vector3.up);
 
                 transform.position = pos;
-                _currentPitch = Mathf.Lerp(-24f, 22f, u);
+                _currentPitch = Mathf.Lerp(-26f, 20f, u);
                 _currentBankRoll = 0f;
                 if (visualRoot != null)
                     visualRoot.localRotation = Quaternion.Euler(_currentPitch, 0f, 0f);
@@ -671,6 +716,31 @@ namespace Primordia.Player
                 _velocity = _dashDirection * (baseSpeed * EffectiveDashSpeedMultiplier);
                 CurrentSpeed = _velocity.magnitude;
             }
+            else if (_activeScale >= 3)
+            {
+                // Fisica terrestre con traccion real: aceleracion rapida, frenado seco y derrape breve al invertir giro
+                float toxicMult = IsInToxicZone && eco != null ? eco.ToxicSpeedMultiplier : 1.0f;
+                float lethalDrag = IsInLethalZone ? 0.86f : 1.0f;
+                float effectiveMaxSpeed = baseSpeed * toxicMult * lethalDrag;
+                Vector3 targetVel = desiredDir * effectiveMaxSpeed;
+
+                float curSpd = _velocity.magnitude;
+                bool reversing = desiredDir.sqrMagnitude > 0.05f && curSpd > 4.2f && Vector3.Dot(_velocity / curSpd, desiredDir) < -0.25f;
+                if (reversing && _skidCooldown <= 0f)
+                {
+                    _skidCooldown = 0.34f;
+                    EmitTerrestrialDustPuff(transform.position, -_velocity.normalized, 6, 0.26f);
+                    PrimordiaAudio.Instance?.PlayTerrestrialSkid();
+                }
+
+                float responseRate = desiredDir.sqrMagnitude < 0.01f
+                    ? 24.0f
+                    : (reversing ? 32.0f : 26.0f);
+                _velocity = Vector3.Lerp(_velocity, targetVel, 1f - Mathf.Exp(-responseRate * dt));
+                if (desiredDir.sqrMagnitude < 0.01f && _velocity.sqrMagnitude < 0.04f)
+                    _velocity = Vector3.zero;
+                CurrentSpeed = _velocity.magnitude;
+            }
             else
             {
                 float toxicMult = IsInToxicZone && eco != null ? eco.ToxicSpeedMultiplier : 1.0f;
@@ -686,7 +756,20 @@ namespace Primordia.Player
             if (_knockbackVelocity.sqrMagnitude < 0.01f) _knockbackVelocity = Vector3.zero;
 
             float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.62f);
-            ResolveSolidObstacles(ref nextPos, playerRadius);
+            if (_activeScale >= 3 && _isPerchedOnCap)
+            {
+                if (Scale3MycorrhizalRig.Instance != null
+                    && Scale3MycorrhizalRig.Instance.TryGetMushroomCapAt(new Vector2(nextPos.x, nextPos.z), out float capY, out _))
+                {
+                    _perchedCapY = capY;
+                }
+                else
+                {
+                    _isPerchedOnCap = false;
+                }
+            }
+            if (!_isPerchedOnCap)
+                ResolveSolidObstacles(ref nextPos, playerRadius);
 
             // Sin muros invisibles: el jugador cruza libremente a la Zona Letal Exterior (solo tope lejano de seguridad)
             float hardHorizon = lethalRadius + 18.0f;
@@ -698,8 +781,18 @@ namespace Primordia.Player
                 nextPos.z = xz.y;
             }
 
-            float bobAmp = _activeScale >= 3 ? 0.015f : 0.05f;
-            nextPos.y = planeY + Mathf.Sin(Time.time * 2.4f) * bobAmp;
+            float groundY = GroundYAt(nextPos);
+            float walkBob = _activeScale >= 3 && !_isPerchedOnCap
+                ? Mathf.Abs(Mathf.Sin(_walkPhase)) * 0.085f * Mathf.Clamp01(CurrentSpeed / 6.5f)
+                : (_activeScale >= 3 ? 0.012f : Mathf.Sin(Time.time * 2.4f) * 0.05f);
+
+            if (_activeScale >= 3 && _isPerchedOnCap)
+                nextPos.y = Mathf.MoveTowards(transform.position.y, _perchedCapY + 0.18f, 12f * dt);
+            else if (_activeScale >= 3 && transform.position.y > groundY + 0.25f)
+                nextPos.y = Mathf.MoveTowards(transform.position.y, groundY + walkBob, 11.5f * dt);
+            else
+                nextPos.y = groundY + walkBob;
+
             if (IsInLethalZone && visualRoot != null)
             {
                 float shudder = Mathf.Lerp(0.03f, 0.14f, LethalZoneProgress01);
@@ -711,7 +804,7 @@ namespace Primordia.Player
             if (_velocity.sqrMagnitude > 0.08f)
             {
                 Quaternion targetRot = Quaternion.LookRotation(_velocity.normalized, Vector3.up);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-11f * dt));
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp((_activeScale >= 3 ? -14f : -11f) * dt));
             }
 
             float curYaw = transform.eulerAngles.y;
@@ -721,14 +814,23 @@ namespace Primordia.Player
 
             float speedNorm = Mathf.Clamp01(CurrentSpeed / 9.5f);
             float idleWeight = 1f - Mathf.Clamp01(CurrentSpeed / 1.2f);
-            float idleRoll = Mathf.Sin(Time.time * 2.1f) * (_activeScale >= 3 ? 1.4f : 3.8f) * idleWeight;
-            float idlePitch = Mathf.Cos(Time.time * 1.7f) * (_activeScale >= 3 ? 1.2f : 2.2f) * idleWeight;
-            float stepRock = _activeScale >= 3 ? Mathf.Sin(_walkPhase) * 3.6f * speedNorm : 0f;
+            float idleRoll = Mathf.Sin(Time.time * 2.1f) * (_activeScale >= 3 ? 1.0f : 3.8f) * idleWeight;
+            float idlePitch = Mathf.Cos(Time.time * 1.7f) * (_activeScale >= 3 ? 1.0f : 2.2f) * idleWeight;
+            float stepRock = _activeScale >= 3 ? Mathf.Sin(_walkPhase) * 3.8f * speedNorm : 0f;
 
-            float targetRoll = Mathf.Clamp(-_smoothedAngularVel * 0.11f * (0.25f + 0.75f * speedNorm), -22f, 22f) + idleRoll + stepRock;
-            float targetPitch = (IsDashing ? 7.5f : Mathf.Clamp(speedNorm * 4.5f, 0f, 5.5f)) + idlePitch;
-            _currentBankRoll = Mathf.Lerp(_currentBankRoll, targetRoll, 1f - Mathf.Exp(-8.5f * dt));
-            _currentPitch = Mathf.Lerp(_currentPitch, targetPitch, 1f - Mathf.Exp(-8.5f * dt));
+            float slopePitch = 0f;
+            float slopeRoll = 0f;
+            if (_activeScale >= 3 && !_isPerchedOnCap)
+            {
+                Vector3 gNorm = TerrainRelief.SampleNormal(nextPos.x, nextPos.z);
+                slopePitch = Mathf.Clamp(-Vector3.Dot(gNorm, transform.forward) * 42f, -18f, 18f);
+                slopeRoll = Mathf.Clamp(-Vector3.Dot(gNorm, transform.right) * 42f, -18f, 18f);
+            }
+
+            float targetRoll = Mathf.Clamp(-_smoothedAngularVel * 0.11f * (0.25f + 0.75f * speedNorm), -22f, 22f) + idleRoll + stepRock + slopeRoll;
+            float targetPitch = (IsDashing ? 7.5f : Mathf.Clamp(speedNorm * 4.5f, 0f, 5.5f)) + idlePitch + slopePitch;
+            _currentBankRoll = Mathf.Lerp(_currentBankRoll, targetRoll, 1f - Mathf.Exp(-9.5f * dt));
+            _currentPitch = Mathf.Lerp(_currentPitch, targetPitch, 1f - Mathf.Exp(-9.5f * dt));
             if (visualRoot != null)
                 visualRoot.localRotation = Quaternion.Euler(_currentPitch, 0f, _currentBankRoll);
         }
@@ -748,11 +850,49 @@ namespace Primordia.Player
                     pos.z = obs.z + push.y;
                 }
             }
+
+            for (int i = 0; i < _obbObstacles.Count; i++)
+            {
+                var box = _obbObstacles[i];
+                Vector2 axisX = box.axisXZ.sqrMagnitude > 0.0001f ? box.axisXZ.normalized : Vector2.right;
+                Vector2 axisZ = new Vector2(-axisX.y, axisX.x);
+                Vector2 d = new Vector2(pos.x - box.centerXZ.x, pos.z - box.centerXZ.y);
+                float lx = Vector2.Dot(d, axisX);
+                float lz = Vector2.Dot(d, axisZ);
+                float cx = Mathf.Clamp(lx, -box.halfLength, box.halfLength);
+                float cz = Mathf.Clamp(lz, -box.halfWidth, box.halfWidth);
+
+                if (Mathf.Abs(lx) < box.halfLength && Mathf.Abs(lz) < box.halfWidth)
+                {
+                    float penX = box.halfLength - Mathf.Abs(lx);
+                    float penZ = box.halfWidth - Mathf.Abs(lz);
+                    if (penX < penZ)
+                        lx = (lx >= 0f ? 1f : -1f) * (box.halfLength + playerRadius);
+                    else
+                        lz = (lz >= 0f ? 1f : -1f) * (box.halfWidth + playerRadius);
+                    Vector2 outPos = box.centerXZ + axisX * lx + axisZ * lz;
+                    pos.x = outPos.x;
+                    pos.z = outPos.y;
+                }
+                else
+                {
+                    Vector2 closest = box.centerXZ + axisX * cx + axisZ * cz;
+                    Vector2 toP = new Vector2(pos.x - closest.x, pos.z - closest.y);
+                    float dist = toP.magnitude;
+                    if (dist < playerRadius)
+                    {
+                        Vector2 pushDir = dist > 0.0005f ? toP / dist : (d.sqrMagnitude > 0.0005f ? d.normalized : axisZ);
+                        Vector2 outPos = closest + pushDir * playerRadius;
+                        pos.x = outPos.x;
+                        pos.z = outPos.y;
+                    }
+                }
+            }
         }
 
         private Vector3 GetDiegeticAnchorWorldPos(float arcCenterDeg, float radScale = 1f)
         {
-            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : transform.position.y;
+            float baseGround = _activeScale >= 3 ? transform.position.y : (_activeConfig != null ? _activeConfig.playPlaneHeight : transform.position.y);
             float auraOuter = absorptionAuraTransform != null ? absorptionAuraTransform.localScale.x : (_activeScale >= 2 ? 2.8f : 2.1f);
             float baseScale = (radScale > 1.05f
                 ? Mathf.Max(auraOuter * 1.48f, 4.55f)
@@ -762,7 +902,7 @@ namespace Primordia.Player
             float angRad = arcCenterDeg * Mathf.Deg2Rad;
             Vector3 localDir = new Vector3(Mathf.Cos(angRad), 0f, Mathf.Sin(angRad)) * (baseScale * 0.96f);
             Vector3 worldOff = Quaternion.Euler(0f, camYawRad * Mathf.Rad2Deg, 0f) * localDir;
-            return new Vector3(transform.position.x + worldOff.x, planeY + 0.16f, transform.position.z + worldOff.z);
+            return new Vector3(transform.position.x + worldOff.x, baseGround + 0.18f, transform.position.z + worldOff.z);
         }
 
         private float GetCameraHorizontalYawDeg()
@@ -777,7 +917,9 @@ namespace Primordia.Player
 
         private void UpdateDiegeticArcs(float dt)
         {
-            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : transform.position.y;
+            float planeY = _activeScale >= 3
+                ? (IsLeaping ? GroundYAt(transform.position) : transform.position.y)
+                : (_activeConfig != null ? _activeConfig.playPlaneHeight : transform.position.y);
             float camYaw = GetCameraHorizontalYawDeg();
             int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
             Color spPrim = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
@@ -1036,6 +1178,25 @@ namespace Primordia.Player
             PlayerRespawnedAtCenter?.Invoke();
         }
 
+        private void EmitTerrestrialDustPuff(Vector3 center, Vector3 dir, int count, float sizeScale = 0.28f)
+        {
+            if (dashBurstParticles == null) return;
+            for (int i = 0; i < count; i++)
+            {
+                Color c = (i % 3 == 0) ? PrimordiaPalette.Hex("#4E7A38") : PrimordiaPalette.Hex("#785535");
+                c.a = 0.85f;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = center + Vector3.up * 0.14f + Random.insideUnitSphere * 0.32f,
+                    velocity = dir * Random.Range(2.2f, 5.2f) + Vector3.up * Random.Range(0.7f, 2.2f) + Random.insideUnitSphere * 0.65f,
+                    startSize = Random.Range(sizeScale * 0.7f, sizeScale * 1.3f),
+                    startLifetime = Random.Range(0.32f, 0.56f),
+                    startColor = c
+                };
+                dashBurstParticles.Emit(ep, 1);
+            }
+        }
+
         private void EmitDashBowSparks(float dt)
         {
             if (dashBurstParticles == null || _dashChargeTimer > 0f) return;
@@ -1044,6 +1205,11 @@ namespace Primordia.Player
             _dashBowSparkTimer = DashLevel >= 7 ? 0.032f : 0.055f;
 
             Vector3 fwd = _dashDirection.sqrMagnitude > 0.001f ? _dashDirection : transform.forward;
+            if (_activeScale >= 3)
+            {
+                EmitTerrestrialDustPuff(transform.position - fwd * 0.45f, -fwd, 2, DashLevel >= 7 ? 0.30f : 0.22f);
+                return;
+            }
             Vector3 side = new Vector3(-fwd.z, 0f, fwd.x);
             int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
             Color accent = DashLevel >= 7
@@ -1079,7 +1245,7 @@ namespace Primordia.Player
                 return false;
 
             _dashCooldownRemaining = DashCooldownDuration;
-            _dashChargeTimer = 0.06f;
+            _dashChargeTimer = _activeScale >= 3 ? 0.07f : 0.06f;
             float activeDur = EffectiveDashDuration;
             _dashActiveTimer = activeDur + _dashChargeTimer;
             _dashReboundTimer = 0f;
@@ -1091,17 +1257,25 @@ namespace Primordia.Player
             _dashDirection = dir.normalized;
 
             int dashLvl = DashLevel;
-            if (dashBurstParticles != null)
+            if (_activeScale >= 3)
             {
-                dashBurstParticles.transform.position = transform.position;
-                dashBurstParticles.Emit(Mathf.RoundToInt(Mathf.Lerp(10f, 34f, (dashLvl - 1) / 9f)));
+                EmitTerrestrialDustPuff(transform.position - _dashDirection * 0.35f, -_dashDirection, 14, 0.32f);
+                OrbitalCameraRig.Instance?.TriggerDashFovKick(4.2f, 0.34f);
+                PrimordiaAudio.Instance?.PlayTerrestrialDash(dashLvl);
             }
-
-            int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
-            Color primary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
-            Color accent = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
-            ShockwavePulseEffect.Instance?.SpawnDashFlash(transform.position, _dashDirection, primary, accent, dashLvl);
-            PrimordiaAudio.Instance?.PlayDashWhoosh(dashLvl);
+            else
+            {
+                if (dashBurstParticles != null)
+                {
+                    dashBurstParticles.transform.position = transform.position;
+                    dashBurstParticles.Emit(Mathf.RoundToInt(Mathf.Lerp(10f, 34f, (dashLvl - 1) / 9f)));
+                }
+                int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+                Color primary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
+                Color accent = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+                ShockwavePulseEffect.Instance?.SpawnDashFlash(transform.position, _dashDirection, primary, accent, dashLvl);
+                PrimordiaAudio.Instance?.PlayDashWhoosh(dashLvl);
+            }
             return true;
         }
 
@@ -1178,7 +1352,8 @@ namespace Primordia.Player
                 return false;
 
             EconomyManager eco = EconomyManager.Instance;
-            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : 0.65f;
+            float startY = _isPerchedOnCap ? (_perchedCapY + 0.16f) : GroundYAt(transform.position);
+            _isPerchedOnCap = false;
             float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 39.0f;
             float dist = eco != null ? eco.LeapDistance : 8.5f;
 
@@ -1198,9 +1373,9 @@ namespace Primordia.Player
                 endPos.x = xz.x;
                 endPos.z = xz.y;
             }
-            endPos.y = planeY;
+            endPos.y = GroundYAt(endPos);
 
-            _leapStartXZ = new Vector3(transform.position.x, planeY, transform.position.z);
+            _leapStartXZ = new Vector3(transform.position.x, startY, transform.position.z);
             _leapEndXZ = endPos;
             _leapActiveTimer = LeapDurationSeconds;
             _leapCooldownRemaining = LeapCooldownDuration;
@@ -1209,33 +1384,65 @@ namespace Primordia.Player
 
             BiologicalCodex.Discover("g_amphibious_leap");
             PrimordiaAudio.Instance?.PlaySeismicLeapLaunch();
-            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
-                _leapStartXZ + Vector3.up * 0.2f, 1.4f,
-                PrimordiaPalette.SovereignMoss, PrimordiaPalette.AmphipodChitin, 14, 1.8f, 4.8f);
+            EmitTerrestrialDustPuff(_leapStartXZ, -dir, 10, 0.26f);
             return true;
+        }
+
+        public void TriggerAerialBounceAway(Vector3 awayDir)
+        {
+            _invulnTimer = Mathf.Max(_invulnTimer, 0.85f);
+            awayDir.y = 0f;
+            if (awayDir.sqrMagnitude < 0.01f) awayDir = -transform.forward;
+            awayDir.Normalize();
+            float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 39.0f;
+            Vector3 target = transform.position + awayDir * 6.5f;
+            Vector2 xz = new Vector2(target.x, target.z);
+            if (xz.magnitude > lethalRadius + 10f)
+            {
+                xz = xz.normalized * (lethalRadius + 10f);
+                target.x = xz.x;
+                target.z = xz.y;
+            }
+            target.y = GroundYAt(target);
+            _isPerchedOnCap = false;
+            _leapStartXZ = transform.position;
+            _leapEndXZ = target;
+            _leapActiveTimer = 0.42f;
         }
 
         private void TriggerSeismicLanding(Vector3 rawLandPos)
         {
-            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : 0.65f;
             float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.62f);
-            ResolveSolidObstacles(ref rawLandPos, playerRadius);
-            rawLandPos.y = planeY;
+            float capTopY = 0f;
+            bool landedOnCap = _activeScale >= 3 && Scale3MycorrhizalRig.Instance != null
+                && Scale3MycorrhizalRig.Instance.TryGetMushroomCapAt(new Vector2(rawLandPos.x, rawLandPos.z), out capTopY, out _);
+
+            if (landedOnCap)
+            {
+                _isPerchedOnCap = true;
+                _perchedCapY = capTopY;
+                rawLandPos.y = capTopY + 0.16f;
+            }
+            else
+            {
+                _isPerchedOnCap = false;
+                ResolveSolidObstacles(ref rawLandPos, playerRadius);
+                rawLandPos.y = GroundYAt(rawLandPos);
+            }
             transform.position = rawLandPos;
 
+            Vector3 impactGround = new Vector3(rawLandPos.x, GroundYAt(rawLandPos), rawLandPos.z);
             EconomyManager eco = EconomyManager.Instance;
             float impactRadius = eco != null ? eco.LeapImpactRadius : 6.2f;
             float leapDmg = eco != null ? eco.LeapDamage : 220f;
 
             PrimordiaAudio.Instance?.PlaySeismicLeapLanding();
             OrbitalCameraRig.Instance?.AddCameraShake(0.32f, 0.24f);
-            ShockwavePulseEffect.Instance?.SpawnPulse(rawLandPos, impactRadius);
-            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
-                rawLandPos + Vector3.up * 0.2f, impactRadius * 0.65f,
-                PrimordiaPalette.AmphipodChitin, PrimordiaPalette.MycelialVein, 34, 3.0f, 8.8f);
+            ShockwavePulseEffect.Instance?.SpawnPulse(impactGround, impactRadius);
+            EmitTerrestrialDustPuff(rawLandPos, Vector3.up, 18, 0.34f);
 
-            PredatorManager.Instance?.TriggerSeismicLeapImpact(rawLandPos, impactRadius, leapDmg);
-            Scale3MycorrhizalRig.Instance?.AwakenNodesInRadius(rawLandPos, impactRadius);
+            PredatorManager.Instance?.TriggerSeismicLeapImpact(impactGround, impactRadius, leapDmg);
+            Scale3MycorrhizalRig.Instance?.AwakenNodesInRadius(impactGround, impactRadius);
             ResourceNodeManager.Instance?.TriggerVortexPulse(rawLandPos, impactRadius * 0.85f, 1.35f);
             _squashTimer = 0.24f;
         }
@@ -1327,7 +1534,8 @@ namespace Primordia.Player
 
             if (visualRoot != null)
             {
-                visualRoot.localScale = new Vector3(_smoothedBodyScale * _smoothedSquashXY, _smoothedBodyScale * _smoothedSquashXY, _smoothedBodyScale * _smoothedSquashZ);
+                float sy = (_activeScale >= 3 && _dashChargeTimer > 0f) ? _smoothedBodyScale * 0.74f : (_smoothedBodyScale * _smoothedSquashXY);
+                visualRoot.localScale = new Vector3(_smoothedBodyScale * _smoothedSquashXY, sy, _smoothedBodyScale * _smoothedSquashZ);
                 visualRoot.localPosition = new Vector3(0f, 0f, _smoothedForwardSurge);
             }
 
@@ -1360,15 +1568,27 @@ namespace Primordia.Player
                 }
             }
 
-            // Halo base de contraste bajo el protagonista (separa la silueta del lecho abisal)
+            // Halo base de contraste bajo el protagonista (en Era III halo sutil terroso/ambar en reposo)
             if (playerBaseHaloRenderer != null && _haloMpb != null)
             {
-                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.2f);
-                float haloAlpha = 0.30f + pulse * 0.08f + (IsSlipstreaming ? 0.12f : 0f);
-                if (_invulnTimer > 0f) haloAlpha = 0.20f;
-                Color haloCol = Color.Lerp(speciesPrimary, speciesAccent, 0.25f);
-                haloCol.a = haloAlpha;
-                _haloMpb.SetColor("_BaseColor", haloCol);
+                if (_activeScale >= 3)
+                {
+                    float absPulse = _absorbFlashTimer > 0f ? Mathf.Clamp01(_absorbFlashTimer / 0.35f) : 0f;
+                    float haloAlpha = Mathf.Lerp(0.14f, 0.38f, absPulse);
+                    if (_invulnTimer > 0f) haloAlpha = 0.12f;
+                    Color haloCol = Color.Lerp(PrimordiaPalette.Hex("#5B7834"), PrimordiaPalette.Hex("#EAB308"), 0.32f + absPulse * 0.55f);
+                    haloCol.a = haloAlpha;
+                    _haloMpb.SetColor("_BaseColor", haloCol);
+                }
+                else
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.2f);
+                    float haloAlpha = 0.30f + pulse * 0.08f + (IsSlipstreaming ? 0.12f : 0f);
+                    if (_invulnTimer > 0f) haloAlpha = 0.20f;
+                    Color haloCol = Color.Lerp(speciesPrimary, speciesAccent, 0.25f);
+                    haloCol.a = haloAlpha;
+                    _haloMpb.SetColor("_BaseColor", haloCol);
+                }
                 playerBaseHaloRenderer.SetPropertyBlock(_haloMpb);
             }
 
@@ -1690,6 +1910,17 @@ namespace Primordia.Player
             if (!IsLeaping)
                 _walkPhase += dt * (2.5f + CurrentSpeed * 1.15f);
 
+            float sinStep = Mathf.Sin(_walkPhase);
+            if (!IsLeaping && CurrentSpeed > 0.85f && Mathf.Sign(sinStep) != Mathf.Sign(_prevWalkSin) && Mathf.Abs(sinStep) < 0.75f)
+            {
+                PrimordiaAudio.Instance?.PlayTerrestrialFootstep(speedFactor);
+                if (dashBurstParticles != null)
+                    EmitTerrestrialDustPuff(transform.position - transform.forward * 0.22f, Vector3.up - _velocity * 0.08f, 2, 0.20f);
+                if (stage >= 3)
+                    SpawnSovereignMossFootprint(transform.position);
+            }
+            _prevWalkSin = sinStep;
+
             float swingAmp = IsLeaping ? 8f : Mathf.Lerp(5f, 34f, speedFactor);
             float liftAmp = IsLeaping ? 4f : Mathf.Lerp(2f, 18f, speedFactor);
 
@@ -1802,8 +2033,7 @@ namespace Primordia.Player
             }
 
             var item = _mossFootprints[bestIdx];
-            float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : 0.65f;
-            item.tf.position = new Vector3(worldPos.x, planeY + 0.04f, worldPos.z);
+            item.tf.position = new Vector3(worldPos.x, GroundYAt(worldPos) + 0.04f, worldPos.z);
             item.tf.localScale = new Vector3(1.55f, 1f, 1.55f);
             item.tf.gameObject.SetActive(true);
             item.life = 2.8f;
@@ -1839,7 +2069,9 @@ namespace Primordia.Player
 
             EconomyManager eco = EconomyManager.Instance;
             float radius = eco != null ? eco.AbsorptionRadius : 2.4f;
-            float auraY = (_activeScale >= 3 ? 0.68f : (_activeScale == 2 ? 0.24f : 0.12f));
+            float auraY = _activeScale >= 3
+                ? (IsLeaping ? GroundYAt(transform.position) + 0.05f : transform.position.y + 0.03f)
+                : (_activeScale == 2 ? 0.24f : 0.12f);
 
             absorptionAuraTransform.localScale = new Vector3(radius * 1.06f, 1f, radius * 1.06f);
             absorptionAuraTransform.position = new Vector3(transform.position.x, auraY, transform.position.z);
@@ -1854,6 +2086,18 @@ namespace Primordia.Player
                 _auraMpb.SetFloat("_ToxicPulse", toxicPulse);
                 _auraMpb.SetFloat("_FlowBoost", flowBoost);
                 _auraMpb.SetFloat("_AscensionGlow", ascensionGlow);
+                if (_activeScale >= 3)
+                {
+                    float absPulse = _absorbFlashTimer > 0f ? Mathf.Clamp01(_absorbFlashTimer / 0.35f) : 0f;
+                    Color auraCol = Color.Lerp(PrimordiaPalette.Hex("#6B8E23"), PrimordiaPalette.Hex("#F59E0B"), 0.35f + absPulse * 0.55f);
+                    _auraMpb.SetColor("_BaseColor", auraCol);
+                    _auraMpb.SetFloat("_AlphaScale", Mathf.Lerp(0.22f, 0.62f, Mathf.Max(absPulse, flowBoost * 0.35f)));
+                }
+                else
+                {
+                    _auraMpb.SetColor("_BaseColor", PrimordiaPalette.S1BioCyan);
+                    _auraMpb.SetFloat("_AlphaScale", 1.0f);
+                }
                 absorptionAuraRenderer.SetPropertyBlock(_auraMpb);
             }
 

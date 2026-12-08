@@ -1037,7 +1037,7 @@ namespace Primordia.Gameplay
             int scale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : eco.CurrentScaleIndex;
             if (scale <= 1)
             {
-                if (eco.DashAbilityLevel < EconomyManager.MaxAbilityLevel)
+                if (eco.CanMutagenicUpgradeDash)
                 {
                     int prev = eco.DashAbilityLevel;
                     eco.GrantMutagenicDashUpgrade();
@@ -1058,41 +1058,42 @@ namespace Primordia.Gameplay
                 return;
             }
 
-            bool canDash = eco.DashAbilityLevel < EconomyManager.MaxAbilityLevel;
-            bool canVortex = eco.VortexAbilityLevel < EconomyManager.MaxAbilityLevel;
-            bool canLeap = scale >= 3 && eco.LeapAbilityLevel < EconomyManager.MaxAbilityLevel;
-            int upgradeChoices = (canDash ? 1 : 0) + (canVortex ? 1 : 0) + (canLeap ? 1 : 0);
+            int upgradeChoices = eco.EligibleMutagenicAbilityCount;
 
             if (upgradeChoices >= 2)
             {
                 PrimordiaGameController.Instance?.OpenMutagenicChoiceModal();
             }
-            else if (canDash)
+            else if (upgradeChoices == 1)
             {
-                int prev = eco.DashAbilityLevel;
-                eco.GrantMutagenicDashUpgrade();
-                MutagenicBannerRequested?.Invoke(
-                    $"IMPULSO FLAGELAR MEJORADO · NVL {prev} → {eco.DashAbilityLevel}",
-                    "Otras habilidades activas al máximo · Impulso potenciado sin pausa.",
-                    PrimordiaPalette.UiAccentEmerald);
-            }
-            else if (canVortex)
-            {
-                int prev = eco.VortexAbilityLevel;
-                eco.GrantMutagenicVortexUpgrade();
-                MutagenicBannerRequested?.Invoke(
-                    $"VÓRTICE DE ABSORCIÓN MEJORADO · NVL {prev} → {eco.VortexAbilityLevel}",
-                    "Otras habilidades activas al máximo · Vórtice ampliado sin pausa.",
-                    PrimordiaPalette.MedusaMagenta);
-            }
-            else if (canLeap)
-            {
-                int prev = eco.LeapAbilityLevel;
-                eco.GrantMutagenicLeapUpgrade();
-                MutagenicBannerRequested?.Invoke(
-                    $"SALTO ANFIBIO MEJORADO · NVL {prev} → {eco.LeapAbilityLevel}",
-                    "Impulso y Vórtice al máximo · Salto Sísmico potenciado sin pausa.",
-                    PrimordiaPalette.Hex("#84CC16"));
+                int singleIdx = eco.SingleEligibleMutagenicAbilityIndex;
+                if (singleIdx == 0 && eco.CanMutagenicUpgradeDash)
+                {
+                    int prev = eco.DashAbilityLevel;
+                    eco.GrantMutagenicDashUpgrade();
+                    MutagenicBannerRequested?.Invoke(
+                        $"IMPULSO FLAGELAR MEJORADO · NVL {prev} → {eco.DashAbilityLevel}",
+                        "Otras habilidades activas al máximo · Impulso potenciado sin pausa.",
+                        PrimordiaPalette.UiAccentEmerald);
+                }
+                else if (singleIdx == 1 && eco.CanMutagenicUpgradeVortex)
+                {
+                    int prev = eco.VortexAbilityLevel;
+                    eco.GrantMutagenicVortexUpgrade();
+                    MutagenicBannerRequested?.Invoke(
+                        $"VÓRTICE DE ABSORCIÓN MEJORADO · NVL {prev} → {eco.VortexAbilityLevel}",
+                        "Otras habilidades activas al máximo · Vórtice ampliado sin pausa.",
+                        PrimordiaPalette.MedusaMagenta);
+                }
+                else if (singleIdx == 2 && eco.CanMutagenicUpgradeLeap)
+                {
+                    int prev = eco.LeapAbilityLevel;
+                    eco.GrantMutagenicLeapUpgrade();
+                    MutagenicBannerRequested?.Invoke(
+                        $"SALTO ANFIBIO MEJORADO · NVL {prev} → {eco.LeapAbilityLevel}",
+                        "Impulso y Vórtice al máximo · Salto Sísmico potenciado sin pausa.",
+                        PrimordiaPalette.Hex("#84CC16"));
+                }
             }
             else
             {

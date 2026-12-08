@@ -155,6 +155,26 @@ namespace Primordia.Economy
         public bool CanUpgradeVortex => CurrentScaleIndex >= 2 && VortexAbilityLevel < MaxAbilityLevel && PendingSkillPoints > 0;
         public bool CanUpgradeLeap => CurrentScaleIndex >= 3 && LeapAbilityLevel < MaxAbilityLevel && PendingSkillPoints > 0;
 
+        // Núcleo Mutagénico es independiente de PendingSkillPoints
+        public bool CanMutagenicUpgradeDash => DashAbilityLevel < MaxAbilityLevel;
+        public bool CanMutagenicUpgradeVortex => CurrentScaleIndex >= 2 && VortexAbilityLevel < MaxAbilityLevel;
+        public bool CanMutagenicUpgradeLeap => CurrentScaleIndex >= 3 && LeapAbilityLevel < MaxAbilityLevel;
+        public int EligibleMutagenicAbilityCount =>
+            (CanMutagenicUpgradeDash ? 1 : 0) +
+            (CanMutagenicUpgradeVortex ? 1 : 0) +
+            (CanMutagenicUpgradeLeap ? 1 : 0);
+        public int SingleEligibleMutagenicAbilityIndex
+        {
+            get
+            {
+                if (EligibleMutagenicAbilityCount != 1) return -1;
+                if (CanMutagenicUpgradeDash) return 0;
+                if (CanMutagenicUpgradeVortex) return 1;
+                if (CanMutagenicUpgradeLeap) return 2;
+                return -1;
+            }
+        }
+
         public bool DemoEndShown { get; private set; }
 
         public void MarkDemoEndShown()
@@ -715,7 +735,7 @@ namespace Primordia.Economy
             return AdaptiveFoodSupportMultiplier;
         }
 
-        public double CollectResource(int tier, Vector3 worldPos, bool collectedByPlayer)
+        public double CollectResource(int tier, Vector3 worldPos, bool collectedByPlayer, double extraMultiplier = 1.0)
         {
             double tierMult = tier switch
             {
@@ -738,7 +758,7 @@ namespace Primordia.Economy
             double flowMult = collectedByPlayer ? MetabolicFlowMultiplier : 1.0;
             double allyMult = collectedByPlayer ? 1.0 : (0.55 * SymbioticAllyEfficiencyMultiplier);
             double bonusMult = EffectiveBonusBiomassMultiplier;
-            double amount = BaseNodeYield * tierMult * NodeYieldMultiplier * allyMult * flowMult * bonusMult;
+            double amount = BaseNodeYield * tierMult * NodeYieldMultiplier * allyMult * flowMult * bonusMult * Math.Max(0.1, extraMultiplier);
 
             Biomass += amount;
             TotalBiomass += amount;

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Primordia.Core;
 
 namespace Primordia.Visuals
 {
@@ -90,7 +91,7 @@ namespace Primordia.Visuals
             }
         }
 
-        private static Mesh FinalizeMesh(string name, List<Vector3> verts, List<Vector2> uvs, List<int> tris)
+        private static Mesh FinalizeMesh(string name, List<Vector3> verts, List<Vector2> uvs, List<int> tris, List<Vector3> explicitNormals = null)
         {
             var mesh = new Mesh { name = name };
             if (verts.Count > 65000)
@@ -98,7 +99,10 @@ namespace Primordia.Visuals
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
+            if (explicitNormals != null && explicitNormals.Count == verts.Count)
+                mesh.SetNormals(explicitNormals);
+            else
+                mesh.RecalculateNormals();
             mesh.RecalculateTangents();
             mesh.RecalculateBounds();
             return mesh;
@@ -106,26 +110,28 @@ namespace Primordia.Visuals
 
         // ------------------------------------------------------------------ Terreno & Entorno Solido Era III
 
-        /// <summary>Plano circular subdividido radialmente para suelo de Era III con UVs limpias.</summary>
-        public static Mesh CreateMycelialTerrainDiscMesh(float radius = 140f, int radialRings = 32, int angularSegs = 72)
+        /// <summary>Plano circular subdividido radialmente para suelo de Era III con relieve 3D compartido y UVs limpias.</summary>
+        public static Mesh CreateMycelialTerrainDiscMesh(float radius = 140f, int radialRings = 52, int angularSegs = 96)
         {
-            var verts = new List<Vector3>((radialRings + 1) * (angularSegs + 1));
-            var uvs = new List<Vector2>((radialRings + 1) * (angularSegs + 1));
+            int vCount = (radialRings + 1) * (angularSegs + 1);
+            var verts = new List<Vector3>(vCount);
+            var normals = new List<Vector3>(vCount);
+            var uvs = new List<Vector2>(vCount);
             var tris = new List<int>(radialRings * angularSegs * 6);
 
             for (int r = 0; r <= radialRings; r++)
             {
                 float rf = r / (float)radialRings;
-                float dist = Mathf.Pow(rf, 1.15f) * radius;
+                float dist = Mathf.Pow(rf, 1.18f) * radius;
                 for (int a = 0; a <= angularSegs; a++)
                 {
                     float af = a / (float)angularSegs;
                     float ang = af * Mathf.PI * 2f;
                     float x = Mathf.Cos(ang) * dist;
                     float z = Mathf.Sin(ang) * dist;
-                    // Micro-relieve suave fuera del camino inmediato sin romper alturas de juego
-                    float microY = Mathf.Sin(x * 0.14f) * Mathf.Cos(z * 0.14f) * 0.04f * Mathf.SmoothStep(0f, 1f, rf);
-                    verts.Add(new Vector3(x, microY, z));
+                    float h = TerrainRelief.SampleHeight(x, z);
+                    verts.Add(new Vector3(x, h, z));
+                    normals.Add(TerrainRelief.SampleNormal(x, z));
                     uvs.Add(new Vector2(x / (radius * 0.25f) + 0.5f, z / (radius * 0.25f) + 0.5f));
                 }
             }
@@ -143,7 +149,7 @@ namespace Primordia.Visuals
                     tris.Add(v0); tris.Add(v3); tris.Add(v2);
                 }
             }
-            return FinalizeMesh("Sculpt_MycelialTerrain", verts, uvs, tris);
+            return FinalizeMesh("Sculpt_MycelialTerrain", verts, uvs, tris, normals);
         }
 
         /// <summary>Roca esculpida organica de alta subdivision con relieve natural.</summary>
@@ -196,9 +202,11 @@ namespace Primordia.Visuals
                     if (v <= 0.58f)
                     {
                         float tTop = v / 0.58f;
+                        // Corona ligeramente mas amplia y amesetada arriba para posar trufas y jugador con comodidad
                         r = Mathf.Sin(tTop * Mathf.PI * 0.5f) * radius * edgeWave;
-                        y = Mathf.Cos(tTop * Mathf.PI * 0.5f) * height;
-                        y += Mathf.Sin(tTop * Mathf.PI) * 0.06f * Mathf.Sin(theta * 6f + seed);
+                        float dome = Mathf.Cos(tTop * Mathf.PI * 0.5f);
+                        y = Mathf.Pow(Mathf.Max(0f, dome), 0.72f) * height;
+                        y += Mathf.Sin(tTop * Mathf.PI) * 0.05f * Mathf.Sin(theta * 6f + seed);
                     }
                     else
                     {
@@ -646,14 +654,144 @@ namespace Primordia.Visuals
             {
                 float z = Mathf.Lerp(1.85f, -1.95f, v) * scale;
                 float hump = Mathf.Sin(Mathf.Clamp01(0.05f + v * 0.90f) * Mathf.PI);
-                float armorPlate = 1f + 0.16f * Mathf.Abs(Mathf.Sin(v * Mathf.PI * 5f)) + 0.12f * Mathf.Cos(th * 6f);
-                float x = Mathf.Cos(th) * 1.18f * hump * armorPlate * scale;
+                // Placas de roca pizarra erosionada con lomo ancho
+                float armorPlate = 1f + 0.14f * Mathf.Abs(Mathf.Sin(v * Mathf.PI * 5f)) + 0.10f * Mathf.Cos(th * 6f);
+                float x = Mathf.Cos(th) * 1.24f * hump * armorPlate * scale;
                 float sinT = Mathf.Sin(th);
-                float rockRidge = sinT > 0.35f ? 0.38f * Mathf.Sin(v * Mathf.PI * 3f + Mathf.Cos(th) * 2f) : 0f;
-                float y = (sinT > 0f ? sinT * 1.02f : sinT * 0.25f) * hump * armorPlate * scale + Mathf.Max(0f, rockRidge) * scale;
+                float terrace = sinT > 0.2f ? 0.18f * Mathf.Sin(v * Mathf.PI * 4f + Mathf.Cos(th) * 2.5f) : 0f;
+                float y = (sinT > 0f ? sinT * 0.92f : sinT * 0.25f) * hump * armorPlate * scale + Mathf.Max(0f, terrace) * scale;
                 return new Vector3(x, y, z);
             }, reverseWinding: true);
             return FinalizeMesh("Sculpt_MossColossusBody", verts, uvs, tris);
+        }
+
+        /// <summary>Manto grueso de musgo dorsal separado para permitir sombreado multi-material sobre la roca pizarra.</summary>
+        public static Mesh CreateColossusMossMantleMesh(float scale = 1.0f)
+        {
+            var verts = new List<Vector3>(600);
+            var uvs = new List<Vector2>(600);
+            var tris = new List<int>(1600);
+            AppendLatheGrid(verts, uvs, tris, 16, 18, (v, th) =>
+            {
+                float z = Mathf.Lerp(1.55f, -1.65f, v) * scale;
+                float hump = Mathf.Sin(Mathf.Clamp01(0.08f + v * 0.84f) * Mathf.PI);
+                float mound = 1f + 0.18f * Mathf.Sin(v * Mathf.PI * 4f) * Mathf.Cos(th * 5f);
+                float x = Mathf.Cos(th) * 1.06f * hump * mound * scale;
+                float sinT = Mathf.Sin(th);
+                float topOnly = sinT > -0.05f ? (sinT + 0.05f) * 0.42f : sinT * 0.06f;
+                float y = 0.62f * hump * scale + topOnly * hump * mound * scale;
+                return new Vector3(x, y, z);
+            }, reverseWinding: true);
+            return FinalizeMesh("Sculpt_ColossusMossMantle", verts, uvs, tris);
+        }
+
+        /// <summary>Trufa colosal lobulada adherida al lomo del Coloso Musgoso.</summary>
+        public static Mesh CreateColossusBackTruffleMesh(float scale = 0.42f)
+        {
+            return CreateBiolumTruffleMesh(scale);
+        }
+
+        public static Mesh CreateFallenMossyLogMesh(float length = 4.8f, float radius = 0.56f, float seed = 1f)
+        {
+            var verts = new List<Vector3>(500);
+            var uvs = new List<Vector2>(500);
+            var tris = new List<int>(1200);
+            const int steps = 14;
+            Vector3[] path = new Vector3[steps + 1];
+            float[] rad = new float[steps + 1];
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                float x = (t - 0.5f) * length;
+                float z = Mathf.Sin(t * Mathf.PI + seed) * 0.35f;
+                float y = radius * 0.62f + Mathf.Sin(t * Mathf.PI) * 0.14f;
+                path[i] = new Vector3(x, y, z);
+                rad[i] = radius * Mathf.Lerp(1.12f, 0.86f, t) * (1f + 0.10f * Mathf.Sin(t * 15f + seed));
+            }
+            AppendSweptTube(verts, uvs, tris, path, rad, 14);
+            return FinalizeMesh($"Sculpt_FallenLog_{seed:F1}", verts, uvs, tris);
+        }
+
+        public static Mesh CreateStratifiedRockClusterMesh(float radius = 1.8f, float height = 1.35f, float seed = 1f)
+        {
+            var verts = new List<Vector3>(700);
+            var uvs = new List<Vector2>(700);
+            var tris = new List<int>(1800);
+            for (int c = 0; c < 3; c++)
+            {
+                float ang = (c / 3f) * Mathf.PI * 2f + seed;
+                float offR = c == 0 ? 0f : radius * 0.48f;
+                Vector3 center = new Vector3(Mathf.Cos(ang) * offR, 0f, Mathf.Sin(ang) * offR);
+                float subR = radius * (c == 0 ? 0.72f : 0.46f);
+                float subH = height * (c == 0 ? 1.0f : (c == 1 ? 0.68f : 0.52f));
+                AppendLatheGrid(verts, uvs, tris, 10, 16, (v, th) =>
+                {
+                    float phi = v * Mathf.PI;
+                    float ring = Mathf.Sin(phi);
+                    float yRaw = Mathf.Cos(phi);
+                    float strata = Mathf.Round((yRaw * 0.5f + 0.5f) * 4f) / 4f;
+                    float y = yRaw < 0f ? 0f : Mathf.Lerp(yRaw, strata * 2f - 1f, 0.35f) * subH;
+                    float jag = 1f + 0.18f * Mathf.Cos(th * 4f + seed + c) + 0.08f * Mathf.Sin(th * 7f - v * 4f);
+                    float rr = ring * subR * jag;
+                    return center + new Vector3(Mathf.Cos(th) * rr, Mathf.Max(0f, y + subH * 0.12f), Mathf.Sin(th) * rr);
+                });
+            }
+            return FinalizeMesh($"Sculpt_StratifiedRock_{seed:F1}", verts, uvs, tris);
+        }
+
+        public static Mesh CreateDecorativeMiniMushroomMesh(float seed = 1f)
+        {
+            var verts = new List<Vector3>(420);
+            var uvs = new List<Vector2>(420);
+            var tris = new List<int>(900);
+            for (int m = 0; m < 4; m++)
+            {
+                float ang = (m / 4f) * Mathf.PI * 2f + seed;
+                float dist = m == 0 ? 0f : 0.28f + (m % 2) * 0.12f;
+                float h = (m == 0 ? 0.58f : 0.38f + (m % 2) * 0.10f);
+                float capR = m == 0 ? 0.24f : 0.16f;
+                Vector3 basePos = new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
+                Vector3[] stalk =
+                {
+                    basePos,
+                    basePos + new Vector3(Mathf.Cos(ang) * 0.04f, h * 0.55f, Mathf.Sin(ang) * 0.04f),
+                    basePos + new Vector3(Mathf.Cos(ang) * 0.07f, h, Mathf.Sin(ang) * 0.07f)
+                };
+                float[] rad = { capR * 0.32f, capR * 0.22f, capR * 0.18f };
+                AppendSweptTube(verts, uvs, tris, stalk, rad, 8);
+                Vector3 capCenter = stalk[2];
+                AppendLatheGrid(verts, uvs, tris, 6, 12, (v, th) =>
+                {
+                    float phi = v * Mathf.PI * 0.55f;
+                    float rr = Mathf.Sin(phi) * capR;
+                    float yy = Mathf.Cos(phi) * capR * 0.55f;
+                    return capCenter + new Vector3(Mathf.Cos(th) * rr, yy, Mathf.Sin(th) * rr);
+                });
+            }
+            return FinalizeMesh($"Sculpt_MiniMushrooms_{seed:F1}", verts, uvs, tris);
+        }
+
+        public static Mesh CreatePebbleClusterMesh(float seed = 1f)
+        {
+            var verts = new List<Vector3>(320);
+            var uvs = new List<Vector2>(320);
+            var tris = new List<int>(700);
+            for (int p = 0; p < 5; p++)
+            {
+                float ang = (p / 5f) * Mathf.PI * 2f + seed * 1.3f;
+                float dist = p == 0 ? 0.05f : 0.32f + (p % 3) * 0.18f;
+                float rx = 0.14f + (p % 3) * 0.05f;
+                float ry = 0.06f + (p % 2) * 0.03f;
+                Vector3 c = new Vector3(Mathf.Cos(ang) * dist, ry * 0.35f, Mathf.Sin(ang) * dist);
+                AppendLatheGrid(verts, uvs, tris, 5, 10, (v, th) =>
+                {
+                    float phi = v * Mathf.PI;
+                    float rr = Mathf.Sin(phi) * rx * (1f + 0.15f * Mathf.Cos(th * 3f + p));
+                    float yy = Mathf.Cos(phi) * ry;
+                    return c + new Vector3(Mathf.Cos(th) * rr, Mathf.Max(-ry * 0.2f, yy), Mathf.Sin(th) * rr);
+                });
+            }
+            return FinalizeMesh($"Sculpt_PebbleCluster_{seed:F1}", verts, uvs, tris);
         }
 
         public static Mesh CreateMossColossusHeadMesh(float scale = 1.0f)
@@ -696,8 +834,8 @@ namespace Primordia.Visuals
             var uvs = new List<Vector2>(400);
             var tris = new List<int>(800);
 
-            const int spokes = 12;
-            const int rings = 4;
+            const int spokes = 14;
+            const int rings = 5;
 
             void AddStrip(Vector3 a, Vector3 b, float halfW)
             {
@@ -717,19 +855,23 @@ namespace Primordia.Visuals
             {
                 float ang = (s / (float)spokes) * Mathf.PI * 2f;
                 Vector3 tip = new Vector3(Mathf.Cos(ang) * radius, 0f, Mathf.Sin(ang) * radius);
-                AddStrip(Vector3.zero, tip, 0.024f * radius);
+                AddStrip(Vector3.zero, tip, 0.036f * radius);
             }
 
             for (int r = 1; r <= rings; r++)
             {
-                float rr = (r / (float)rings) * radius * 0.92f;
+                float rr = (r / (float)rings) * radius * 0.96f;
+                float halfW = (r == rings ? 0.040f : 0.028f) * radius;
                 for (int s = 0; s < spokes; s++)
                 {
                     float a0 = (s / (float)spokes) * Mathf.PI * 2f;
                     float a1 = ((s + 1) / (float)spokes) * Mathf.PI * 2f;
+                    float sag = r == rings ? 1.0f : 0.93f;
                     Vector3 p0 = new Vector3(Mathf.Cos(a0) * rr, 0f, Mathf.Sin(a0) * rr);
+                    Vector3 pMid = new Vector3(Mathf.Cos((a0 + a1) * 0.5f) * rr * sag, 0f, Mathf.Sin((a0 + a1) * 0.5f) * rr * sag);
                     Vector3 p1 = new Vector3(Mathf.Cos(a1) * rr, 0f, Mathf.Sin(a1) * rr);
-                    AddStrip(p0, p1, 0.020f * radius);
+                    AddStrip(p0, pMid, halfW);
+                    AddStrip(pMid, p1, halfW);
                 }
             }
 

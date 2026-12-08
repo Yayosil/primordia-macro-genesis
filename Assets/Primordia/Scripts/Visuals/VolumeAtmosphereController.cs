@@ -152,9 +152,9 @@ namespace Primordia.Visuals
                 bool era3A = a.scaleIndex >= 3;
                 bool era3B = b.scaleIndex >= 3;
                 float t3 = Mathf.Lerp(era3A ? 1f : 0f, era3B ? 1f : 0f, _blend);
-                keyLight.color = Color.Lerp(new Color(0.65f, 0.88f, 0.96f, 1f), new Color(1.0f, 0.96f, 0.84f, 1f), t3);
-                keyLight.intensity = Mathf.Lerp(1.25f, 2.08f, t3);
-                keyLight.shadowStrength = Mathf.Lerp(0.45f, 0.90f, t3);
+                keyLight.color = Color.Lerp(new Color(0.65f, 0.88f, 0.96f, 1f), new Color(1.0f, 0.94f, 0.78f, 1f), t3);
+                keyLight.intensity = Mathf.Lerp(1.25f, 1.92f, t3);
+                keyLight.shadowStrength = Mathf.Lerp(0.45f, 0.82f, t3);
                 keyLight.transform.rotation = Quaternion.Slerp(
                     Quaternion.Euler(52f, -34f, 0f),
                     Quaternion.Euler(40f, -45f, 0f),

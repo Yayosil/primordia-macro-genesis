@@ -77,12 +77,43 @@ namespace Primordia.Audio
         private AudioClip _leapLaunchClip;
         private AudioClip _leapLandClip;
         private AudioClip _heavyFootstepClip;
+        private AudioClip _terrestrialForestAmbientClip;
+        private AudioClip _terrestrialFootstepClip;
+        private AudioClip _terrestrialSkidClip;
+        private AudioClip _terrestrialDashClip;
+        private readonly AudioClip[] _terrestrialAtpNotes = new AudioClip[8];
+        private readonly AudioClip[] _terrestrialArnNotes = new AudioClip[8];
+        private readonly AudioClip[] _terrestrialPlasmidNotes = new AudioClip[8];
+        private AudioClip _canopyTruffleClip;
+        private AudioClip _colossalTruffleClip;
+        private AudioClip _motherNodeAwakenClip;
+        private AudioClip _colossusQuakeTelegraphClip;
+        private AudioClip _colossusQuakeSlamClip;
+        private AudioClip _rockImpactThudClip;
+
+        private int _activeScaleIndex = 1;
         private float _lastPopTime;
         private float _lastAllyPopTime;
+        private float _lastFootstepTime;
+        private float _lastSkidTime;
 
         public float AmbientVolume => ambientVolume;
         public float SfxVolume => sfxVolume;
         public bool IsMuted => _muted;
+        public bool HasAllTerrestrialClipsReady =>
+            _terrestrialForestAmbientClip != null &&
+            _terrestrialFootstepClip != null &&
+            _terrestrialSkidClip != null &&
+            _terrestrialDashClip != null &&
+            _terrestrialAtpNotes[0] != null &&
+            _terrestrialArnNotes[0] != null &&
+            _terrestrialPlasmidNotes[0] != null &&
+            _canopyTruffleClip != null &&
+            _colossalTruffleClip != null &&
+            _motherNodeAwakenClip != null &&
+            _colossusQuakeTelegraphClip != null &&
+            _colossusQuakeSlamClip != null &&
+            _rockImpactThudClip != null;
 
         private void Awake()
         {
@@ -146,6 +177,20 @@ namespace Primordia.Audio
             _ambientSource.Play();
         }
 
+        public void SetScaleAudioContext(int scaleIndex)
+        {
+            _activeScaleIndex = Mathf.Max(1, scaleIndex);
+            if (_ambientSource == null) return;
+            AudioClip desired = _activeScaleIndex >= 3 && _terrestrialForestAmbientClip != null
+                ? _terrestrialForestAmbientClip
+                : _ambientDroneClip;
+            if (desired != null && _ambientSource.clip != desired)
+            {
+                _ambientSource.clip = desired;
+                _ambientSource.Play();
+            }
+        }
+
         public void PlayAbsorptionPulse()
         {
             PlayLiquidPulse();
@@ -167,7 +212,10 @@ namespace Primordia.Audio
             }
 
             int noteIdx = Mathf.Clamp(comboStep, 0, PentatonicHz.Length - 1);
-            AudioClip clip = tier >= 3 ? _plasmidNotes[noteIdx] : (tier == 2 ? _arnNotes[noteIdx] : _atpNotes[noteIdx]);
+            bool terra = _activeScaleIndex >= 3;
+            AudioClip clip = terra
+                ? (tier >= 3 ? _terrestrialPlasmidNotes[noteIdx] : (tier == 2 ? _terrestrialArnNotes[noteIdx] : _terrestrialAtpNotes[noteIdx]))
+                : (tier >= 3 ? _plasmidNotes[noteIdx] : (tier == 2 ? _arnNotes[noteIdx] : _atpNotes[noteIdx]));
             if (clip == null) return;
 
             float baseGain = tier >= 3 ? 0.38f : (tier == 2 ? 0.30f : 0.25f);
@@ -465,7 +513,77 @@ namespace Primordia.Audio
             float att = Mathf.Clamp01(attenuation01);
             if (_muted || _sfxSource == null || _heavyFootstepClip == null || att <= 0.02f) return;
             _sfxSource.pitch = Random.Range(0.84f, 0.98f);
-            _sfxSource.PlayOneShot(_heavyFootstepClip, (0.28f + 0.70f * att) * sfxVolume);
+            _sfxSource.PlayOneShot(_heavyFootstepClip, (0.34f + 0.66f * att) * sfxVolume);
+        }
+
+        public void PlayTerrestrialFootstep(float speedNorm = 0.5f)
+        {
+            if (_muted || _sfxSource == null || _terrestrialFootstepClip == null) return;
+            float now = Time.unscaledTime;
+            if (now - _lastFootstepTime < 0.16f) return;
+            _lastFootstepTime = now;
+            _sfxSource.pitch = Random.Range(0.90f, 1.12f);
+            _sfxSource.PlayOneShot(_terrestrialFootstepClip, Mathf.Lerp(0.22f, 0.42f, Mathf.Clamp01(speedNorm)) * sfxVolume);
+        }
+
+        public void PlayTerrestrialSkid()
+        {
+            if (_muted || _sfxSource == null || _terrestrialSkidClip == null) return;
+            float now = Time.unscaledTime;
+            if (now - _lastSkidTime < 0.22f) return;
+            _lastSkidTime = now;
+            _sfxSource.pitch = Random.Range(0.94f, 1.08f);
+            _sfxSource.PlayOneShot(_terrestrialSkidClip, 0.46f * sfxVolume);
+        }
+
+        public void PlayTerrestrialDash(int dashLevel = 1)
+        {
+            if (_muted || _sfxSource == null || _terrestrialDashClip == null) return;
+            float t = (Mathf.Clamp(dashLevel, 1, 10) - 1) / 9f;
+            _sfxSource.pitch = Mathf.Lerp(1.06f, 0.88f, t) + Random.Range(-0.02f, 0.02f);
+            _sfxSource.PlayOneShot(_terrestrialDashClip, Mathf.Lerp(0.62f, 0.92f, t) * sfxVolume);
+        }
+
+        public void PlayCanopyTrufflePickup()
+        {
+            if (_muted || _sfxSource == null || _canopyTruffleClip == null) return;
+            _sfxSource.pitch = Random.Range(0.98f, 1.04f);
+            _sfxSource.PlayOneShot(_canopyTruffleClip, 0.88f * sfxVolume);
+        }
+
+        public void PlayColossalTrufflePickup()
+        {
+            if (_muted || _sfxSource == null || _colossalTruffleClip == null) return;
+            _sfxSource.pitch = Random.Range(0.98f, 1.02f);
+            _sfxSource.PlayOneShot(_colossalTruffleClip, 0.94f * sfxVolume);
+        }
+
+        public void PlayMotherNodeAwaken()
+        {
+            if (_muted || _sfxSource == null || _motherNodeAwakenClip == null) return;
+            _sfxSource.pitch = Random.Range(0.97f, 1.03f);
+            _sfxSource.PlayOneShot(_motherNodeAwakenClip, 0.90f * sfxVolume);
+        }
+
+        public void PlayColossusQuakeTelegraph()
+        {
+            if (_muted || _sfxSource == null || _colossusQuakeTelegraphClip == null) return;
+            _sfxSource.pitch = Random.Range(0.94f, 1.02f);
+            _sfxSource.PlayOneShot(_colossusQuakeTelegraphClip, 0.92f * sfxVolume);
+        }
+
+        public void PlayColossusQuakeSlam()
+        {
+            if (_muted || _sfxSource == null || _colossusQuakeSlamClip == null) return;
+            _sfxSource.pitch = Random.Range(0.93f, 1.02f);
+            _sfxSource.PlayOneShot(_colossusQuakeSlamClip, 0.98f * sfxVolume);
+        }
+
+        public void PlayRockImpactThud()
+        {
+            if (_muted || _sfxSource == null || _rockImpactThudClip == null) return;
+            _sfxSource.pitch = Random.Range(0.88f, 1.08f);
+            _sfxSource.PlayOneShot(_rockImpactThudClip, 0.86f * sfxVolume);
         }
 
         private void SynthesizeClips()
@@ -519,9 +637,28 @@ namespace Primordia.Audio
             _duelImpactClip = CreateDuelImpactClip("Primordia_DuelImpact", sr, 0.46f);
             _branchMasteredClip = CreateBranchMasteredClip("Primordia_BranchMastered", sr, 1.38f);
             _apexPredatorClip = CreateApexPredatorClip("Primordia_ApexPredator", sr, 1.52f);
-            _leapLaunchClip = CreateLiquidPulse("Primordia_LeapLaunch", sr, 0.24f, 130f, 440f, 0.65f);
-            _leapLandClip = CreateDetritusImpactClip("Primordia_SeismicLeapLand", sr, 0.52f);
-            _heavyFootstepClip = CreateHeavyFootstepClip("Primordia_HeavyFootstep", sr, 0.44f);
+            _leapLaunchClip = CreateTerrestrialLeapLaunchClip("Primordia_LeapLaunch", sr, 0.28f);
+            _leapLandClip = CreateTerrestrialLeapLandClip("Primordia_SeismicLeapLand", sr, 0.56f);
+            _heavyFootstepClip = CreateHeavyFootstepClip("Primordia_HeavyFootstep", sr, 0.52f);
+
+            // Banco terrestre exclusivo de III. Era Micorrizica (cero drone submarino / cero burbujas)
+            _terrestrialForestAmbientClip = CreateTerrestrialForestAmbient("Primordia_ForestAmbient", sr, 8.0f);
+            _terrestrialFootstepClip = CreateTerrestrialFootstepClip("Primordia_EarthFootstep", sr, 0.14f);
+            _terrestrialSkidClip = CreateTerrestrialSkidClip("Primordia_EarthSkid", sr, 0.24f);
+            _terrestrialDashClip = CreateTerrestrialDashClip("Primordia_EarthDash", sr, 0.36f);
+            for (int i = 0; i < PentatonicHz.Length; i++)
+            {
+                float f = PentatonicHz[i];
+                _terrestrialAtpNotes[i] = CreateTerrestrialOrganicPluck($"Primordia_EarthSpore_{i}", sr, f * 0.75f, 0.15f, earthyBody: true);
+                _terrestrialArnNotes[i] = CreateTerrestrialOrganicPluck($"Primordia_EarthHypha_{i}", sr, f, 0.20f, earthyBody: false);
+                _terrestrialPlasmidNotes[i] = CreateTerrestrialTruffleChime($"Primordia_EarthTruffle_{i}", sr, f, 0.28f);
+            }
+            _canopyTruffleClip = CreateHarmonicPad("Primordia_CanopyTruffle", sr, new[] { 329.63f, 440.00f, 587.33f, 783.99f }, 0.62f);
+            _colossalTruffleClip = CreateHarmonicPad("Primordia_ColossalTruffle", sr, new[] { 293.66f, 440.00f, 587.33f, 880.00f }, 0.78f);
+            _motherNodeAwakenClip = CreateMotherNodeResonanceClip("Primordia_MotherNodeAwaken", sr, 1.10f);
+            _colossusQuakeTelegraphClip = CreateColossusQuakeTelegraphClip("Primordia_QuakeTelegraph", sr, 1.05f);
+            _colossusQuakeSlamClip = CreateColossusQuakeSlamClip("Primordia_QuakeSlam", sr, 0.92f);
+            _rockImpactThudClip = CreateRockImpactThudClip("Primordia_RockImpactThud", sr, 0.38f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -1057,15 +1194,313 @@ namespace Primordia.Audio
             for (int i = 0; i < n; i++)
             {
                 float u = (float)i / n;
-                float freq = Mathf.Lerp(78f, 24f, Mathf.Pow(u, 0.55f));
+                float freq = Mathf.Lerp(78f, 22f, Mathf.Pow(u, 0.55f));
                 phase += (2.0 * System.Math.PI * freq) / sr;
-                float subEnv = Mathf.Clamp01(u / 0.025f) * Mathf.Exp(-u * 6.8f);
-                float sub = Mathf.Sin((float)phase) * subEnv * 0.85f;
+                float subEnv = Mathf.Clamp01(u / 0.025f) * Mathf.Exp(-u * 6.0f);
+                float sub = Mathf.Sin((float)phase) * subEnv * 0.92f;
                 rng = rng * 1664525u + 1013904223u;
                 float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
                 lp = Mathf.Lerp(lp, white, 0.07f);
-                float crunch = lp * Mathf.Exp(-u * 9.5f) * 0.45f;
+                float crunch = lp * Mathf.Exp(-u * 9.0f) * 0.48f;
                 data[i] = Mathf.Clamp(sub + crunch, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialForestAmbient(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] raw = new float[n];
+            uint rng = 0x9E3779B9u;
+            float breezeLp = 0f;
+            float leafBp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float swell = 0.55f + 0.45f * Mathf.Sin(2f * Mathf.PI * t * (2f / dur));
+                // Resonancia profunda de bosque humedo (frecuencias enteras sobre dur=8s -> loop sin saltos)
+                float cavern = Mathf.Sin(2f * Mathf.PI * 55.0f * t) * 0.14f +
+                               Mathf.Sin(2f * Mathf.PI * 82.5f * t) * 0.09f +
+                               Mathf.Sin(2f * Mathf.PI * 110.0f * t) * 0.05f * swell;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                breezeLp = Mathf.Lerp(breezeLp, white, 0.028f);
+                leafBp = Mathf.Lerp(leafBp, white - breezeLp, 0.08f);
+                float wind = (breezeLp * 0.24f + leafBp * 0.16f) * (0.65f + 0.35f * swell);
+                raw[i] = cavern + wind;
+            }
+            // Crossfade de bordes para loop 100% libre de clic
+            int fadeLen = Mathf.Min(n / 8, sr / 2);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++) data[i] = raw[i];
+            for (int i = 0; i < fadeLen; i++)
+            {
+                float w = i / (float)fadeLen;
+                data[i] = Mathf.Lerp(raw[n - fadeLen + i], raw[i], w);
+            }
+            for (int i = 0; i < n; i++)
+                data[i] = Mathf.Clamp(data[i] * 0.72f, -0.85f, 0.85f);
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialFootstepClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x243F6A88u;
+            float lp = 0f;
+            double thumpPhase = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = Mathf.Lerp(135f, 58f, u);
+                thumpPhase += (2.0 * System.Math.PI * f) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.18f);
+                float soil = lp * Mathf.Exp(-u * 14f) * 0.65f;
+                float leaf = (white - lp) * Mathf.Exp(-u * 20f) * 0.32f;
+                float step = Mathf.Sin((float)thumpPhase) * Mathf.Exp(-u * 16f) * 0.42f;
+                data[i] = Mathf.Clamp((soil + leaf + step) * 0.85f, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialSkidClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x85A308D3u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.14f);
+                float scrape = (lp * 0.72f + (white - lp) * 0.35f) * Mathf.Sin(Mathf.Min(1f, u * 5f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 5.2f);
+                data[i] = Mathf.Clamp(scrape * 0.88f, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialDashClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x13198A2Eu;
+            double subP = 0.0;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = Mathf.Lerp(95f, 42f, Mathf.Sqrt(u));
+                subP += (2.0 * System.Math.PI * f) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.15f);
+                float push = Mathf.Sin((float)subP) * Mathf.Exp(-u * 5.5f) * 0.62f;
+                float dirt = lp * Mathf.Sin(Mathf.Min(1f, u * 6f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 4.5f) * 0.58f;
+                data[i] = Mathf.Clamp((push + dirt) * 0.92f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialLeapLaunchClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double p = 0.0;
+            uint rng = 0xA4093822u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = Mathf.Lerp(110f, 360f, Mathf.Sqrt(u));
+                p += (2.0 * System.Math.PI * f) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.16f);
+                float spring = Mathf.Sin((float)p) * Mathf.Clamp01(u / 0.06f) * Mathf.Exp(-u * 5.0f) * 0.65f;
+                float kick = lp * Mathf.Exp(-u * 12f) * 0.45f;
+                data[i] = Mathf.Clamp(spring + kick, -0.94f, 0.94f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialLeapLandClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double p = 0.0;
+            uint rng = 0x299F31D0u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = Mathf.Lerp(118f, 28f, Mathf.Sqrt(u));
+                p += (2.0 * System.Math.PI * f) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.12f);
+                float sub = Mathf.Sin((float)p) * Mathf.Exp(-u * 5.2f) * 0.85f;
+                float crunch = (lp * 0.55f + (white - lp) * 0.25f) * Mathf.Exp(-u * 9.5f);
+                data[i] = Mathf.Clamp((sub + crunch) * 0.95f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialOrganicPluck(string name, int sr, float freq, float dur, bool earthyBody)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x082EFA98u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.14f);
+                float env = Mathf.Clamp01(u / 0.03f) * Mathf.Pow(1f - u, earthyBody ? 3.2f : 2.5f);
+                float wood = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.66f + Mathf.Sin(2f * Mathf.PI * (freq * 1.98f) * t) * 0.20f * Mathf.Exp(-u * 8f);
+                float crisp = lp * Mathf.Exp(-u * 26f) * (earthyBody ? 0.28f : 0.16f);
+                data[i] = Mathf.Clamp((wood * env + crisp) * 0.78f, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTerrestrialTruffleChime(string name, int sr, float freq, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                float env = Mathf.Clamp01(u / 0.04f) * Mathf.Pow(1f - u, 2.2f);
+                float chord = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.50f
+                            + Mathf.Sin(2f * Mathf.PI * (freq * 1.25f) * t) * 0.28f
+                            + Mathf.Sin(2f * Mathf.PI * (freq * 1.50f) * t) * 0.22f;
+                data[i] = Mathf.Clamp(chord * env * 0.80f, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateMotherNodeResonanceClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            float[] freqs = { 130.81f, 196.00f, 261.63f, 329.63f, 392.00f };
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                float env = Mathf.Clamp01(u / 0.05f) * Mathf.Pow(1f - u, 1.45f);
+                float mix = 0f;
+                for (int k = 0; k < freqs.Length; k++)
+                {
+                    float dly = k * 0.06f;
+                    if (t >= dly)
+                    {
+                        float lt = t - dly;
+                        mix += Mathf.Sin(2f * Mathf.PI * freqs[k] * lt) * (0.28f / (1f + k * 0.15f)) * Mathf.Exp(-lt * 1.9f);
+                    }
+                }
+                data[i] = Mathf.Clamp(mix * env * 1.15f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateColossusQuakeTelegraphClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double p = 0.0;
+            uint rng = 0xEC4E6C89u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = Mathf.Lerp(42f, 76f, u) + Mathf.Sin(u * 22f) * 3f;
+                p += (2.0 * System.Math.PI * f) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.08f);
+                float build = Mathf.Sin(u * Mathf.PI) * 0.85f + u * 0.25f;
+                float roar = Mathf.Sin((float)p) * 0.62f + Mathf.Sin((float)(p * 1.5)) * 0.24f;
+                float crack = lp * (0.25f + 0.35f * Mathf.Sin(u * 35f) * Mathf.Sin(u * 35f));
+                data[i] = Mathf.Clamp((roar + crack) * build * 0.90f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateColossusQuakeSlamClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double p = 0.0;
+            uint rng = 0x452821E6u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = Mathf.Lerp(108f, 20f, Mathf.Pow(u, 0.45f));
+                p += (2.0 * System.Math.PI * f) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.09f);
+                float sub = Mathf.Sin((float)p) * Mathf.Exp(-u * 3.8f) * 0.92f;
+                float rumble = lp * Mathf.Exp(-u * 4.5f) * 0.65f;
+                float rockSnap = (white - lp) * Mathf.Exp(-u * 14f) * 0.32f;
+                data[i] = Mathf.Clamp(sub + rumble + rockSnap, -0.96f, 0.96f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateRockImpactThudClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double p = 0.0;
+            uint rng = 0x38D01377u;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float f = Mathf.Lerp(155f, 34f, Mathf.Sqrt(u));
+                p += (2.0 * System.Math.PI * f) / sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.14f);
+                float thud = Mathf.Sin((float)p) * Mathf.Exp(-u * 7.5f) * 0.78f;
+                float grit = (lp * 0.55f + (white - lp) * 0.25f) * Mathf.Exp(-u * 13f);
+                data[i] = Mathf.Clamp((thud + grit) * 0.92f, -0.95f, 0.95f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

@@ -67,9 +67,9 @@ namespace Primordia.Editor
                 "Mantillo Micorrízico — Colonización Terrestre",
                 baseYield: 12.0, ascensionReq: 6000000.0,
                 playableR: 39.0f, z1R: 11.5f, z2R: 24.5f, planeY: 0.70f,
-                bg: new Color(0.030f, 0.045f, 0.036f, 1f),
-                fog: new Color(0.055f, 0.082f, 0.064f, 1f), fogDens: 0.0068f,
-                ambSky: new Color(0.18f, 0.25f, 0.19f, 1f), ambEq: new Color(0.10f, 0.14f, 0.10f, 1f), ambGrd: new Color(0.04f, 0.05f, 0.04f, 1f),
+                bg: new Color(0.060f, 0.092f, 0.068f, 1f),
+                fog: new Color(0.090f, 0.140f, 0.100f, 1f), fogDens: 0.0046f,
+                ambSky: new Color(0.28f, 0.36f, 0.28f, 1f), ambEq: new Color(0.20f, 0.26f, 0.19f, 1f), ambGrd: new Color(0.11f, 0.13f, 0.09f, 1f),
                 bloom: 0.34f, macroDof: false, aperture: 11.0f, focalLen: 38f,
                 defDist: 26.0f, minDist: 16.0f, maxDist: 42.0f, fov: 46f);
 
@@ -145,11 +145,15 @@ namespace Primordia.Editor
             Mesh detritusChunkMesh = SaveMeshAsset(ProceduralMeshFactory.CreateJaggedDetritusChunkMesh(0.85f), "Mesh_JaggedDetritusChunk");
 
             // Mallas esculpidas Era III (PBR Solido)
-            Mesh mycelialTerrainMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateMycelialTerrainDiscMesh(140f, 32, 72), "Mesh_MycelialTerrainDisc");
+            Mesh mycelialTerrainMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateMycelialTerrainDiscMesh(140f, 52, 96), "Mesh_MycelialTerrainDisc");
             Mesh mossRockMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateSculptedMossRockMesh(1.6f, 1.15f, 1.0f), "Mesh_SculptMossRock");
             Mesh giantCapMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateGiantMushroomCapMesh(2.55f, 1.25f, 1.0f), "Mesh_GiantMushroomCap");
             Mesh giantStalkMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateGiantMushroomStalkMesh(3.2f, 0.78f), "Mesh_GiantMushroomStalk");
             Mesh gnarledRootMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateGnarledRootMesh(4.6f, 0.44f, 1.0f), "Mesh_GnarledRoot");
+            Mesh fallenLogMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateFallenMossyLogMesh(4.6f, 0.56f, 1.4f), "Mesh_FallenMossyLog");
+            Mesh stratRockMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateStratifiedRockClusterMesh(1.75f, 1.35f, 2.2f), "Mesh_StratifiedRockCluster");
+            Mesh miniMushMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateDecorativeMiniMushroomMesh(3.1f), "Mesh_DecorativeMiniMushrooms");
+            Mesh pebbleClusterMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreatePebbleClusterMesh(4.5f), "Mesh_PebbleCluster");
             Mesh multiFrondFernMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateMultiFrondFernMesh(6, 1.45f), "Mesh_MultiFrondFern");
             Mesh motherNodeMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateMotherFungalNodeMesh(1.1f), "Mesh_MotherFungalNode");
             Mesh sporeClusterMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateGoldenSporeClusterMesh(0.48f), "Mesh_SporeCluster");
@@ -169,6 +173,8 @@ namespace Primordia.Editor
             Mesh colBodyMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateMossColossusBodyMesh(1.0f), "Mesh_MossColossusBody");
             Mesh colHeadMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateMossColossusHeadMesh(1.0f), "Mesh_MossColossusHead");
             Mesh colLegMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateColossusPillarLegMesh(1.65f, 0.38f), "Mesh_ColossusPillarLeg");
+            Mesh colMantleMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateColossusMossMantleMesh(1.0f), "Mesh_ColossusMossMantle");
+            Mesh colTruffleMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateColossusBackTruffleMesh(0.40f), "Mesh_ColossusBackTruffle");
             Mesh stickyWebMesh = SaveMeshAsset(ProceduralSculptMeshFactory.CreateStickyWebDiscMesh(1.0f), "Mesh_StickyWebDisc");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -548,23 +554,26 @@ namespace Primordia.Editor
             // Materiales Era III (PBR Solido con sombras reales y terraformacion micorrizica)
             Shader solidPbrShader = Shader.Find("Primordia/SolidPBR");
             Shader mycelialShader = Shader.Find("Primordia/MycelialTerrain");
+            Shader mycelialVeinShader = Shader.Find("Primordia/MycelialVein");
 
             Material matMycelialTerrain = CreateOrUpdateMaterial("Mat_MycelialTerrain", mycelialShader != null ? mycelialShader : urpLit, m =>
             {
                 m.SetTexture("_BaseMap", texMycelialSoil);
                 m.SetTexture("_BumpMap", texSoilNormal);
-                m.SetColor("_BarrenColor", new Color(0.32f, 0.30f, 0.27f, 1f));
-                m.SetColor("_EarthColor", new Color(0.24f, 0.29f, 0.19f, 1f));
-                m.SetColor("_MossColor", new Color(0.16f, 0.48f, 0.22f, 1f));
+                m.SetColor("_BarrenColor", new Color(0.58f, 0.44f, 0.30f, 1f));
+                m.SetColor("_EarthColor", new Color(0.52f, 0.40f, 0.25f, 1f));
+                m.SetColor("_MossColor", new Color(0.26f, 0.58f, 0.24f, 1f));
                 m.SetColor("_VeinGlowColor", PrimordiaPalette.MycelialVein);
-                m.SetColor("_AmberCrackColor", new Color(0.95f, 0.65f, 0.18f, 1f));
-                m.SetColor("_AshColor", new Color(0.40f, 0.36f, 0.31f, 1f));
-                m.SetColor("_AshCrackColor", new Color(0.58f, 0.26f, 0.14f, 1f));
+                m.SetColor("_AmberCrackColor", new Color(0.96f, 0.66f, 0.20f, 1f));
+                m.SetColor("_AcidMudColor", new Color(0.68f, 0.74f, 0.14f, 1f));
+                m.SetColor("_AcidCrustColor", new Color(0.86f, 0.88f, 0.70f, 1f));
+                m.SetColor("_AshColor", new Color(0.54f, 0.47f, 0.40f, 1f));
+                m.SetColor("_AshCrackColor", new Color(0.76f, 0.30f, 0.14f, 1f));
                 m.SetFloat("_Zone1Radius", scale3Cfg.zone1Radius);
                 m.SetFloat("_Zone2Radius", scale3Cfg.zone2Radius);
                 m.SetFloat("_LethalRadius", scale3Cfg.playableRadius);
                 m.SetFloat("_TileScale", 16.0f);
-                m.SetFloat("_BumpScale", 1.20f);
+                m.SetFloat("_BumpScale", 1.25f);
                 m.SetFloat("_TerraformProgress", 0f);
                 m.SetFloat("_ActiveNodeRatio", 0f);
                 m.SetFloat("_MaxHdr", 1.45f);
@@ -654,42 +663,53 @@ namespace Primordia.Editor
                 m.SetFloat("_GroundY", scale3Cfg.playPlaneHeight);
             });
 
-            Material matMycelialVein = CreateOrUpdateMaterial("Mat_MycelialVein", urpUnlit, m =>
+            Material matMycelialVein = CreateOrUpdateMaterial("Mat_MycelialVein", mycelialVeinShader != null ? mycelialVeinShader : urpUnlit, m =>
             {
                 m.SetColor("_BaseColor", Color.white);
+                if (mycelialVeinShader != null)
+                {
+                    m.SetFloat("_HdrScale", 1.25f);
+                    m.SetFloat("_MaxHdr", 1.45f);
+                }
+                else
+                {
+                    m.SetFloat("_Surface", 1f);
+                    m.SetOverrideTag("RenderType", "Transparent");
+                    m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    m.SetInt("_ZWrite", 0);
+                    m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    m.renderQueue = 2985;
+                }
+            });
+
+            Material matStickyWeb = CreateOrUpdateMaterial("Mat_StickyWeb", urpUnlit != null ? urpUnlit : solidPbrShader, m =>
+            {
+                m.SetColor("_BaseColor", new Color(0.88f, 0.94f, 0.96f, 0.92f));
                 m.SetFloat("_Surface", 1f);
                 m.SetOverrideTag("RenderType", "Transparent");
                 m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
                 m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
                 m.SetInt("_ZWrite", 0);
                 m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                m.renderQueue = 2985;
-            });
-
-            Material matStickyWeb = CreateOrUpdateMaterial("Mat_StickyWeb", solidPbrShader != null ? solidPbrShader : urpLit, m =>
-            {
-                m.SetTexture("_BaseMap", texChitinAlbedo);
-                m.SetColor("_BaseColor", new Color(0.76f, 0.84f, 0.80f, 1f));
-                m.SetColor("_EmissionColor", new Color(0.24f, 0.44f, 0.34f, 1f));
-                m.SetFloat("_EmissionGain", 0.40f);
-                m.SetFloat("_Smoothness", 0.35f);
-                m.SetFloat("_GroundAOStrength", 0.15f);
-                m.SetFloat("_GroundY", scale3Cfg.playPlaneHeight);
+                m.renderQueue = 3008;
             });
 
             Material matSolidColossus = CreateOrUpdateMaterial("Mat_SolidColossus", solidPbrShader != null ? solidPbrShader : urpLit, m =>
             {
                 m.enableInstancing = true;
-                m.SetTexture("_BaseMap", texMycelialSoil);
+                m.SetTexture("_BaseMap", texChitinAlbedo);
                 m.SetTexture("_BumpMap", texSoilNormal);
-                m.SetColor("_BaseColor", PrimordiaPalette.Leviathan3Moss);
+                m.SetColor("_BaseColor", PrimordiaPalette.Hex("#8D99A1"));
                 m.SetFloat("_TexScale", 1.8f);
                 m.SetFloat("_BumpScale", 1.20f);
-                m.SetFloat("_Smoothness", 0.42f);
-                m.SetFloat("_SSSStrength", 0.32f);
-                m.SetColor("_SSSColor", PrimordiaPalette.Leviathan3Glow);
-                m.SetFloat("_GroundAOStrength", 0.55f);
+                m.SetFloat("_Smoothness", 0.32f);
+                m.SetFloat("_WetSpecStrength", 0.35f);
+                m.SetFloat("_SSSStrength", 0f);
+                m.SetColor("_SSSColor", Color.black);
+                m.SetFloat("_GroundAOStrength", 0.22f);
                 m.SetFloat("_GroundY", scale3Cfg.playPlaneHeight);
+                m.SetFloat("_TintStrength", 0.94f);
             });
 
             Material matDiegeticLeapArc = CreateOrUpdateMaterial("Mat_DiegeticLeapArc", diegeticArcShader != null ? diegeticArcShader : urpUnlit, m =>
@@ -773,7 +793,8 @@ namespace Primordia.Editor
                 centerPetriBaseMesh, miniDropletMesh, matConcrete, matWetConcreteShore, matDampMoss, matRustPipe, matAbyssalBed,
                 matParallaxSilhouette, matPuddleWater, matAlgaeGlow, matPetriBase, matPetriGlassLandmark, matDroplet, matBioParticle);
             var rig3 = BuildScale3Rig(scaleRoot.transform, scale3Cfg, mycelialTerrainMesh, abyssalBedMesh,
-                mossRockMesh, giantCapMesh, giantStalkMesh, gnarledRootMesh, multiFrondFernMesh, motherNodeMesh,
+                mossRockMesh, giantCapMesh, giantStalkMesh, gnarledRootMesh, fallenLogMesh, stratRockMesh,
+                miniMushMesh, pebbleClusterMesh, multiFrondFernMesh, motherNodeMesh, sphereMesh,
                 matMycelialTerrain, matAbyssalBed, matSolidMossRock, matSolidMushroomSSS, matSolidChitin,
                 matSolidFernReactive, matSolidPBR, matMycelialVein, matToxinParticle, matBioParticle);
 
@@ -820,7 +841,8 @@ namespace Primordia.Editor
             predMgr.InitializeEra3Assets(
                 scolSegMesh, arachBodyMesh, artLegMesh, stickyWebMesh,
                 colBodyMesh, colHeadMesh, colLegMesh, multiFrondFernMesh,
-                matSolidChitin, matSolidColossus, matStickyWeb);
+                matSolidChitin, matSolidColossus, matStickyWeb,
+                colMantleMesh, colTruffleMesh);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2, rig3);
@@ -881,6 +903,8 @@ namespace Primordia.Editor
                 colossusBodyMesh = colBodyMesh,
                 colossusHeadMesh = colHeadMesh,
                 colossusLegMesh = colLegMesh,
+                colossusMantleMesh = colMantleMesh,
+                colossusTruffleMesh = colTruffleMesh,
                 multiFrondFernMesh = multiFrondFernMesh,
                 matOrganism = matOrganism,
                 matCuticle = matCuticle,
@@ -1556,6 +1580,7 @@ namespace Primordia.Editor
             go.transform.SetParent(parent, false);
             var rig = go.AddComponent<Scale2PuddleRig>();
             var obstacles = new List<Vector3>();
+            var obbObstacles = new List<ScaleRig.OrientedBoxObstacle>(4);
             var mossRoots = new List<Transform>();
 
             // Lecho sumergido oscuro Y = -4.9 y rocas subacuaticas Y = -2.4..-4.4
@@ -1646,15 +1671,15 @@ namespace Primordia.Editor
                 smGo.AddComponent<MeshRenderer>().sharedMaterial = matDampMoss;
                 mossRoots.Add(smGo.transform);
 
-                // Multi-circle obstacle approximation strictly matching visible slab footprint
+                // OBB exacto de la huella sobre el agua (cero bultos invisibles en agua abierta)
                 Vector3 axis = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
-                float rCol = slabWidths[i] * 0.38f;
-                float step = slabLengths[i] * 0.27f;
-                obstacles.Add(new Vector3(pos.x, pos.z, rCol));
-                Vector3 pA = pos + axis * step;
-                Vector3 pB = pos - axis * step;
-                obstacles.Add(new Vector3(pA.x, pA.z, rCol));
-                obstacles.Add(new Vector3(pB.x, pB.z, rCol));
+                obbObstacles.Add(new ScaleRig.OrientedBoxObstacle
+                {
+                    centerXZ = new Vector2(pos.x, pos.z),
+                    axisXZ = new Vector2(axis.x, axis.z).normalized,
+                    halfLength = slabLengths[i] * 0.43f,
+                    halfWidth = slabWidths[i] * 0.36f
+                });
             }
 
             // 6 tuberias oxidadas decorativas en la orilla exterior (fuera del radio habitable para 0 bloqueos invisibles en agua)
@@ -1735,7 +1760,7 @@ namespace Primordia.Editor
                 22f, 40.5f, 8.5f, 0.24f, 0.52f,
                 new Color(0.68f, 0.10f, 0.42f, 0.56f), new Color(0.92f, 0.18f, 0.32f, 0.56f), 0.32f, 1.15f);
 
-            rig.SetConfig(cfg, obstacles);
+            rig.SetConfig(cfg, obstacles, obbObstacles);
             rig.BindRuntimeAssets(waterMr, parallaxBedRoot.transform, algaeRoots, mistPs, bubblesPs, mossRoots);
             go.SetActive(false);
             return rig;
@@ -1750,8 +1775,13 @@ namespace Primordia.Editor
             Mesh giantCapMesh,
             Mesh giantStalkMesh,
             Mesh gnarledRootMesh,
+            Mesh fallenLogMesh,
+            Mesh stratRockMesh,
+            Mesh miniMushMesh,
+            Mesh pebbleClusterMesh,
             Mesh multiFrondFernMesh,
             Mesh motherNodeMesh,
+            Mesh sphereMesh,
             Material matMycelialTerrain,
             Material matAbyssalBed,
             Material matSolidMossRock,
@@ -1766,6 +1796,7 @@ namespace Primordia.Editor
             var go = new GameObject("Scale3_MycorrhizalRig");
             go.transform.SetParent(parent, false);
             var rig = go.AddComponent<Scale3MycorrhizalRig>();
+            float groundBaseY = cfg.playPlaneHeight;
 
             // Suelo profundo por debajo para horizonte limpio
             var bedGo = new GameObject("MycorrhizalAbyssalBed");
@@ -1776,22 +1807,22 @@ namespace Primordia.Editor
             bedMr.sharedMaterial = matAbyssalBed;
             bedMr.shadowCastingMode = ShadowCastingMode.Off;
 
-            // Terreno opaco con mapa de normales, sombras direccionales reales y terraformacion viva
+            // Terreno opaco iluminado con relieve 3D real, guijarros, charcos y SUELO ACIDO ESTERIL
             var terrainGo = new GameObject("MycelialTerrainGround");
             terrainGo.transform.SetParent(go.transform, false);
-            terrainGo.transform.localPosition = new Vector3(0f, cfg.playPlaneHeight - 0.08f, 0f);
+            terrainGo.transform.localPosition = new Vector3(0f, groundBaseY - 0.06f, 0f);
             terrainGo.AddComponent<MeshFilter>().sharedMesh = terrainMesh;
             var terrainMr = terrainGo.AddComponent<MeshRenderer>();
             terrainMr.sharedMaterial = matMycelialTerrain;
             terrainMr.shadowCastingMode = ShadowCastingMode.Off;
             terrainMr.receiveShadows = true;
 
-            // 7 Nodos Madre Fungicos de la Red Micorrizica + Venas conectoras
+            // 7 Nodos Madre Fungicos sincronizados al relieve
             var motherNodeList = new List<Scale3MycorrhizalRig.MotherNodeData>(7);
             Vector2[] nodeCoords =
             {
-                new Vector2(-6.5f,  5.8f),  // Nodo 0: muy cerca del centro para descubrimiento temprano
-                new Vector2( 13.8f,  6.2f), // Nodos 1..6: anillo hexagonal natural entre zonas
+                new Vector2(-6.5f,  5.8f),
+                new Vector2( 13.8f,  6.2f),
                 new Vector2(  6.8f, 15.6f),
                 new Vector2(-13.2f, 13.4f),
                 new Vector2(-21.0f, -3.5f),
@@ -1805,10 +1836,10 @@ namespace Primordia.Editor
                 new[] { 4, 5 }, new[] { 5, 6 }, new[] { 6, 1 }
             };
 
-            float groundY = cfg.playPlaneHeight;
             for (int n = 0; n < nodeCoords.Length; n++)
             {
-                Vector3 nPos = new Vector3(nodeCoords[n].x, groundY, nodeCoords[n].y);
+                float ny = groundBaseY + TerrainRelief.SampleHeight(nodeCoords[n].x, nodeCoords[n].y);
+                Vector3 nPos = new Vector3(nodeCoords[n].x, ny, nodeCoords[n].y);
                 var nGo = CreateSolidChild($"MotherFungalNode_{n}", go.transform, motherNodeMesh, matSolidMushroomSSS, 1.12f,
                     PrimordiaPalette.Hex("#1E3A2F"), 0.25f, 0.20f);
                 nGo.transform.localPosition = nPos;
@@ -1826,129 +1857,292 @@ namespace Primordia.Editor
                 });
             }
 
+            // Venas micorrizicas organicas curvas y ramificadas siguiendo el relieve (CERO lineas rectas blancas)
             var veinList = new List<Scale3MycorrhizalRig.VeinSegmentData>(veinLinks.Length);
+            var taperCurve = new AnimationCurve(
+                new Keyframe(0f, 1.0f),
+                new Keyframe(0.25f, 0.65f),
+                new Keyframe(0.50f, 0.85f),
+                new Keyframe(0.75f, 0.62f),
+                new Keyframe(1f, 1.0f));
+            var branchCurve = new AnimationCurve(
+                new Keyframe(0f, 0.9f),
+                new Keyframe(0.45f, 0.55f),
+                new Keyframe(1f, 0.08f));
+
             for (int v = 0; v < veinLinks.Length; v++)
             {
                 int a = veinLinks[v][0];
                 int b = veinLinks[v][1];
-                var vGo = new GameObject($"MycelialVein_{a}_{b}");
-                vGo.transform.SetParent(go.transform, false);
-                var lr = vGo.AddComponent<LineRenderer>();
-                lr.useWorldSpace = false;
-                lr.positionCount = 12;
-                lr.startWidth = 0.34f;
-                lr.endWidth = 0.34f;
-                lr.numCapVertices = 3;
-                lr.sharedMaterial = matMycelialVein;
-                lr.shadowCastingMode = ShadowCastingMode.Off;
-                lr.receiveShadows = false;
                 Vector3 pa = motherNodeList[a].position;
                 Vector3 pb = motherNodeList[b].position;
-                Vector3 dirXZ = (pb - pa).normalized;
+                Vector3 delta = pb - pa;
+                delta.y = 0f;
+                Vector3 dirXZ = delta.sqrMagnitude > 0.001f ? delta.normalized : Vector3.forward;
                 Vector3 perp = new Vector3(-dirXZ.z, 0f, dirXZ.x);
-                for (int k = 0; k < 12; k++)
+
+                var filList = new LineRenderer[3];
+                for (int f = 0; f < 3; f++)
                 {
-                    float u = k / 11f;
-                    float bend = Mathf.Sin(u * Mathf.PI) * ((v % 2 == 0 ? 1f : -1f) * 1.45f);
-                    Vector3 pt = Vector3.Lerp(pa, pb, u) + perp * bend;
-                    pt.y = groundY + 0.04f;
-                    lr.SetPosition(k, pt);
+                    var filGo = new GameObject($"MycelialFilament_{a}_{b}_{f}");
+                    filGo.transform.SetParent(go.transform, false);
+                    var lr = filGo.AddComponent<LineRenderer>();
+                    lr.useWorldSpace = false;
+                    lr.numCapVertices = 4;
+                    lr.numCornerVertices = 4;
+                    lr.sharedMaterial = matMycelialVein;
+                    lr.shadowCastingMode = ShadowCastingMode.Off;
+                    lr.receiveShadows = false;
+                    lr.widthCurve = f == 0 ? taperCurve : branchCurve;
+
+                    int pts = f == 0 ? 24 : 14;
+                    lr.positionCount = pts;
+                    float sign = (v % 2 == 0 ? 1f : -1f);
+                    if (f == 0)
+                    {
+                        for (int k = 0; k < pts; k++)
+                        {
+                            float u = k / (float)(pts - 1);
+                            float meander = Mathf.Sin(u * Mathf.PI) * sign * 1.65f
+                                          + Mathf.Sin(u * Mathf.PI * 3f + v) * 0.42f;
+                            Vector3 pt = Vector3.Lerp(pa, pb, u) + perp * meander;
+                            pt.y = groundBaseY + TerrainRelief.SampleHeight(pt.x, pt.z) + 0.07f;
+                            lr.SetPosition(k, pt);
+                        }
+                    }
+                    else
+                    {
+                        float startU = f == 1 ? 0.30f : 0.66f;
+                        float sideSign = f == 1 ? sign : -sign;
+                        float startMeander = Mathf.Sin(startU * Mathf.PI) * sign * 1.65f + Mathf.Sin(startU * Mathf.PI * 3f + v) * 0.42f;
+                        Vector3 rootStart = Vector3.Lerp(pa, pb, startU) + perp * startMeander;
+                        Vector3 tipDir = (perp * sideSign * 0.85f + dirXZ * (f == 1 ? 0.45f : -0.45f)).normalized;
+                        float branchLen = 3.2f + (v % 3) * 0.55f;
+                        for (int k = 0; k < pts; k++)
+                        {
+                            float u = k / (float)(pts - 1);
+                            Vector3 pt = rootStart + tipDir * (u * branchLen) + perp * (Mathf.Sin(u * Mathf.PI * 1.5f) * 0.45f * sideSign);
+                            pt.y = groundBaseY + TerrainRelief.SampleHeight(pt.x, pt.z) + 0.06f;
+                            lr.SetPosition(k, pt);
+                        }
+                    }
+                    filList[f] = lr;
                 }
+
+                // Orbe de pulso de luz viajero sobre el filamento principal
+                var orbGo = CreateSolidChild($"VeinPulseOrb_{a}_{b}", go.transform, sphereMesh, matSolidPBR, 0.24f,
+                    PrimordiaPalette.MycelialVein, 0.95f, 0.85f);
+                orbGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+                orbGo.SetActive(false);
+
+                // Grupo de mini-setas que brotan al iluminarse la vena
+                var sproutRoot = new GameObject($"VeinSprouts_{a}_{b}");
+                sproutRoot.transform.SetParent(go.transform, false);
+                for (int sp = 0; sp < 2; sp++)
+                {
+                    float u = sp == 0 ? 0.36f : 0.68f;
+                    Vector3 sPos = Vector3.Lerp(pa, pb, u) + perp * ((sp == 0 ? 0.95f : -0.85f));
+                    sPos.y = groundBaseY + TerrainRelief.SampleHeight(sPos.x, sPos.z) - 0.02f;
+                    var spChild = CreateSolidChild($"Sprout_{sp}", sproutRoot.transform, miniMushMesh, matSolidMushroomSSS, 0.72f,
+                        sp == 0 ? PrimordiaPalette.Hex("#14B8A6") : PrimordiaPalette.Hex("#F59E0B"), 0.55f, 0.35f);
+                    spChild.transform.localPosition = sPos;
+                    spChild.transform.localRotation = Quaternion.Euler(0f, (v * 70 + sp * 110) % 360f, 0f);
+                }
+                sproutRoot.SetActive(false);
+
                 veinList.Add(new Scale3MycorrhizalRig.VeinSegmentData
                 {
                     nodeFrom = a,
                     nodeTo = b,
-                    line = lr,
+                    filaments = filList,
+                    pulseOrbTf = orbGo.transform,
+                    pulseOrbMr = orbGo.GetComponent<MeshRenderer>(),
+                    sproutGroup = sproutRoot.transform,
+                    pulsePhase = (v * 0.23f) % 1f,
                     growthSpawnCooldown = 3.0f
                 });
             }
 
-            // 15 Obstaculos Tacticos Solidos PBR con colision ajustada exacta a su silueta visible
-            var obstacles = new List<Vector3>(15);
-            Vector3[] obsSpecs =
-            {
-                // x, z, kind (0=MossRock, 1=GiantMushroom, 2=GnarledRoot)
-                new Vector3(  8.8f,  -4.2f, 0f),
-                new Vector3(-10.2f,  -6.8f, 1f),
-                new Vector3(  2.5f, -11.4f, 2f),
-                new Vector3( 14.5f,  13.2f, 1f),
-                new Vector3(-15.4f,   6.0f, 0f),
-                new Vector3( 21.8f,   2.2f, 2f),
-                new Vector3(-19.5f, -13.0f, 1f),
-                new Vector3(  4.0f,  23.0f, 0f),
-                new Vector3( 12.2f, -21.5f, 1f),
-                new Vector3(-25.8f,   3.5f, 2f),
-                new Vector3( 26.4f, -15.5f, 0f),
-                new Vector3( -7.5f,  26.2f, 1f),
-                new Vector3(-24.2f,  19.0f, 0f),
-                new Vector3( 27.5f,  11.8f, 2f),
-                new Vector3( 16.0f,  25.2f, 1f)
-            };
+            // Generador procedural estructurado con semilla determinista (respetando santuario central r > 6.5m)
+            var rng = new System.Random(30319);
+            var obstacles = new List<Vector3>(32);
+            var mushroomCaps = new List<Scale3MycorrhizalRig.GiantMushroomCapData>(10);
+            var placedPositions = new List<Vector2>(32);
 
-            for (int o = 0; o < obsSpecs.Length; o++)
+            bool TryPickClearSpot(float minR, float maxR, float minSpacing, out Vector2 spot)
             {
-                Vector3 spec = obsSpecs[o];
-                Vector3 pos = new Vector3(spec.x, groundY - 0.05f, spec.y);
-                int kind = Mathf.RoundToInt(spec.z);
-                float yaw = o * 47f;
-                float hitR;
+                for (int attempt = 0; attempt < 48; attempt++)
+                {
+                    float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                    float rad = Mathf.Lerp(minR, maxR, Mathf.Sqrt((float)rng.NextDouble()));
+                    float x = Mathf.Cos(ang) * rad;
+                    float z = Mathf.Sin(ang) * rad;
+                    Vector2 c = new Vector2(x, z);
+                    bool clear = true;
+                    for (int p = 0; p < placedPositions.Count; p++)
+                    {
+                        if (Vector2.Distance(c, placedPositions[p]) < minSpacing)
+                        {
+                            clear = false;
+                            break;
+                        }
+                    }
+                    if (clear)
+                    {
+                        placedPositions.Add(c);
+                        spot = c;
+                        return true;
+                    }
+                }
+                spot = Vector2.zero;
+                return false;
+            }
+
+            // 9 Hongos Gigantes variados en alturas, diametros e inclinacion (posables arriba con Salto [E])
+            Color[] capPalette =
+            {
+                PrimordiaPalette.Hex("#0F766E"),
+                PrimordiaPalette.Hex("#B45309"),
+                PrimordiaPalette.Hex("#0D9488"),
+                PrimordiaPalette.Hex("#D97706")
+            };
+            for (int m = 0; m < 9; m++)
+            {
+                float rMin = m < 3 ? 8.2f : (m < 6 ? 15.5f : 23.0f);
+                float rMax = m < 3 ? 14.2f : (m < 6 ? 22.5f : 31.5f);
+                if (!TryPickClearSpot(rMin, rMax, 5.4f, out Vector2 spot)) continue;
+
+                float my = groundBaseY + TerrainRelief.SampleHeight(spot.x, spot.y) - 0.04f;
+                float stalkScale = 0.74f + (float)rng.NextDouble() * 0.32f; // 2.35m..3.38m de altura de tallo
+                float capScale = 0.86f + (float)rng.NextDouble() * 0.28f;
+                float yaw = (float)(rng.NextDouble() * 360.0);
+                float tiltX = (float)(rng.NextDouble() * 8.0 - 4.0);
+                float tiltZ = (float)(rng.NextDouble() * 8.0 - 4.0);
+
+                var mRoot = new GameObject($"GiantMushroom_{m}");
+                mRoot.transform.SetParent(go.transform, false);
+                mRoot.transform.localPosition = new Vector3(spot.x, my, spot.y);
+                mRoot.transform.localRotation = Quaternion.Euler(tiltX, yaw, tiltZ);
+
+                var stalkGo = CreateSolidChild("Stalk", mRoot.transform, giantStalkMesh, matSolidChitin, stalkScale,
+                    PrimordiaPalette.Hex("#D6D3C4"), 0.24f);
+                stalkGo.transform.localScale = new Vector3(capScale * 0.94f, stalkScale, capScale * 0.94f);
+
+                float localCapY = 3.05f * stalkScale;
+                var capGo = CreateSolidChild("Cap", mRoot.transform, giantCapMesh, matSolidMushroomSSS, capScale,
+                    capPalette[m % capPalette.Length], 0.26f, 0.16f);
+                capGo.transform.localPosition = new Vector3(0f, localCapY, 0f);
+
+                Vector3 worldCapApex = mRoot.transform.TransformPoint(new Vector3(0f, localCapY + 1.05f * capScale, 0f));
+                mushroomCaps.Add(new Scale3MycorrhizalRig.GiantMushroomCapData
+                {
+                    centerXZ = new Vector2(worldCapApex.x, worldCapApex.z),
+                    capTopY = worldCapApex.y,
+                    walkableRadius = 2.05f * capScale
+                });
+
+                // Solo el tallo es obstaculo en el suelo (para caminar debajo y saltar sobre el sombrero)
+                obstacles.Add(new Vector3(spot.x, spot.y, 0.85f * capScale));
+            }
+
+            // 6 Troncos Caidos Musgosos + 6 Rocas Estratificadas + 5 Raices Retorcidas
+            for (int r = 0; r < 17; r++)
+            {
+                float rMin = r < 5 ? 9.5f : 16.0f;
+                float rMax = r < 5 ? 18.0f : 32.5f;
+                if (!TryPickClearSpot(rMin, rMax, 4.6f, out Vector2 spot)) continue;
+                float oy = groundBaseY + TerrainRelief.SampleHeight(spot.x, spot.y) - 0.05f;
+                float yaw = (float)(rng.NextDouble() * 360.0);
+                int kind = r % 3;
 
                 if (kind == 0)
                 {
-                    var rGo = CreateSolidChild($"MossRock_{o}", go.transform, mossRockMesh, matSolidMossRock, 1.0f,
-                        PrimordiaPalette.Hex("#364538"), 0.20f);
-                    rGo.transform.localPosition = pos;
-                    rGo.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-                    hitR = 1.48f;
+                    float sc = 0.85f + (float)rng.NextDouble() * 0.35f;
+                    var rk = CreateSolidChild($"StratifiedRock_{r}", go.transform, (r % 2 == 0) ? stratRockMesh : mossRockMesh,
+                        matSolidMossRock, sc, PrimordiaPalette.Hex("#47554B"), 0.22f);
+                    rk.transform.localPosition = new Vector3(spot.x, oy, spot.y);
+                    rk.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                    obstacles.Add(new Vector3(spot.x, spot.y, 1.38f * sc));
                 }
                 else if (kind == 1)
                 {
-                    var mRoot = new GameObject($"GiantMushroom_{o}");
-                    mRoot.transform.SetParent(go.transform, false);
-                    mRoot.transform.localPosition = pos;
-                    mRoot.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-                    CreateSolidChild("Stalk", mRoot.transform, giantStalkMesh, matSolidChitin, 0.92f,
-                        PrimordiaPalette.Hex("#CBD5C0"), 0.22f);
-                    var capGo = CreateSolidChild("Cap", mRoot.transform, giantCapMesh, matSolidMushroomSSS, 0.96f,
-                        (o % 2 == 0) ? PrimordiaPalette.Hex("#0F766E") : PrimordiaPalette.Hex("#B45309"), 0.22f, 0.14f);
-                    capGo.transform.localPosition = new Vector3(0f, 2.75f, 0f);
-                    hitR = 0.92f;
+                    float sc = 0.72f + (float)rng.NextDouble() * 0.25f;
+                    var lg = CreateSolidChild($"FallenMossyLog_{r}", go.transform, fallenLogMesh,
+                        matSolidChitin, sc, PrimordiaPalette.Hex("#5B422E"), 0.20f);
+                    lg.transform.localPosition = new Vector3(spot.x, oy, spot.y);
+                    lg.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                    obstacles.Add(new Vector3(spot.x, spot.y, 1.15f * sc));
                 }
                 else
                 {
-                    var rtGo = CreateSolidChild($"GnarledRoot_{o}", go.transform, gnarledRootMesh, matSolidChitin, 0.72f,
-                        PrimordiaPalette.Hex("#5C3D2E"), 0.18f);
-                    rtGo.transform.localPosition = pos;
-                    rtGo.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-                    hitR = 1.32f;
+                    float sc = 0.68f + (float)rng.NextDouble() * 0.24f;
+                    var rt = CreateSolidChild($"GnarledRoot_{r}", go.transform, gnarledRootMesh,
+                        matSolidChitin, sc, PrimordiaPalette.Hex("#634432"), 0.18f);
+                    rt.transform.localPosition = new Vector3(spot.x, oy, spot.y);
+                    rt.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                    obstacles.Add(new Vector3(spot.x, spot.y, 1.18f * sc));
                 }
-
-                obstacles.Add(new Vector3(spec.x, spec.y, hitR));
             }
 
-            // 24 Helechos reactivos 3D (se doblan al paso de jugador/Leviatanes via shader y crecen al terraformar)
-            var fernList = new List<Transform>(24);
-            for (int f = 0; f < 24; f++)
+            // Capa densa decorativa no-bloqueante: 48 helechos reactivos multi-escala, 24 racimos de mini-setas y 30 guijarros
+            var fernList = new List<Transform>(48);
+            for (int f = 0; f < 48; f++)
             {
-                float ang = (f / 24f) * Mathf.PI * 2f + 0.19f;
-                float r = 6.2f + (f % 5) * 6.4f;
-                Vector3 fPos = new Vector3(Mathf.Cos(ang) * r, groundY - 0.04f, Mathf.Sin(ang) * r);
-                var fGo = CreateSolidChild($"MycorrhizalFern_{f}", go.transform, multiFrondFernMesh, matSolidFernReactive, 0.55f,
-                    Color.Lerp(PrimordiaPalette.Hex("#15803D"), PrimordiaPalette.Hex("#84CC16"), (f % 4) / 3f), 0.28f);
-                fGo.transform.localPosition = fPos;
-                fGo.transform.localRotation = Quaternion.Euler(0f, f * 37f, 0f);
+                float ang = (f / 48f) * Mathf.PI * 2f + (float)(rng.NextDouble() * 0.25);
+                float r = 5.5f + (float)rng.NextDouble() * 30.0f;
+                float fx = Mathf.Cos(ang) * r;
+                float fz = Mathf.Sin(ang) * r;
+                float fy = groundBaseY + TerrainRelief.SampleHeight(fx, fz) - 0.03f;
+                float sc = 0.42f + (float)rng.NextDouble() * 0.48f;
+                var fGo = CreateSolidChild($"MycorrhizalFern_{f}", go.transform, multiFrondFernMesh, matSolidFernReactive, sc,
+                    Color.Lerp(PrimordiaPalette.Hex("#1E7D3E"), PrimordiaPalette.Hex("#84CC16"), (f % 4) / 3f), 0.28f);
+                fGo.transform.localPosition = new Vector3(fx, fy, fz);
+                fGo.transform.localRotation = Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f);
                 fernList.Add(fGo.transform);
             }
 
+            for (int mm = 0; mm < 24; mm++)
+            {
+                float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                float r = 6.0f + (float)rng.NextDouble() * 28.0f;
+                float mx = Mathf.Cos(ang) * r;
+                float mz = Mathf.Sin(ang) * r;
+                float my = groundBaseY + TerrainRelief.SampleHeight(mx, mz) - 0.02f;
+                var mmGo = CreateSolidChild($"MiniMushrooms_{mm}", go.transform, miniMushMesh, matSolidMushroomSSS,
+                    0.65f + (float)rng.NextDouble() * 0.55f,
+                    (mm % 2 == 0) ? PrimordiaPalette.Hex("#D97706") : PrimordiaPalette.Hex("#14B8A6"), 0.34f, 0.22f);
+                mmGo.transform.localPosition = new Vector3(mx, my, mz);
+                mmGo.transform.localRotation = Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f);
+                mmGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            for (int pb = 0; pb < 30; pb++)
+            {
+                float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                float r = 4.5f + (float)rng.NextDouble() * 32.0f;
+                float px = Mathf.Cos(ang) * r;
+                float pz = Mathf.Sin(ang) * r;
+                float py = groundBaseY + TerrainRelief.SampleHeight(px, pz) - 0.02f;
+                var pbGo = CreateSolidChild($"SoilPebbles_{pb}", go.transform, pebbleClusterMesh, matSolidMossRock,
+                    0.7f + (float)rng.NextDouble() * 0.6f, PrimordiaPalette.Hex("#5B4C3B"), 0.16f);
+                pbGo.transform.localPosition = new Vector3(px, py, pz);
+                pbGo.transform.localRotation = Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f);
+                pbGo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            // Atmosfera viva: esporas doradas flotantes, cenizas exteriores y vapor acido amarillo-lima sobre Zona 3
             var ashPs = CreateRingParticleLayer(go.transform, "AshAtmosphereSpores", matToxinParticle,
-                14f, 26.0f, 12.0f, 0.18f, 0.38f,
-                new Color(0.55f, 0.42f, 0.32f, 0.48f), new Color(0.75f, 0.48f, 0.24f, 0.42f), 0.32f, 1.35f);
+                16f, 28.0f, 11.0f, 0.18f, 0.36f,
+                new Color(0.62f, 0.44f, 0.28f, 0.44f), new Color(0.76f, 0.68f, 0.22f, 0.40f), 0.30f, 1.35f);
             var sporePs = CreateRingParticleLayer(go.transform, "LivingMycelialSpores", matBioParticle,
-                12f, 20.0f, 11.0f, 0.16f, 0.34f,
-                new Color(0.28f, 0.94f, 0.68f, 0.52f), new Color(0.84f, 0.98f, 0.35f, 0.48f), 0.40f, 1.15f);
+                18f, 19.0f, 12.0f, 0.14f, 0.30f,
+                new Color(0.95f, 0.78f, 0.24f, 0.52f), new Color(0.32f, 0.96f, 0.64f, 0.48f), 0.38f, 1.65f);
+            CreateRingParticleLayer(go.transform, "AcidSoilVapor", matToxinParticle,
+                22f, 32.0f, 5.5f, 0.28f, 0.56f,
+                new Color(0.72f, 0.84f, 0.16f, 0.38f), new Color(0.88f, 0.94f, 0.34f, 0.34f), 0.42f, 0.88f);
 
             rig.SetConfig(cfg, obstacles);
-            rig.BindRuntimeAssets(terrainMr, matMycelialTerrain, matMycelialVein, ashPs, sporePs, fernList, motherNodeList, veinList);
+            rig.BindRuntimeAssets(terrainMr, matMycelialTerrain, matMycelialVein, ashPs, sporePs, fernList, motherNodeList, veinList, mushroomCaps);
             go.SetActive(false);
             return rig;
         }

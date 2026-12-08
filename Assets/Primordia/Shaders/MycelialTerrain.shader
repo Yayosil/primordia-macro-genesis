@@ -4,13 +4,15 @@ Shader "Primordia/MycelialTerrain"
     {
         _BaseMap ("Soil & Asphalt Texture", 2D) = "white" {}
         _BumpMap ("Soil Normal Map", 2D) = "bump" {}
-        _BarrenColor ("Barren Cracked Soil", Color) = (0.145, 0.155, 0.170, 1)
-        _EarthColor ("Moist Organic Loam", Color) = (0.105, 0.140, 0.105, 1)
-        _MossColor ("Living Mycelial Moss", Color) = (0.110, 0.340, 0.175, 1)
-        _VeinGlowColor ("Subterranean Vein Glow", Color) = (0.18, 0.94, 0.72, 1)
-        _AmberCrackColor ("Amber Cracked Veins", Color) = (0.95, 0.65, 0.18, 1)
-        _AshColor ("Outer Dry Ash Desert", Color) = (0.28, 0.25, 0.22, 1)
-        _AshCrackColor ("Ash Embers & Fissures", Color) = (0.48, 0.22, 0.12, 1)
+        _BarrenColor ("Barren Cracked Soil", Color) = (0.58, 0.44, 0.30, 1)
+        _EarthColor ("Moist Organic Loam", Color) = (0.52, 0.40, 0.25, 1)
+        _MossColor ("Living Mycelial Moss", Color) = (0.26, 0.58, 0.24, 1)
+        _VeinGlowColor ("Subterranean Vein Glow", Color) = (0.18, 0.94, 0.66, 1)
+        _AmberCrackColor ("Amber Cracked Veins", Color) = (0.96, 0.66, 0.20, 1)
+        _AcidMudColor ("Sterile Acid Mud", Color) = (0.68, 0.74, 0.14, 1)
+        _AcidCrustColor ("Sterile Acid Crust", Color) = (0.86, 0.88, 0.70, 1)
+        _AshColor ("Outer Dry Ash Desert", Color) = (0.54, 0.47, 0.40, 1)
+        _AshCrackColor ("Ash Embers & Fissures", Color) = (0.76, 0.30, 0.14, 1)
         _Zone1Radius ("Zone 1 Radius", Float) = 15.0
         _Zone2Radius ("Zone 2 Radius", Float) = 28.0
         _LethalRadius ("Lethal Outer Radius", Float) = 39.0
@@ -77,6 +79,8 @@ Shader "Primordia/MycelialTerrain"
                 float4 _MossColor;
                 float4 _VeinGlowColor;
                 float4 _AmberCrackColor;
+                float4 _AcidMudColor;
+                float4 _AcidCrustColor;
                 float4 _AshColor;
                 float4 _AshCrackColor;
                 float _Zone1Radius;
@@ -160,39 +164,60 @@ Shader "Primordia/MycelialTerrain"
                 float organicJitter = (macroNoise - 0.5) * 4.5 + (fineNoise - 0.5) * 1.6;
                 float dMod = dist + organicJitter;
 
-                float ashMask = smoothstep(_LethalRadius - 4.2, _LethalRadius + 5.8, dMod);
+                float ashMask = smoothstep(_LethalRadius - 3.6, _LethalRadius + 5.0, dMod);
+                float acidBand = smoothstep(_Zone2Radius - 1.5, _Zone2Radius + 2.2, dMod) * (1.0 - ashMask * 0.92);
                 float lifeFactor = saturate(_TerraformProgress * 0.72 + _ActiveNodeRatio * 0.45);
 
-                // Charcos residuales humedos especulares en grietas bajas
-                float puddleMask = smoothstep(0.68, 0.78, macroNoise * 0.7 + fineNoise * 0.3) * (1.0 - ashMask);
+                // Charcos residuales humedos especulares en grietas bajas (solo en zonas fertiles)
+                float puddleMask = smoothstep(0.68, 0.78, macroNoise * 0.7 + fineNoise * 0.3) * (1.0 - ashMask) * (1.0 - acidBand * 0.85);
 
                 // Expansión viva del musgo según progreso + densidad de la red micorrízica
-                float mossSpread = smoothstep(lerp(0.84, 0.32, lifeFactor), lerp(0.96, 0.56, lifeFactor), macroNoise * 0.68 + fineNoise * 0.32);
-                mossSpread *= (1.0 - ashMask * 0.92);
+                float mossSpread = smoothstep(lerp(0.68, 0.26, lifeFactor), lerp(0.86, 0.50, lifeFactor), macroNoise * 0.68 + fineNoise * 0.32);
+                mossSpread *= (1.0 - ashMask * 0.94) * (1.0 - acidBand * 0.88);
 
                 // Red de grietas/venas subterranas (se encienden en ambar-cian al terraformar)
                 float crackPattern = abs(vnoise(wp * 0.24) - 0.5) * 2.0;
-                float veinLine = smoothstep(0.085, 0.015, crackPattern) * (1.0 - ashMask * 0.8);
+                float veinLine = smoothstep(0.085, 0.015, crackPattern) * (1.0 - ashMask * 0.85) * (1.0 - acidBand * 0.75);
                 float pulse = 0.5 + 0.5 * sin(_Time.y * 2.4 + dist * 0.32);
 
-                float3 soilBase = lerp(_BarrenColor.rgb, _EarthColor.rgb, saturate(lifeFactor + 0.18));
-                soilBase *= lerp(float3(1.0, 1.0, 1.0), soilTex.rgb * 2.15, 0.65);
-                soilBase = lerp(soilBase, _MossColor.rgb * (0.78 + 0.38 * fineNoise), mossSpread);
+                // Tierra húmeda iluminada con hojarasca siena/ocre y guijarros cálidos (Linear-safe, nunca negra)
+                float soilGrain = dot(soilTex.rgb, float3(0.35, 0.45, 0.20));
+                float microVar = lerp(0.84, 1.24, saturate(soilGrain * 1.65));
+                float pebbleDots = smoothstep(0.62, 0.78, vnoise(wp * 2.15 + fineNoise * 0.8));
+                float leafLitter = smoothstep(0.54, 0.74, fbm3(wp * 0.55 + float2(7.3, 2.1)));
+                float3 soilBase = lerp(_BarrenColor.rgb, _EarthColor.rgb, saturate(lifeFactor * 0.75 + macroNoise * 0.35));
+                soilBase *= microVar;
+                soilBase = lerp(soilBase, float3(0.42, 0.26, 0.12), leafLitter * 0.48);
+                soilBase = lerp(soilBase, float3(0.48, 0.41, 0.32), pebbleDots * 0.44);
+                soilBase = lerp(soilBase, _MossColor.rgb * (0.85 + 0.35 * fineNoise), mossSpread);
 
                 // Agua en charcos residuales
-                float3 puddleCol = lerp(float3(0.06, 0.15, 0.16), float3(0.08, 0.28, 0.25), lifeFactor);
-                soilBase = lerp(soilBase, puddleCol, puddleMask * 0.80);
+                float3 puddleCol = lerp(float3(0.11, 0.23, 0.22), float3(0.12, 0.34, 0.29), lifeFactor);
+                soilBase = lerp(soilBase, puddleCol, puddleMask * 0.78);
+
+                // Suelo Ácido Estéril (Zona 3 ralentizante): lodo ocre-lima orgánico con costra mineral irregular y hervor turbulento
+                float2 acidWarp = float2(fbm3(wp * 0.38 + _Time.y * 0.08), fbm3(wp * 0.38 + float2(5.2, 8.7) - _Time.y * 0.07));
+                float acidPatch = smoothstep(0.26, 0.54, fbm3(wp * 0.20 + acidWarp * 0.55) * 0.75 + fineNoise * 0.25) * acidBand;
+                float acidRim = smoothstep(0.10, 0.24, abs(acidPatch - 0.30)) * acidBand;
+                float bubbleNoiseA = vnoise(wp * 1.05 + acidWarp * 2.4 + float2(0.0, _Time.y * 0.42));
+                float bubbleNoiseB = vnoise(wp * 2.15 - acidWarp * 1.9 + float2(_Time.y * 0.35, -_Time.y * 0.28));
+                float acidBoil = smoothstep(0.64, 0.86, bubbleNoiseA * 0.62 + bubbleNoiseB * 0.38) * acidPatch;
+                float causticSeam = smoothstep(0.08, 0.015, abs(bubbleNoiseA - 0.52) * 2.0) * acidPatch;
+                float3 acidCol = lerp(_AcidMudColor.rgb * (0.82 + 0.30 * fineNoise), _AcidCrustColor.rgb, saturate(crackPattern * 0.42 + (1.0 - acidRim) * 0.46));
+                acidCol = lerp(acidCol, float3(0.68, 0.86, 0.12), acidBoil * 0.72);
+                acidCol = lerp(acidCol, float3(0.92, 0.96, 0.48), causticSeam * 0.55);
+                soilBase = lerp(soilBase, acidCol, saturate(acidPatch * 0.94 + acidBand * 0.32));
 
                 // Zona exterior letal: Desierto de Ceniza Seca cuarteado
                 float ashFissure = smoothstep(0.09, 0.015, abs(vnoise(wp * 0.30 + 3.1) - 0.5) * 2.0);
-                float3 ashCol = lerp(_AshColor.rgb * lerp(float3(1.0, 1.0, 1.0), soilTex.rgb * 2.0, 0.6), _AshCrackColor.rgb, ashFissure * 0.65);
+                float3 ashCol = lerp(_AshColor.rgb * microVar, _AshCrackColor.rgb, ashFissure * 0.72);
                 float3 surfaceAlbedo = lerp(soilBase, ashCol, ashMask);
 
                 float3 viewVec = _WorldSpaceCameraPos - IN.positionWS;
                 float3 V = normalize(viewVec);
                 float3 flatN = normalize(IN.normalWS);
                 float3 N = PerturbTerrainNormal(flatN, -viewVec, worldUv);
-                N = normalize(lerp(N, flatN, puddleMask * 0.85));
+                N = normalize(lerp(N, flatN, saturate(puddleMask * 0.85 + acidPatch * 0.45)));
 
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
                 Light mainLight = GetMainLight(shadowCoord);
@@ -200,20 +225,21 @@ Shader "Primordia/MycelialTerrain"
                 float3 H = normalize(L + V);
 
                 float ndotl = saturate(dot(N, L));
-                float atten = lerp(0.14, 1.0, mainLight.shadowAttenuation) * mainLight.distanceAttenuation;
+                float atten = lerp(0.38, 1.0, mainLight.shadowAttenuation) * mainLight.distanceAttenuation;
 
-                float3 ambient = lerp(float3(0.15, 0.19, 0.18), float3(0.20, 0.26, 0.22), lifeFactor);
-                float3 lit = surfaceAlbedo * (ambient + mainLight.color * (ndotl * atten * 0.96));
+                float3 ambient = lerp(float3(0.44, 0.46, 0.36), float3(0.48, 0.54, 0.40), lifeFactor);
+                float3 lit = surfaceAlbedo * (ambient + mainLight.color * (ndotl * atten * 0.94));
 
-                // Brillo especular sobre charcos y tierra húmeda (mate sobre musgo y ceniza)
-                float wetness = saturate(puddleMask * 0.92 + (1.0 - mossSpread) * (1.0 - ashMask) * 0.22);
-                float specPow = lerp(12.0, 88.0, wetness);
-                float spec = pow(max(0.0, dot(N, H)), specPow) * wetness * atten * 0.85;
+                // Brillo especular sobre charcos, lodo ácido húmedo y tierra húmeda
+                float wetness = saturate(puddleMask * 0.92 + acidPatch * 0.55 + (1.0 - mossSpread) * (1.0 - ashMask) * 0.20);
+                float specPow = lerp(14.0, 84.0, wetness);
+                float spec = pow(max(0.0, dot(N, H)), specPow) * wetness * atten * 0.82;
                 lit += mainLight.color * spec;
 
-                // Emisivo sutil de venas subterráneas
+                // Emisivo sutil de venas subterráneas + brillo ácido burbujeante
                 float3 veinCol = lerp(_AmberCrackColor.rgb, _VeinGlowColor.rgb, 0.45 + 0.35 * pulse);
-                lit += veinCol * (veinLine * (0.12 + lifeFactor * 0.78));
+                lit += veinCol * (veinLine * (0.14 + lifeFactor * 0.74));
+                lit += float3(0.44, 0.58, 0.08) * (acidPatch * 0.20 + acidBoil * 0.24 + causticSeam * 0.22);
 
                 lit = min(lit, _MaxHdr);
                 lit = MixFog(lit, IN.fogFactor);

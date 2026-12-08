@@ -431,6 +431,8 @@ namespace Primordia.UI
             {
                 ResourceNodeManager.Instance.ResourcePopupRequested -= SpawnFloatingPopup;
                 ResourceNodeManager.Instance.ResourcePopupRequested += SpawnFloatingPopup;
+                ResourceNodeManager.Instance.SpecialPopupRequested -= SpawnTextPopup;
+                ResourceNodeManager.Instance.SpecialPopupRequested += SpawnTextPopup;
             }
             if (PredatorManager.Instance != null)
             {
@@ -493,7 +495,10 @@ namespace Primordia.UI
                 ScaleSpaceManager.Instance.TransitionStateChanged -= OnTransitionChanged;
             }
             if (ResourceNodeManager.Instance != null)
+            {
                 ResourceNodeManager.Instance.ResourcePopupRequested -= SpawnFloatingPopup;
+                ResourceNodeManager.Instance.SpecialPopupRequested -= SpawnTextPopup;
+            }
             if (PredatorManager.Instance != null)
             {
                 PredatorManager.Instance.PopupRequested -= SpawnTextPopup;
@@ -597,6 +602,10 @@ namespace Primordia.UI
             UpdateFloatingPopups();
             UpdateGuideDiagrams();
             UpdateMyOrganismLivePreview();
+
+            // Failsafe del mismo frame: evitar cualquier hardlock en MutagenicChoice si hay 0 botones activos/interactables
+            if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.MutagenicChoice)
+                VerifyMutagenicChoiceFailsafe();
 
             if (_expandScaleButton != null && _expandScaleButton.gameObject.activeSelf && _expandBorderImage != null)
             {
@@ -2448,18 +2457,65 @@ namespace Primordia.UI
             _mutagenicChoiceScreen.SetActive(false);
         }
 
+        private static void EnsureMutagenicCardInteractive(GameObject cardObj, bool visible)
+        {
+            if (cardObj == null) return;
+            cardObj.SetActive(visible);
+            if (!visible) return;
+            cardObj.transform.localScale = Vector3.one;
+            if (cardObj.TryGetComponent<CanvasGroup>(out var cg))
+            {
+                cg.alpha = 1f;
+                cg.interactable = true;
+                cg.blocksRaycasts = true;
+            }
+            if (cardObj.TryGetComponent<Button>(out var btn))
+                btn.interactable = true;
+        }
+
+        private static bool IsCardActiveAndInteractive(GameObject cardObj)
+        {
+            return cardObj != null && cardObj.activeSelf &&
+                cardObj.TryGetComponent<Button>(out var btn) && btn.interactable;
+        }
+
+        private void VerifyMutagenicChoiceFailsafe()
+        {
+            int activeButtons = 0;
+            if (IsCardActiveAndInteractive(_mutDashCardObj)) activeButtons++;
+            if (IsCardActiveAndInteractive(_mutVortexCardObj)) activeButtons++;
+            if (IsCardActiveAndInteractive(_mutLeapCardObj)) activeButtons++;
+
+            if (activeButtons > 0) return;
+
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco != null)
+            {
+                int single = eco.SingleEligibleMutagenicAbilityIndex;
+                if (single == 0) eco.GrantMutagenicDashUpgrade();
+                else if (single == 1) eco.GrantMutagenicVortexUpgrade();
+                else if (single == 2) eco.GrantMutagenicLeapUpgrade();
+                else if (eco.EligibleMutagenicAbilityCount <= 0)
+                {
+                    eco.ActivateMutagenicFrenzy();
+                    PrimordiaAudio.Instance?.PlayMutagenicFrenzyStart();
+                }
+            }
+            PrimordiaGameController.Instance?.CompleteMutagenicChoice();
+        }
+
         private void PopulateMutagenicChoiceModal()
         {
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null) return;
 
-            bool showDash = eco.CanUpgradeDash;
-            bool showVortex = eco.CurrentScaleIndex >= 2 && eco.CanUpgradeVortex;
-            bool showLeap = eco.CurrentScaleIndex >= 3 && eco.CanUpgradeLeap;
+            bool showDash = eco.CanMutagenicUpgradeDash;
+            bool showVortex = eco.CanMutagenicUpgradeVortex;
+            bool showLeap = eco.CanMutagenicUpgradeLeap;
 
-            if (_mutDashCardObj != null) _mutDashCardObj.SetActive(showDash);
-            if (_mutVortexCardObj != null) _mutVortexCardObj.SetActive(showVortex);
-            if (_mutLeapCardObj != null) _mutLeapCardObj.SetActive(showLeap);
+            EnsureMutagenicCardInteractive(_mutDashCardObj, showDash);
+            EnsureMutagenicCardInteractive(_mutVortexCardObj, showVortex);
+            EnsureMutagenicCardInteractive(_mutLeapCardObj, showLeap);
 
             var visibleCards = new List<RectTransform>(3);
             if (showDash && _mutDashCardObj != null) visibleCards.Add(_mutDashCardObj.GetComponent<RectTransform>());
@@ -2476,8 +2532,8 @@ namespace Primordia.UI
             if (_mutDashDescText != null)
             {
                 _mutDashDescText.text = eco.DashAbilityLevel >= 6
-                    ? "Potencia impulso, estela hidrodinámica y empuje frontal contra depredadores."
-                    : "Aumenta la velocidad y duración de propulsión y reduce su enfriamiento. (Desbloquea empuje a Nvl 7+)";
+                    ? "Potencia impulso, estela y empuje frontal contra depredadores."
+                    : "Aumenta la velocidad y duración de impulso y reduce su enfriamiento. (Desbloquea empuje a Nvl 7+)";
             }
             if (_mutVortexLevelText != null)
                 _mutVortexLevelText.text = $"NVL {eco.VortexAbilityLevel} → {eco.VortexAbilityLevel + 1} / {EconomyManager.MaxAbilityLevel}";
@@ -2487,6 +2543,9 @@ namespace Primordia.UI
                 _mutLeapLevelText.text = $"NVL {eco.LeapAbilityLevel} → {eco.LeapAbilityLevel + 1} / {EconomyManager.MaxAbilityLevel}";
             if (_mutLeapDescText != null)
                 _mutLeapDescText.text = "Extiende la distancia de salto [E], amplía la onda sísmica aturdidora al aterrizar y reduce su enfriamiento.";
+
+            if (visibleCards.Count < 2)
+                VerifyMutagenicChoiceFailsafe();
         }
 
         public void SelectMutagenicCard(int index)
@@ -2494,7 +2553,7 @@ namespace Primordia.UI
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null) return;
             bool ok = false;
-            if (index == 0 && eco.CanUpgradeDash)
+            if (index == 0 && eco.CanMutagenicUpgradeDash)
             {
                 int prev = eco.DashAbilityLevel;
                 ok = eco.GrantMutagenicDashUpgrade();
@@ -2502,11 +2561,11 @@ namespace Primordia.UI
                 {
                     ShowCelebrationToast(
                         $"IMPULSO FLAGELAR MEJORADO · NVL {prev} → {eco.DashAbilityLevel}",
-                        prev == 6 ? "¡Empuje frontal a depredadores desbloqueado! [SHIFT]" : "Propulsión hidrodinámica potenciada.",
+                        prev == 6 ? "¡Empuje frontal a depredadores desbloqueado! [SHIFT]" : "Impulso potenciado.",
                         PrimordiaPalette.UiAccentEmerald);
                 }
             }
-            else if (index == 1 && eco.CurrentScaleIndex >= 2 && eco.CanUpgradeVortex)
+            else if (index == 1 && eco.CanMutagenicUpgradeVortex)
             {
                 int prev = eco.VortexAbilityLevel;
                 ok = eco.GrantMutagenicVortexUpgrade();
@@ -2518,7 +2577,7 @@ namespace Primordia.UI
                         PrimordiaPalette.MedusaMagenta);
                 }
             }
-            else if (index == 2 && eco.CurrentScaleIndex >= 3 && eco.CanUpgradeLeap)
+            else if (index == 2 && eco.CanMutagenicUpgradeLeap)
             {
                 int prev = eco.LeapAbilityLevel;
                 ok = eco.GrantMutagenicLeapUpgrade();

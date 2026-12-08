@@ -21,12 +21,12 @@ MonoBehaviour:
   zone1Radius: 11.5
   zone2Radius: 24.5
   playPlaneHeight: 0.7
-  backgroundColor: {r: 0.03, g: 0.045, b: 0.036, a: 1}
-  fogColor: {r: 0.055, g: 0.082, b: 0.064, a: 1}
-  fogDensity: 0.0068
-  ambientSky: {r: 0.18, g: 0.25, b: 0.19, a: 1}
-  ambientEquator: {r: 0.1, g: 0.14, b: 0.1, a: 1}
-  ambientGround: {r: 0.04, g: 0.05, b: 0.04, a: 1}
+  backgroundColor: {r: 0.06, g: 0.092, b: 0.068, a: 1}
+  fogColor: {r: 0.09, g: 0.14, b: 0.1, a: 1}
+  fogDensity: 0.0046
+  ambientSky: {r: 0.28, g: 0.36, b: 0.28, a: 1}
+  ambientEquator: {r: 0.2, g: 0.26, b: 0.19, a: 1}
+  ambientGround: {r: 0.11, g: 0.13, b: 0.09, a: 1}
   baseBloomIntensity: 0.34
   useMacroDepthOfField: 0
   dofAperture: 11

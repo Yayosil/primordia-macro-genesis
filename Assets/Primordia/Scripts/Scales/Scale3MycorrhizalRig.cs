@@ -22,6 +22,14 @@ namespace Primordia.Scales
         public static Scale3MycorrhizalRig Instance { get; private set; }
 
         [Serializable]
+        public sealed class GiantMushroomCapData
+        {
+            public Vector2 centerXZ;
+            public float capTopY;
+            public float walkableRadius;
+        }
+
+        [Serializable]
         public sealed class MotherNodeData
         {
             public Vector3 position;
@@ -37,7 +45,11 @@ namespace Primordia.Scales
         {
             public int nodeFrom;
             public int nodeTo;
-            public LineRenderer line;
+            public LineRenderer[] filaments;
+            public Transform pulseOrbTf;
+            public MeshRenderer pulseOrbMr;
+            public Transform sproutGroup;
+            public float pulsePhase;
             public float growthSpawnCooldown;
         }
 
@@ -47,15 +59,18 @@ namespace Primordia.Scales
         [SerializeField] private ParticleSystem ashEmberParticles;
         [SerializeField] private ParticleSystem livingSporeParticles;
         [SerializeField] private List<Transform> fernClusters = new List<Transform>();
+        [SerializeField] private List<GiantMushroomCapData> mushroomCaps = new List<GiantMushroomCapData>();
         [SerializeField] private List<MotherNodeData> motherNodes = new List<MotherNodeData>();
         [SerializeField] private List<VeinSegmentData> veinSegments = new List<VeinSegmentData>();
 
         private MaterialPropertyBlock _terrainMpb;
         private MaterialPropertyBlock _nodeMpb;
+        private MaterialPropertyBlock _orbMpb;
         private float _veinNutrientTimer = 3.5f;
         private bool _networkDiscovered;
 
         public const float VeinSpeedBonusRatio = 0.22f;
+        public IReadOnlyList<GiantMushroomCapData> MushroomCaps => mushroomCaps;
 
         public int TotalMotherNodes => motherNodes.Count;
         public int AwakeMotherNodeCount
@@ -81,6 +96,27 @@ namespace Primordia.Scales
 
         public bool IsPlayerOnLitVeinNow { get; private set; }
 
+        public bool TryGetMushroomCapAt(Vector2 xz, out float capTopY, out int capIndex)
+        {
+            for (int i = 0; i < mushroomCaps.Count; i++)
+            {
+                GiantMushroomCapData c = mushroomCaps[i];
+                if (c == null) continue;
+                float r = Mathf.Max(0.4f, c.walkableRadius);
+                float dx = xz.x - c.centerXZ.x;
+                float dz = xz.y - c.centerXZ.y;
+                if (dx * dx + dz * dz <= r * r)
+                {
+                    capTopY = c.capTopY;
+                    capIndex = i;
+                    return true;
+                }
+            }
+            capTopY = 0f;
+            capIndex = -1;
+            return false;
+        }
+
         public Vector3 GetMotherNodePosition(int index)
         {
             if (index < 0 || index >= motherNodes.Count) return Vector3.zero;
@@ -97,7 +133,8 @@ namespace Primordia.Scales
             ParticleSystem sporePs,
             List<Transform> ferns,
             List<MotherNodeData> nodes,
-            List<VeinSegmentData> veins)
+            List<VeinSegmentData> veins,
+            List<GiantMushroomCapData> caps = null)
         {
             terrainRenderer = terrainMr;
             terrainMaterial = tMat;
@@ -106,6 +143,8 @@ namespace Primordia.Scales
             livingSporeParticles = sporePs;
             fernClusters.Clear();
             if (ferns != null) fernClusters.AddRange(ferns);
+            mushroomCaps.Clear();
+            if (caps != null) mushroomCaps.AddRange(caps);
             motherNodes.Clear();
             if (nodes != null) motherNodes.AddRange(nodes);
             veinSegments.Clear();
@@ -118,6 +157,7 @@ namespace Primordia.Scales
             Instance = this;
             _terrainMpb = new MaterialPropertyBlock();
             _nodeMpb = new MaterialPropertyBlock();
+            _orbMpb = new MaterialPropertyBlock();
         }
 
         private void OnDestroy()
@@ -174,7 +214,7 @@ namespace Primordia.Scales
                 BiologicalCodex.Discover("g_mycorrhizal_network");
             }
 
-            PrimordiaAudio.Instance?.PlayCystBurst();
+            PrimordiaAudio.Instance?.PlayMotherNodeAwaken();
             ShockwavePulseEffect.Instance?.SpawnPulse(node.position, 8.2f);
             ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
                 node.position + Vector3.up * 0.4f, 4.5f,
@@ -324,18 +364,37 @@ namespace Primordia.Scales
             for (int i = 0; i < veinSegments.Count; i++)
             {
                 VeinSegmentData seg = veinSegments[i];
-                if (seg.line == null) continue;
                 bool lit = IsVeinLit(seg);
-                seg.line.enabled = lit;
-                if (!lit) continue;
-                bool both = motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake;
-                seg.line.startWidth = both ? 0.22f : 0.14f;
-                seg.line.endWidth = seg.line.startWidth;
-                Color c = both
-                    ? new Color(0.16f, 0.90f, 0.62f, 0.56f)
-                    : new Color(0.56f, 0.86f, 0.22f, 0.36f);
-                seg.line.startColor = c;
-                seg.line.endColor = c;
+                bool both = lit && motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake;
+
+                if (seg.filaments != null)
+                {
+                    for (int f = 0; f < seg.filaments.Length; f++)
+                    {
+                        LineRenderer lr = seg.filaments[f];
+                        if (lr == null) continue;
+                        // Dormant tendrils remain faintly visible as organic golden-brown rootlets so the network feels natural, never blank white debug lines
+                        lr.enabled = true;
+                        float baseW = f == 0 ? (both ? 0.30f : (lit ? 0.22f : 0.09f)) : (both ? 0.16f : (lit ? 0.11f : 0.05f));
+                        lr.widthMultiplier = baseW;
+                        Color cStart = both
+                            ? new Color(0.14f, 0.92f, 0.58f, f == 0 ? 0.72f : 0.48f)
+                            : (lit
+                                ? new Color(0.95f, 0.68f, 0.18f, f == 0 ? 0.58f : 0.36f)
+                                : new Color(0.38f, 0.28f, 0.16f, f == 0 ? 0.26f : 0.16f));
+                        Color cEnd = both
+                            ? new Color(0.96f, 0.72f, 0.22f, f == 0 ? 0.62f : 0.36f)
+                            : (lit
+                                ? new Color(0.22f, 0.84f, 0.56f, f == 0 ? 0.44f : 0.24f)
+                                : new Color(0.30f, 0.22f, 0.12f, 0.14f));
+                        lr.startColor = cStart;
+                        lr.endColor = cEnd;
+                    }
+                }
+                if (seg.pulseOrbTf != null)
+                    seg.pulseOrbTf.gameObject.SetActive(lit);
+                if (seg.sproutGroup != null)
+                    seg.sproutGroup.gameObject.SetActive(lit);
             }
         }
 
@@ -355,6 +414,46 @@ namespace Primordia.Scales
                 _nodeMpb.SetFloat("_InstanceBoost", node.awake ? (0.85f + pulse * 0.45f) : 0.10f);
                 _nodeMpb.SetFloat("_InstanceEmission", node.awake ? 0.90f : 0.04f);
                 node.nodeMr.SetPropertyBlock(_nodeMpb);
+            }
+
+            // Ondas de luz viajeras a lo largo de los filamentos micorrizicos despiertos
+            for (int i = 0; i < veinSegments.Count; i++)
+            {
+                VeinSegmentData seg = veinSegments[i];
+                if (seg.pulseOrbTf == null || !IsVeinLit(seg)) continue;
+                if (seg.filaments == null || seg.filaments.Length == 0 || seg.filaments[0] == null) continue;
+
+                LineRenderer mainFil = seg.filaments[0];
+                int cnt = mainFil.positionCount;
+                if (cnt < 2) continue;
+
+                bool both = motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake;
+                float u = Mathf.Repeat(t * (both ? 0.34f : 0.22f) + seg.pulsePhase, 1f);
+                if (!motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake)
+                    u = 1f - u;
+
+                float fIdx = u * (cnt - 1);
+                int lo = Mathf.Clamp(Mathf.FloorToInt(fIdx), 0, cnt - 2);
+                Vector3 wp = Vector3.Lerp(mainFil.GetPosition(lo), mainFil.GetPosition(lo + 1), fIdx - lo);
+                wp.y += 0.08f;
+                seg.pulseOrbTf.localPosition = wp;
+                float orbScale = Mathf.Lerp(0.18f, 0.32f, Mathf.Sin(u * Mathf.PI)) * (both ? 1.18f : 0.92f);
+                seg.pulseOrbTf.localScale = Vector3.one * orbScale;
+
+                if (seg.pulseOrbMr != null && _orbMpb != null)
+                {
+                    Color orbCol = both ? PrimordiaPalette.MycelialVein : PrimordiaPalette.AnomalocarisGold;
+                    _orbMpb.SetColor("_BaseColor", new Color(orbCol.r, orbCol.g, orbCol.b, 0.90f));
+                    _orbMpb.SetColor("_InstanceTint", orbCol);
+                    _orbMpb.SetFloat("_InstanceBoost", 0.95f);
+                    seg.pulseOrbMr.SetPropertyBlock(_orbMpb);
+                }
+
+                if (seg.sproutGroup != null)
+                {
+                    float targetS = both ? 1.05f : 0.68f;
+                    seg.sproutGroup.localScale = Vector3.Lerp(seg.sproutGroup.localScale, Vector3.one * targetS, 1f - Mathf.Exp(-2.5f * Time.deltaTime));
+                }
             }
         }
 
