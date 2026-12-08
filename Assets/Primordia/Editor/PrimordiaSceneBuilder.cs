@@ -122,6 +122,12 @@ namespace Primordia.Editor
             Mesh euryPadMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEurypteridPaddleMesh(1.0f), "Mesh_EurypteridPaddle");
             Mesh dashProwMesh = SaveMeshAsset(ProceduralMeshFactory.CreateDashProwArcMesh(1.12f, 128f, 1.32f), "Mesh_DashProwArc");
             Mesh cavitationMesh = SaveMeshAsset(ProceduralMeshFactory.CreateCavitationRingMesh(0.68f, 1.0f, 40), "Mesh_CavitationRing");
+            Mesh mutagenicOctaMesh = SaveMeshAsset(ProceduralMeshFactory.CreateMutagenicOctahedronMesh(0.78f, 1.38f), "Mesh_MutagenicOctahedron");
+            Mesh energyRingMesh = SaveMeshAsset(ProceduralMeshFactory.CreateEnergyTorusRingMesh(1.05f, 0.055f, 40, 10), "Mesh_EnergyTorusRing");
+            Mesh verticalHelixMesh = SaveMeshAsset(ProceduralMeshFactory.CreateVerticalDoubleHelixMesh(1.85f, 0.36f, 0.056f, 2.0f, 36, 7), "Mesh_VerticalDoubleHelix");
+            Mesh multiLobedCystMesh = SaveMeshAsset(ProceduralMeshFactory.CreateMultiLobedCystMesh(1.05f), "Mesh_MultiLobedCyst");
+            Mesh cometSporeMesh = SaveMeshAsset(ProceduralMeshFactory.CreateCometSporeMesh(1.05f, 0.18f), "Mesh_CometSpore");
+            Mesh detritusChunkMesh = SaveMeshAsset(ProceduralMeshFactory.CreateJaggedDetritusChunkMesh(0.85f), "Mesh_JaggedDetritusChunk");
 
             var tmpSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Mesh sphereMesh = tmpSphere.GetComponent<MeshFilter>().sharedMesh;
@@ -564,11 +570,12 @@ namespace Primordia.Editor
 
             var nodeMgr = managersGo.AddComponent<ResourceNodeManager>();
             nodeMgr.InitializeAssets(sphereMesh, bacillusMesh, rnaHelixMesh, crystalMesh, flagellumMesh,
-                tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism, matAbyssalManta, matHaloSoft, matTrail);
+                tardigradeMesh, jellyBellMesh, mantaMesh, matOrganism, matAbyssalManta, matHaloSoft, matTrail, cometSporeMesh);
 
             var evtMgr = managersGo.AddComponent<EcosystemEventManager>();
             evtMgr.InitializeAssets(cystMesh, auraDiscMesh, matOrganism, matOrganicAura, matBioParticle,
-                rnaHelixMesh, crystalMesh, bacillusMesh, sphereMesh);
+                rnaHelixMesh, crystalMesh, bacillusMesh, sphereMesh,
+                mutagenicOctaMesh, energyRingMesh, verticalHelixMesh, multiLobedCystMesh, detritusChunkMesh);
 
             var ambEco = managersGo.AddComponent<AmbientEcosystemController>();
             ambEco.InitializeAssets(benthicFilamentMesh, algaeMesh, seaAnemoneMesh, bacillusMesh, matBenthicFlora, matOrganism);
@@ -583,7 +590,7 @@ namespace Primordia.Editor
                 levBellMesh, anomFinMesh,
                 euryHeadMesh, eurySegMesh, euryPadMesh,
                 matPredatorCrimson, matPredatorAmoeba, matLeviathanColossus, matLeviathanShadow, matLeviathanArea,
-                matBioParticle, matOrganism, matTrail, quadMesh);
+                matBioParticle, matOrganism, matTrail, quadMesh, detritusChunkMesh);
 
             var scaleMgr = managersGo.AddComponent<ScaleSpaceManager>();
             scaleMgr.RegisterScaleRigs(rig1, rig2);
@@ -627,6 +634,12 @@ namespace Primordia.Editor
                 euryHeadMesh = euryHeadMesh,
                 eurySegMesh = eurySegMesh,
                 euryPadMesh = euryPadMesh,
+                mutagenicOctaMesh = mutagenicOctaMesh,
+                energyRingMesh = energyRingMesh,
+                verticalHelixMesh = verticalHelixMesh,
+                multiLobedCystMesh = multiLobedCystMesh,
+                cometSporeMesh = cometSporeMesh,
+                detritusChunkMesh = detritusChunkMesh,
                 matOrganism = matOrganism,
                 matCuticle = matCuticle,
                 matDiatomCrystal = matDiatomCrystal,

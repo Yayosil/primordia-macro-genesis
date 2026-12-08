@@ -82,6 +82,7 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh tardigradeMesh;
         [SerializeField] private Mesh jellyBellMesh;
         [SerializeField] private Mesh mantaMesh;
+        [SerializeField] private Mesh cometSporeMesh;
         [SerializeField] private Material nodeMaterial;
         [SerializeField] private Material mantaMaterial;
         [SerializeField] private Material haloSoftMaterial;
@@ -95,6 +96,7 @@ namespace Primordia.Gameplay
         private Mesh _tardigradeMesh;
         private Mesh _jellyBellMesh;
         private Mesh _mantaMesh;
+        private Mesh _cometSporeMesh;
         private Material _nodeMaterial;
         private Material _mantaMaterial;
         private Material _haloSoftMaterial;
@@ -131,7 +133,8 @@ namespace Primordia.Gameplay
             Material nodeMat,
             Material mantaMat = null,
             Material haloMat = null,
-            Material trailMat = null)
+            Material trailMat = null,
+            Mesh cometM = null)
         {
             sporeMesh = spMesh; _sporeMesh = spMesh;
             lipidMesh = lipMesh; _lipidMesh = lipMesh;
@@ -141,6 +144,8 @@ namespace Primordia.Gameplay
             tardigradeMesh = tardMesh; _tardigradeMesh = tardMesh;
             jellyBellMesh = jellyMesh; _jellyBellMesh = jellyMesh;
             mantaMesh = mantMesh; _mantaMesh = mantMesh;
+            if (cometM != null) { cometSporeMesh = cometM; _cometSporeMesh = cometM; }
+            else if (cometSporeMesh != null) { _cometSporeMesh = cometSporeMesh; }
             nodeMaterial = nodeMat; _nodeMaterial = nodeMat;
             if (mantaMat != null) { mantaMaterial = mantaMat; _mantaMaterial = mantaMat; }
             else if (mantaMaterial != null) { _mantaMaterial = mantaMaterial; }
@@ -154,6 +159,8 @@ namespace Primordia.Gameplay
 
         private void EnsureSupportMaterials()
         {
+            if (_cometSporeMesh == null)
+                _cometSporeMesh = cometSporeMesh != null ? cometSporeMesh : ProceduralMeshFactory.CreateCometSporeMesh(1.05f, 0.18f);
             if (_mantaMaterial == null && mantaMaterial != null)
                 _mantaMaterial = mantaMaterial;
             if (_haloSoftMaterial == null && haloSoftMaterial != null)
@@ -525,6 +532,18 @@ namespace Primordia.Gameplay
             free.isStreaming = true;
             free.streamVelocity = velocity;
             free.streamLifeRemaining = maxLifetime;
+
+            if (_cometSporeMesh == null)
+                _cometSporeMesh = cometSporeMesh != null ? cometSporeMesh : ProceduralMeshFactory.CreateCometSporeMesh(1.05f, 0.18f);
+            float scaleUnit = _scaleIndex >= 2 ? 1.35f : 1.0f;
+            free.mf.sharedMesh = _cometSporeMesh;
+            free.baseScale = (tier >= 2 ? 1.05f : 0.85f) * scaleUnit;
+            free.go.transform.localScale = Vector3.one * free.baseScale;
+            if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+            if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+            if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
+            if (velocity.sqrMagnitude > 0.001f)
+                free.go.transform.rotation = Quaternion.LookRotation(velocity.normalized, Vector3.up);
         }
 
         private void Update()
@@ -616,6 +635,8 @@ namespace Primordia.Gameplay
                         Vector3 next = tf.position + n.streamVelocity * dt;
                         next.y = _cfg.playPlaneHeight + Mathf.Sin(Time.time * 3.4f + n.driftPhase) * 0.10f;
                         tf.position = next;
+                        if (n.streamVelocity.sqrMagnitude > 0.001f)
+                            tf.rotation = Quaternion.LookRotation(n.streamVelocity.normalized, Vector3.up);
                     }
                     else
                     {
@@ -638,20 +659,23 @@ namespace Primordia.Gameplay
                         }
                     }
 
-                    // Animacion de Joyas Biologicas
-                    if (n.tier == 3)
+                    // Animacion de Joyas Biologicas (solo no-streaming para no romper orientacion de espora cometa)
+                    if (!n.isStreaming)
                     {
-                        tf.Rotate(Vector3.up, dt * 62f, Space.World);
-                        if (n.orbitRig != null)
-                            n.orbitRig.Rotate(new Vector3(18f, 130f, 12f) * dt, Space.Self);
-                    }
-                    else if (n.tier == 1)
-                    {
-                        tf.Rotate(Vector3.up, dt * 24f, Space.World);
-                        if (n.haloOuterGo != null)
+                        if (n.tier == 3)
                         {
-                            float breath = 3.2f + 0.45f * Mathf.Sin(Time.time * 2.6f + n.driftPhase);
-                            n.haloOuterGo.transform.localScale = Vector3.one * breath;
+                            tf.Rotate(Vector3.up, dt * 62f, Space.World);
+                            if (n.orbitRig != null)
+                                n.orbitRig.Rotate(new Vector3(18f, 130f, 12f) * dt, Space.Self);
+                        }
+                        else if (n.tier == 1)
+                        {
+                            tf.Rotate(Vector3.up, dt * 24f, Space.World);
+                            if (n.haloOuterGo != null)
+                            {
+                                float breath = 3.2f + 0.45f * Mathf.Sin(Time.time * 2.6f + n.driftPhase);
+                                n.haloOuterGo.transform.localScale = Vector3.one * breath;
+                            }
                         }
                     }
 

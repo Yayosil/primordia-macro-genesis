@@ -214,10 +214,20 @@ namespace Primordia.Core
         {
             HandleKeyboardShortcuts();
 
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null) return;
+
+            bool countSessionClock = Mode == PrimordiaMode.Playing
+                || Mode == PrimordiaMode.LevelUpChoice
+                || Mode == PrimordiaMode.MutagenicChoice
+                || (Mode == PrimordiaMode.Bichopedia && !_bichopediaFromPause);
+            if (countSessionClock)
+                eco.TickRealSessionTime(Time.unscaledDeltaTime);
+
             if (Mode == PrimordiaMode.Playing)
             {
-                EconomyManager.Instance?.TickPlayTime(Time.deltaTime);
-                if (_demoEndPending || (EconomyManager.Instance != null && EconomyManager.Instance.ShouldTriggerDemoEnd))
+                eco.TickPlayTime(Time.deltaTime);
+                if (_demoEndPending || eco.ShouldTriggerDemoEnd)
                     OpenDemoEndScreen();
             }
         }

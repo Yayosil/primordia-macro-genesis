@@ -1909,6 +1909,346 @@ namespace Primordia.Visuals
             return mesh;
         }
 
+        /// <summary>Octaedro / bipiramide facetada de 8 caras planas para el Nucleo Mutagenico.</summary>
+        public static Mesh CreateMutagenicOctahedronMesh(float radius = 0.78f, float heightMult = 1.38f)
+        {
+            var mesh = new Mesh { name = "Primordia_MutagenicOctahedron" };
+            var verts = new List<Vector3>(24);
+            var uvs = new List<Vector2>(24);
+            var tris = new List<int>(24);
+
+            Vector3 top = new Vector3(0f, radius * heightMult, 0f);
+            Vector3 bot = new Vector3(0f, -radius * heightMult, 0f);
+            Vector3[] eq =
+            {
+                new Vector3(radius, 0f, 0f),
+                new Vector3(0f, 0f, radius),
+                new Vector3(-radius, 0f, 0f),
+                new Vector3(0f, 0f, -radius)
+            };
+
+            void AddFlatTri(Vector3 a, Vector3 b, Vector3 c, float vRow)
+            {
+                int i = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                uvs.Add(new Vector2(0.5f, vRow));
+                uvs.Add(new Vector2(0f, 0.5f));
+                uvs.Add(new Vector2(1f, 0.5f));
+                tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
+            }
+
+            for (int k = 0; k < 4; k++)
+            {
+                int next = (k + 1) % 4;
+                AddFlatTri(top, eq[next], eq[k], 1f);
+                AddFlatTri(bot, eq[k], eq[next], 0f);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Anillo toroidal energético para rodear el Nucleo Mutagenico.</summary>
+        public static Mesh CreateEnergyTorusRingMesh(float majorRadius = 1.05f, float minorRadius = 0.055f, int majorSegs = 40, int minorSegs = 10)
+        {
+            var mesh = new Mesh { name = "Primordia_EnergyTorusRing" };
+            var verts = new List<Vector3>((majorSegs + 1) * (minorSegs + 1));
+            var uvs = new List<Vector2>((majorSegs + 1) * (minorSegs + 1));
+            var tris = new List<int>(majorSegs * minorSegs * 6);
+
+            for (int i = 0; i <= majorSegs; i++)
+            {
+                float u = i / (float)majorSegs;
+                float phi = u * Mathf.PI * 2f;
+                Vector3 radDir = new Vector3(Mathf.Cos(phi), 0f, Mathf.Sin(phi));
+                Vector3 ringCenter = radDir * majorRadius;
+
+                for (int j = 0; j <= minorSegs; j++)
+                {
+                    float v = j / (float)minorSegs;
+                    float theta = v * Mathf.PI * 2f;
+                    Vector3 n = radDir * Mathf.Cos(theta) + Vector3.up * Mathf.Sin(theta);
+                    verts.Add(ringCenter + n * minorRadius);
+                    uvs.Add(new Vector2(u, v));
+                }
+            }
+
+            int stride = minorSegs + 1;
+            for (int i = 0; i < majorSegs; i++)
+            {
+                for (int j = 0; j < minorSegs; j++)
+                {
+                    int a = i * stride + j;
+                    int b = (i + 1) * stride + j;
+                    int c = (i + 1) * stride + (j + 1);
+                    int d = i * stride + (j + 1);
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(a); tris.Add(c); tris.Add(d);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Doble helice vertical con peldanos transversales para la Enzima Catalitica.</summary>
+        public static Mesh CreateVerticalDoubleHelixMesh(float height = 1.85f, float radius = 0.36f, float tubeRadius = 0.056f, float turns = 2.0f, int steps = 36, int rungs = 7)
+        {
+            var mesh = new Mesh { name = "Primordia_VerticalDoubleHelix" };
+            var verts = new List<Vector3>(1200);
+            var uvs = new List<Vector2>(1200);
+            var tris = new List<int>(3600);
+
+            void AppendTube(Vector3[] path, float rad, int sides)
+            {
+                int baseV = verts.Count;
+                for (int i = 0; i < path.Length; i++)
+                {
+                    float u = i / (float)Mathf.Max(1, path.Length - 1);
+                    Vector3 fwd = i == path.Length - 1
+                        ? (path[i] - path[i - 1]).normalized
+                        : (path[i + 1] - path[i]).normalized;
+                    if (fwd.sqrMagnitude < 0.0001f) fwd = Vector3.up;
+                    Vector3 refUp = Mathf.Abs(Vector3.Dot(fwd, Vector3.right)) < 0.9f ? Vector3.right : Vector3.forward;
+                    Vector3 tangent = Vector3.Cross(fwd, refUp).normalized;
+                    Vector3 binorm = Vector3.Cross(fwd, tangent).normalized;
+
+                    float taper = Mathf.Lerp(0.72f, 1.0f, Mathf.Sin(u * Mathf.PI) * 0.65f + 0.35f);
+                    for (int s = 0; s <= sides; s++)
+                    {
+                        float v = s / (float)sides;
+                        float ang = v * Mathf.PI * 2f;
+                        Vector3 p = path[i] + (tangent * Mathf.Cos(ang) + binorm * Mathf.Sin(ang)) * (rad * taper);
+                        verts.Add(p);
+                        uvs.Add(new Vector2(u, v));
+                    }
+                }
+
+                int stride = sides + 1;
+                for (int i = 0; i < path.Length - 1; i++)
+                {
+                    for (int s = 0; s < sides; s++)
+                    {
+                        int a = baseV + i * stride + s;
+                        int b = baseV + (i + 1) * stride + s;
+                        int c = baseV + (i + 1) * stride + (s + 1);
+                        int d = baseV + i * stride + (s + 1);
+                        tris.Add(a); tris.Add(b); tris.Add(c);
+                        tris.Add(a); tris.Add(c); tris.Add(d);
+                    }
+                }
+            }
+
+            Vector3[] strandA = new Vector3[steps + 1];
+            Vector3[] strandB = new Vector3[steps + 1];
+            for (int i = 0; i <= steps; i++)
+            {
+                float u = i / (float)steps;
+                float y = (u - 0.5f) * height;
+                float ang = u * turns * Mathf.PI * 2f;
+                float env = 0.72f + 0.28f * Mathf.Sin(u * Mathf.PI);
+                float r = radius * env;
+                strandA[i] = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+                strandB[i] = new Vector3(Mathf.Cos(ang + Mathf.PI) * r, y, Mathf.Sin(ang + Mathf.PI) * r);
+            }
+
+            AppendTube(strandA, tubeRadius, 6);
+            AppendTube(strandB, tubeRadius, 6);
+
+            for (int r = 0; r < rungs; r++)
+            {
+                float u = (r + 0.5f) / rungs;
+                float y = (u - 0.5f) * height;
+                float ang = u * turns * Mathf.PI * 2f;
+                float radEnv = radius * (0.72f + 0.28f * Mathf.Sin(u * Mathf.PI));
+                Vector3 p0 = new Vector3(Mathf.Cos(ang) * radEnv, y, Mathf.Sin(ang) * radEnv);
+                Vector3 p1 = new Vector3(Mathf.Cos(ang + Mathf.PI) * radEnv, y, Mathf.Sin(ang + Mathf.PI) * radEnv);
+                Vector3 mid = (p0 + p1) * 0.5f;
+                AppendTube(new[] { p0, mid, p1 }, tubeRadius * 0.68f, 5);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Cumulo organico multi-lobulado de 6 lobulos celulares fusionados para el Quiste / Nodulo Algal.</summary>
+        public static Mesh CreateMultiLobedCystMesh(float radius = 1.05f)
+        {
+            var mesh = new Mesh { name = "Primordia_MultiLobedCyst" };
+            var verts = new List<Vector3>(1500);
+            var uvs = new List<Vector2>(1500);
+            var tris = new List<int>(4500);
+
+            Vector4[] lobes =
+            {
+                new Vector4(0.00f, 0.04f, 0.00f, 0.64f),
+                new Vector4(0.46f, 0.06f, 0.22f, 0.46f),
+                new Vector4(-0.44f, 0.14f, 0.24f, 0.44f),
+                new Vector4(0.14f, -0.10f, -0.48f, 0.48f),
+                new Vector4(-0.30f, -0.06f, -0.36f, 0.42f),
+                new Vector4(0.06f, 0.42f, -0.04f, 0.38f)
+            };
+
+            const int rings = 10;
+            const int segs = 14;
+            for (int l = 0; l < lobes.Length; l++)
+            {
+                Vector3 center = new Vector3(lobes[l].x, lobes[l].y, lobes[l].z) * radius;
+                float lr = lobes[l].w * radius;
+                int baseV = verts.Count;
+
+                for (int r = 0; r <= rings; r++)
+                {
+                    float v = r / (float)rings;
+                    float phi = v * Mathf.PI;
+                    float y = Mathf.Cos(phi);
+                    float ringR = Mathf.Sin(phi);
+
+                    for (int s = 0; s <= segs; s++)
+                    {
+                        float u = s / (float)segs;
+                        float theta = u * Mathf.PI * 2f;
+                        Vector3 dir = new Vector3(ringR * Mathf.Cos(theta), y, ringR * Mathf.Sin(theta));
+                        float disp = 1f + 0.11f * Mathf.Sin(theta * 3f + l * 1.4f) * Mathf.Sin(phi * 2f);
+                        verts.Add(center + dir * (lr * disp));
+                        uvs.Add(new Vector2(u, v));
+                    }
+                }
+
+                int stride = segs + 1;
+                for (int r = 0; r < rings; r++)
+                {
+                    for (int s = 0; s < segs; s++)
+                    {
+                        int a = baseV + r * stride + s;
+                        int b = baseV + (r + 1) * stride + s;
+                        int c = baseV + (r + 1) * stride + (s + 1);
+                        int d = baseV + r * stride + (s + 1);
+                        tris.Add(a); tris.Add(b); tris.Add(c);
+                        tris.Add(a); tris.Add(c); tris.Add(d);
+                    }
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Espora fusiforme con cabeza hidrodinamica en +Z y cola afilada en -Z para Corriente de Esporas.</summary>
+        public static Mesh CreateCometSporeMesh(float length = 1.05f, float headRadius = 0.18f)
+        {
+            var mesh = new Mesh { name = "Primordia_CometSpore" };
+            var verts = new List<Vector3>(180);
+            var uvs = new List<Vector2>(180);
+            var tris = new List<int>(540);
+
+            const int stacks = 12;
+            const int slices = 10;
+            for (int st = 0; st <= stacks; st++)
+            {
+                float u = st / (float)stacks; // 0 = cola (-Z), 1 = punta (+Z)
+                float z = Mathf.Lerp(-length * 0.62f, length * 0.38f, u);
+                float env = u < 0.72f
+                    ? Mathf.Pow(u / 0.72f, 1.35f) * headRadius
+                    : Mathf.Sin(((u - 0.72f) / 0.28f) * Mathf.PI * 0.5f + Mathf.PI * 0.5f) * headRadius;
+                if (u == 0f || u == 1f) env = 0f;
+
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float v = sl / (float)slices;
+                    float ang = v * Mathf.PI * 2f;
+                    float finFlare = (u > 0.18f && u < 0.65f) ? (1f + 0.26f * Mathf.Cos(ang * 2f)) : 1f;
+                    float x = Mathf.Cos(ang) * env * finFlare;
+                    float y = Mathf.Sin(ang) * env * 0.78f;
+                    verts.Add(new Vector3(x, y, z));
+                    uvs.Add(new Vector2(v, u));
+                }
+            }
+
+            AddLatheTriangles(tris, stacks, slices);
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Fragmento irregular angular y fibroso asimetrico para Caida de Detrito y escombros de duelo.</summary>
+        public static Mesh CreateJaggedDetritusChunkMesh(float radius = 0.85f)
+        {
+            var mesh = new Mesh { name = "Primordia_JaggedDetritusChunk" };
+            const int stacks = 7;
+            const int slices = 10;
+            Vector3[,] grid = new Vector3[stacks + 1, slices + 1];
+
+            for (int st = 0; st <= stacks; st++)
+            {
+                float v = st / (float)stacks;
+                float phi = v * Mathf.PI;
+                for (int sl = 0; sl <= slices; sl++)
+                {
+                    float u = (sl % slices) / (float)slices;
+                    float theta = u * Mathf.PI * 2f;
+                    Vector3 dir = new Vector3(Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi) * 0.80f, Mathf.Sin(phi) * Mathf.Sin(theta));
+                    float ridge = 1f
+                        + 0.28f * Mathf.Sin(theta * 3f + phi * 2.1f)
+                        + 0.18f * Mathf.Cos(theta * 5f - phi * 3.4f)
+                        + 0.14f * Mathf.Sin(phi * 4f + 0.9f);
+                    Vector3 p = new Vector3(dir.x * 1.18f, dir.y * 0.86f, dir.z * 0.94f) * (radius * Mathf.Clamp(ridge, 0.48f, 1.48f));
+                    grid[st, sl] = p;
+                }
+            }
+
+            var verts = new List<Vector3>(stacks * slices * 6);
+            var uvs = new List<Vector2>(stacks * slices * 6);
+            var tris = new List<int>(stacks * slices * 6);
+
+            void AddFlatTri(Vector3 a, Vector3 b, Vector3 c)
+            {
+                int idx = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                uvs.Add(new Vector2(0f, 0f)); uvs.Add(new Vector2(0.5f, 1f)); uvs.Add(new Vector2(1f, 0f));
+                tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
+            }
+
+            for (int st = 0; st < stacks; st++)
+            {
+                for (int sl = 0; sl < slices; sl++)
+                {
+                    Vector3 a = grid[st, sl];
+                    Vector3 b = grid[st + 1, sl];
+                    Vector3 c = grid[st + 1, sl + 1];
+                    Vector3 d = grid[st, sl + 1];
+                    if (st > 0) AddFlatTri(a, b, c);
+                    if (st < stacks - 1) AddFlatTri(a, c, d);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private static void AddLatheTriangles(List<int> tris, int stacks, int slices)
         {
             int stride = slices + 1;

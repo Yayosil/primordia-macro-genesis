@@ -33,6 +33,12 @@ namespace Primordia.Editor
         public Mesh euryHeadMesh;
         public Mesh eurySegMesh;
         public Mesh euryPadMesh;
+        public Mesh mutagenicOctaMesh;
+        public Mesh energyRingMesh;
+        public Mesh verticalHelixMesh;
+        public Mesh multiLobedCystMesh;
+        public Mesh cometSporeMesh;
+        public Mesh detritusChunkMesh;
 
         public Material matOrganism;
         public Material matCuticle;
@@ -233,14 +239,17 @@ namespace Primordia.Editor
                 {
                     var root = new GameObject(id);
                     root.transform.localRotation = Quaternion.Euler(24f, -20f, 0f);
-                    AddPiece(root.transform, "Cyst", a.cystMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.72f, PrimordiaPalette.MedusaPink, 1.0f);
-                    AddPiece(root.transform, "Core", a.sphereMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.44f, PrimordiaPalette.AnomalocarisGold, 1.1f);
+                    Mesh lobMesh = a.multiLobedCystMesh != null ? a.multiLobedCystMesh : a.cystMesh;
+                    AddPiece(root.transform, "CystCluster", lobMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.72f, PrimordiaPalette.Hex("#F59E0B"), 1.05f);
+                    AddPiece(root.transform, "PoreA", a.bacillusMesh, a.matOrganism, new Vector3(0.40f, 0.24f, 0.16f), Quaternion.Euler(20f, 55f, 10f), new Vector3(0.18f, 0.18f, 0.30f), PrimordiaPalette.S1BioCyan, 1.15f);
+                    AddPiece(root.transform, "PoreB", a.bacillusMesh, a.matOrganism, new Vector3(-0.38f, 0.18f, -0.22f), Quaternion.Euler(-15f, -40f, 20f), new Vector3(0.18f, 0.18f, 0.28f), PrimordiaPalette.AnomalocarisGold, 1.15f);
                     return root;
                 }
                 case "f_spore_current":
                 {
                     var root = new GameObject(id);
                     root.transform.localRotation = Quaternion.Euler(22f, -26f, 16f);
+                    Mesh dartMesh = a.cometSporeMesh != null ? a.cometSporeMesh : a.bacillusMesh;
                     Vector3[] pts =
                     {
                         new Vector3(-0.55f, -0.22f, -0.15f),
@@ -252,36 +261,40 @@ namespace Primordia.Editor
                     for (int i = 0; i < pts.Length; i++)
                     {
                         Color col = (i % 2 == 0) ? PrimordiaPalette.S5Atmosphere : PrimordiaPalette.S1BioEmerald;
-                        AddPiece(root.transform, $"Spore_{i}", a.bacillusMesh, a.matOrganism, pts[i], Quaternion.Euler(0f, 52f, 14f), Vector3.one * 0.56f, col, 1.1f);
+                        AddPiece(root.transform, $"Spore_{i}", dartMesh, a.matOrganism, pts[i], Quaternion.Euler(0f, 52f, 14f), Vector3.one * 0.56f, col, 1.12f);
                     }
                     return root;
                 }
                 case "f_mutagenic_nucleus":
                 {
                     var root = new GameObject(id);
-                    root.transform.localRotation = Quaternion.Euler(28f, 24f, 12f);
-                    AddPiece(root.transform, "OuterShell", a.cystMesh, a.matCuticle != null ? a.matCuticle : a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.62f, PrimordiaPalette.MedusaMagenta, 1.05f);
-                    AddPiece(root.transform, "InnerCrystal", a.crystalMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(20f, 35f, 15f), Vector3.one * 1.10f, PrimordiaPalette.AnomalocarisGold, 1.35f);
+                    root.transform.localRotation = Quaternion.Euler(24f, 28f, 10f);
+                    Mesh coreMesh = a.mutagenicOctaMesh != null ? a.mutagenicOctaMesh : a.crystalMesh;
+                    AddPiece(root.transform, "OctaCore", coreMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.85f, PrimordiaPalette.AnomalocarisGold, 1.35f);
+                    if (a.energyRingMesh != null)
+                    {
+                        AddPiece(root.transform, "RingA", a.energyRingMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(34f, 0f, 18f), Vector3.one * 0.88f, PrimordiaPalette.Hex("#FF4AD8"), 1.25f);
+                        AddPiece(root.transform, "RingB", a.energyRingMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(-38f, 48f, -24f), Vector3.one * 0.88f, PrimordiaPalette.Hex("#FF4AD8"), 1.25f);
+                    }
                     return root;
                 }
                 case "f_detritus_fall":
                 {
                     var root = new GameObject(id);
                     root.transform.localRotation = Quaternion.Euler(24f, -28f, 14f);
-                    AddPiece(root.transform, "DetritusCore", a.cystMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.54f, PrimordiaPalette.Hex("#D97706"), 1.05f);
-                    AddPiece(root.transform, "FiberA", a.bacillusMesh, a.matOrganism, new Vector3(0.38f, 0.10f, 0.14f), Quaternion.Euler(20f, 45f, 16f), Vector3.one * 0.85f, PrimordiaPalette.Hex("#F59E0B"), 1.05f);
-                    AddPiece(root.transform, "FiberB", a.bacillusMesh, a.matOrganism, new Vector3(-0.36f, -0.08f, -0.16f), Quaternion.Euler(-18f, 125f, 26f), Vector3.one * 0.80f, PrimordiaPalette.Hex("#D97706"), 1.0f);
-                    AddPiece(root.transform, "BioMote", a.crystalMesh, a.matOrganism, new Vector3(-0.10f, 0.24f, 0.26f), Quaternion.Euler(14f, 32f, -18f), Vector3.one * 0.56f, PrimordiaPalette.Hex("#34D399"), 1.20f);
+                    Mesh chunkMesh = a.detritusChunkMesh != null ? a.detritusChunkMesh : a.cystMesh;
+                    AddPiece(root.transform, "DetritusChunk", chunkMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(12f, 22f, -8f), Vector3.one * 0.78f, PrimordiaPalette.Hex("#B45309"), 1.05f);
+                    AddPiece(root.transform, "FiberA", a.bacillusMesh, a.matOrganism, new Vector3(0.42f, -0.06f, 0.16f), Quaternion.Euler(24f, 45f, 16f), Vector3.one * 0.90f, PrimordiaPalette.Hex("#D97706"), 1.05f);
+                    AddPiece(root.transform, "FiberB", a.bacillusMesh, a.matOrganism, new Vector3(-0.40f, -0.10f, -0.18f), Quaternion.Euler(-20f, 125f, 28f), Vector3.one * 0.85f, PrimordiaPalette.Hex("#8B4513"), 1.0f);
+                    AddPiece(root.transform, "BioMote", a.crystalMesh, a.matOrganism, new Vector3(-0.14f, 0.26f, 0.24f), Quaternion.Euler(14f, 32f, -18f), Vector3.one * 0.45f, PrimordiaPalette.Hex("#34D399"), 1.15f);
                     return root;
                 }
                 case "f_catalytic_enzyme":
                 {
                     var root = new GameObject(id);
-                    root.transform.localRotation = Quaternion.Euler(26f, 20f, -14f);
-                    AddPiece(root.transform, "CatalyticHelix", a.rnaHelixMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(24f, 0f, 16f), Vector3.one * 1.15f, PrimordiaPalette.Hex("#34F5B2"), 1.25f);
-                    AddPiece(root.transform, "CatalyticPrism", a.crystalMesh, a.matOrganism, Vector3.zero, Quaternion.Euler(18f, 42f, 12f), Vector3.one * 0.92f, PrimordiaPalette.AnomalocarisGold, 1.35f);
-                    AddPiece(root.transform, "MoteA", a.sphereMesh, a.matOrganism, new Vector3(0.56f, 0.14f, 0f), Quaternion.identity, Vector3.one * 0.18f, PrimordiaPalette.Hex("#34F5B2"), 1.30f);
-                    AddPiece(root.transform, "MoteB", a.sphereMesh, a.matOrganism, new Vector3(-0.56f, -0.14f, 0.08f), Quaternion.identity, Vector3.one * 0.18f, PrimordiaPalette.AnomalocarisGold, 1.30f);
+                    root.transform.localRotation = Quaternion.Euler(22f, 24f, -12f);
+                    Mesh helixMesh = a.verticalHelixMesh != null ? a.verticalHelixMesh : a.rnaHelixMesh;
+                    AddPiece(root.transform, "CatalyticDoubleHelix", helixMesh, a.matOrganism, Vector3.zero, Quaternion.identity, Vector3.one * 0.92f, PrimordiaPalette.Hex("#34F5B2"), 1.32f);
                     return root;
                 }
 

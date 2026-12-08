@@ -72,6 +72,8 @@ namespace Primordia.Audio
         private AudioClip _catalyticPickupClip;
         private AudioClip _duelRoarClip;
         private AudioClip _duelImpactClip;
+        private AudioClip _branchMasteredClip;
+        private AudioClip _apexPredatorClip;
         private float _lastPopTime;
         private float _lastAllyPopTime;
 
@@ -427,6 +429,20 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_duelImpactClip, 0.86f * sfxVolume);
         }
 
+        public void PlayBranchMasteredFanfare()
+        {
+            if (_muted || _sfxSource == null || _branchMasteredClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_branchMasteredClip, 0.94f * sfxVolume);
+        }
+
+        public void PlayApexPredatorFanfare()
+        {
+            if (_muted || _sfxSource == null || _apexPredatorClip == null) return;
+            _sfxSource.pitch = 1.0f;
+            _sfxSource.PlayOneShot(_apexPredatorClip, 0.98f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -476,6 +492,8 @@ namespace Primordia.Audio
             _catalyticPickupClip = CreateHarmonicPad("Primordia_CatalyticEnzyme", sr, new[] { 440.00f, 554.37f, 659.25f, 880.00f, 1108.73f }, 0.62f);
             _duelRoarClip = CreateLeviathanDuelRoarClip("Primordia_DuelRoar", sr, 1.45f);
             _duelImpactClip = CreateDuelImpactClip("Primordia_DuelImpact", sr, 0.46f);
+            _branchMasteredClip = CreateBranchMasteredClip("Primordia_BranchMastered", sr, 1.38f);
+            _apexPredatorClip = CreateApexPredatorClip("Primordia_ApexPredator", sr, 1.52f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -932,6 +950,69 @@ namespace Primordia.Audio
                 float sub = Mathf.Sin((float)pSub) * Mathf.Exp(-u * 6.2f) * 0.72f;
                 float crack = Mathf.Sin((float)pCrack) * Mathf.Exp(-u * 13.0f) * 0.28f;
                 data[i] = Mathf.Clamp(sub + crack, -0.94f, 0.94f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateBranchMasteredClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            float[] notes = { 261.63f, 329.63f, 392.00f, 523.25f, 659.25f, 783.99f };
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                float masterEnv = Mathf.Sin(Mathf.Min(1f, u * 6.5f) * Mathf.PI * 0.5f) * Mathf.Pow(Mathf.Max(0f, 1f - u), 1.35f);
+                float mix = Mathf.Sin(2f * Mathf.PI * 130.81f * t) * 0.22f * Mathf.Exp(-u * 2.2f);
+                for (int k = 0; k < notes.Length; k++)
+                {
+                    float dly = k * 0.055f;
+                    if (t >= dly)
+                    {
+                        float lt = t - dly;
+                        float chime = Mathf.Sin(2f * Mathf.PI * notes[k] * lt) + 0.25f * Mathf.Sin(2f * Mathf.PI * (notes[k] * 2f) * lt) * Mathf.Exp(-lt * 4.5f);
+                        mix += chime * (0.20f / (1f + k * 0.10f));
+                    }
+                }
+                data[i] = Mathf.Clamp(mix * masterEnv * 0.90f, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateApexPredatorClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double pSub = 0.0;
+            double pHorn = 0.0;
+            float[] fanfare = { 196.00f, 293.66f, 392.00f, 587.33f };
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                float fSub = Mathf.Lerp(118f, 44f, Mathf.Sqrt(u));
+                float fHorn = Mathf.Lerp(146.83f, 220.00f, Mathf.Clamp01(u * 1.4f));
+                pSub += (2.0 * System.Math.PI * fSub) / sr;
+                pHorn += (2.0 * System.Math.PI * fHorn) / sr;
+
+                float punch = Mathf.Sin((float)pSub) * Mathf.Exp(-u * 4.2f) * 0.56f;
+                float brass = (Mathf.Sin((float)pHorn) * 0.34f + Mathf.Sin((float)(pHorn * 1.498)) * 0.18f) * Mathf.Clamp01(u / 0.08f) * Mathf.Pow(Mathf.Max(0f, 1f - u), 1.45f);
+                float crest = 0f;
+                for (int k = 0; k < fanfare.Length; k++)
+                {
+                    float dly = 0.08f + k * 0.075f;
+                    if (t >= dly)
+                    {
+                        float lt = t - dly;
+                        crest += Mathf.Sin(2f * Mathf.PI * fanfare[k] * lt) * Mathf.Exp(-lt * 2.8f) * 0.22f;
+                    }
+                }
+                data[i] = Mathf.Clamp((punch + brass + crest) * 0.92f, -0.95f, 0.95f);
             }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);

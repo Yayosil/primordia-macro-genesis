@@ -61,6 +61,11 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh crystalMesh;
         [SerializeField] private Mesh bacillusMesh;
         [SerializeField] private Mesh sphereMesh;
+        [SerializeField] private Mesh mutagenicOctaMesh;
+        [SerializeField] private Mesh energyRingMesh;
+        [SerializeField] private Mesh verticalHelixMesh;
+        [SerializeField] private Mesh multiLobedCystMesh;
+        [SerializeField] private Mesh detritusChunkMesh;
 
         private readonly List<Vector3> _leviathanPosBuffer = new List<Vector3>(4);
         private readonly List<ActiveEventSlotInfo> _internalSlotCache = new List<ActiveEventSlotInfo>(3);
@@ -71,6 +76,7 @@ namespace Primordia.Gameplay
         // 1) Quiste Nutritivo / Nodulo Algal
         private GameObject _cystGo;
         private MeshRenderer _cystMr;
+        private readonly List<MeshRenderer> _cystPoreMrs = new List<MeshRenderer>(4);
         private Transform _drainRingTf;
         private MeshRenderer _drainRingMr;
         private MaterialPropertyBlock _cystMpb;
@@ -90,6 +96,8 @@ namespace Primordia.Gameplay
         private Vector3 _streamControl;
         private float _streamElapsed;
         private float _streamSpawnTimer;
+        private readonly LineRenderer[] _streamRibbons = new LineRenderer[3];
+        private Material _streamRibbonMat;
 
         // 3) Caida de Detrito / Sedimento Rico
         private GameObject _detritusRoot;
@@ -99,6 +107,7 @@ namespace Primordia.Gameplay
         private readonly List<MeshRenderer> _detritusPieceMrs = new List<MeshRenderer>(6);
         private MaterialPropertyBlock _detritusMassMpb;
         private MaterialPropertyBlock _detritusShadowMpb;
+        private ParticleSystem _detritusDustPs;
         private bool _detritusActive;
         private int _detritusOrder;
         private Vector3 _detritusPos;
@@ -110,6 +119,10 @@ namespace Primordia.Gameplay
         // Nucleo Mutagenico (carrera vs Leviatanes cada 30s: 10% -> 20% -> 40% -> 80%)
         private GameObject _mutagenicGo;
         private MeshRenderer _mutagenicMr;
+        private Transform _mutagenicRingATf;
+        private Transform _mutagenicRingBTf;
+        private MeshRenderer _mutagenicRingAMr;
+        private MeshRenderer _mutagenicRingBMr;
         private Transform _mutagenicAuraTf;
         private MeshRenderer _mutagenicAuraMr;
         private ParticleSystem _mutagenicSporesPs;
@@ -124,10 +137,9 @@ namespace Primordia.Gameplay
         // Enzima Catalitica (x2 / x3 / x4 por 60s)
         private GameObject _catalyticGo;
         private Transform _catalyticCoreTf;
-        private Transform _catalyticOrbitTf;
         private Transform _catalyticAuraTf;
         private MeshRenderer _catalyticAuraMr;
-        private readonly List<MeshRenderer> _catalyticRenderers = new List<MeshRenderer>(5);
+        private readonly List<MeshRenderer> _catalyticRenderers = new List<MeshRenderer>(3);
         private ParticleSystem _catalyticPs;
         private MaterialPropertyBlock _catalyticMpb;
         private MaterialPropertyBlock _catalyticAuraMpb;
@@ -307,7 +319,12 @@ namespace Primordia.Gameplay
             Mesh rnaM = null,
             Mesh crysM = null,
             Mesh bacM = null,
-            Mesh sphereM = null)
+            Mesh sphereM = null,
+            Mesh mutagenicOctaM = null,
+            Mesh energyRingM = null,
+            Mesh doubleHelixM = null,
+            Mesh multiLobedCystM = null,
+            Mesh detritusChunkM = null)
         {
             cystMesh = cystM;
             drainRingMesh = ringM;
@@ -318,6 +335,11 @@ namespace Primordia.Gameplay
             if (crysM != null) crystalMesh = crysM;
             if (bacM != null) bacillusMesh = bacM;
             if (sphereM != null) sphereMesh = sphereM;
+            if (mutagenicOctaM != null) mutagenicOctaMesh = mutagenicOctaM;
+            if (energyRingM != null) energyRingMesh = energyRingM;
+            if (doubleHelixM != null) verticalHelixMesh = doubleHelixM;
+            if (multiLobedCystM != null) multiLobedCystMesh = multiLobedCystM;
+            if (detritusChunkM != null) detritusChunkMesh = detritusChunkM;
             EnsureVisuals();
         }
 
@@ -328,6 +350,11 @@ namespace Primordia.Gameplay
             if (rnaHelixMesh == null) rnaHelixMesh = ProceduralMeshFactory.CreateRnaHelixRibbonMesh(0.66f, 0.18f);
             if (crystalMesh == null) crystalMesh = ProceduralMeshFactory.CreateResourceCrystalMesh();
             if (bacillusMesh == null) bacillusMesh = ProceduralMeshFactory.CreateBacillusBodyMesh(0.20f, 0.34f, 12, 14);
+            if (mutagenicOctaMesh == null) mutagenicOctaMesh = ProceduralMeshFactory.CreateMutagenicOctahedronMesh(0.78f, 1.38f);
+            if (energyRingMesh == null) energyRingMesh = ProceduralMeshFactory.CreateEnergyTorusRingMesh(1.05f, 0.055f, 40, 10);
+            if (verticalHelixMesh == null) verticalHelixMesh = ProceduralMeshFactory.CreateVerticalDoubleHelixMesh(1.85f, 0.36f, 0.056f, 2.0f, 36, 7);
+            if (multiLobedCystMesh == null) multiLobedCystMesh = ProceduralMeshFactory.CreateMultiLobedCystMesh(1.05f);
+            if (detritusChunkMesh == null) detritusChunkMesh = ProceduralMeshFactory.CreateJaggedDetritusChunkMesh(0.85f);
             if (sphereMesh == null)
             {
                 var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -343,10 +370,32 @@ namespace Primordia.Gameplay
             {
                 _cystGo = new GameObject("ActiveNutrientCyst");
                 _cystGo.transform.SetParent(transform, false);
-                _cystGo.AddComponent<MeshFilter>().sharedMesh = cystMesh;
+                _cystGo.AddComponent<MeshFilter>().sharedMesh = multiLobedCystMesh;
                 _cystMr = _cystGo.AddComponent<MeshRenderer>();
                 _cystMr.sharedMaterial = cystMaterial;
                 _cystMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                _cystPoreMrs.Clear();
+                Vector3[] poreOffsets =
+                {
+                    new Vector3(0.58f, 0.32f, 0.24f),
+                    new Vector3(-0.56f, 0.28f, 0.28f),
+                    new Vector3(0.18f, 0.42f, -0.52f),
+                    new Vector3(-0.32f, -0.02f, -0.56f)
+                };
+                for (int p = 0; p < poreOffsets.Length; p++)
+                {
+                    var pore = new GameObject($"CystPoreBud_{p}");
+                    pore.transform.SetParent(_cystGo.transform, false);
+                    pore.transform.localPosition = poreOffsets[p];
+                    pore.transform.localRotation = Quaternion.LookRotation(poreOffsets[p].normalized, Vector3.up);
+                    pore.transform.localScale = new Vector3(0.24f, 0.24f, 0.38f);
+                    pore.AddComponent<MeshFilter>().sharedMesh = bacillusMesh;
+                    var pmr = pore.AddComponent<MeshRenderer>();
+                    pmr.sharedMaterial = cystMaterial;
+                    pmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    _cystPoreMrs.Add(pmr);
+                }
 
                 var ringGo = new GameObject("CystDrainAura");
                 ringGo.transform.SetParent(_cystGo.transform, false);
@@ -358,6 +407,42 @@ namespace Primordia.Gameplay
                 _drainRingTf = ringGo.transform;
 
                 _cystGo.SetActive(false);
+            }
+
+            if (_streamRibbons[0] == null)
+            {
+                if (_streamRibbonMat == null)
+                {
+                    Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+                    if (unlit != null)
+                    {
+                        _streamRibbonMat = new Material(unlit);
+                        _streamRibbonMat.SetColor("_BaseColor", new Color(0.20f, 0.94f, 0.88f, 0.48f));
+                        _streamRibbonMat.SetFloat("_Surface", 1f);
+                        _streamRibbonMat.SetOverrideTag("RenderType", "Transparent");
+                        _streamRibbonMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        _streamRibbonMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                        _streamRibbonMat.SetInt("_ZWrite", 0);
+                        _streamRibbonMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _streamRibbonMat.renderQueue = 3012;
+                    }
+                }
+                for (int r = 0; r < _streamRibbons.Length; r++)
+                {
+                    var rbGo = new GameObject($"SporeCurrentRibbon_{r}");
+                    rbGo.transform.SetParent(transform, false);
+                    var lr = rbGo.AddComponent<LineRenderer>();
+                    lr.useWorldSpace = true;
+                    lr.positionCount = 24;
+                    lr.startWidth = 0.05f;
+                    lr.endWidth = 0.16f;
+                    lr.numCapVertices = 4;
+                    lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    lr.receiveShadows = false;
+                    if (_streamRibbonMat != null) lr.sharedMaterial = _streamRibbonMat;
+                    rbGo.SetActive(false);
+                    _streamRibbons[r] = lr;
+                }
             }
 
             if (_detritusRoot == null)
@@ -379,11 +464,22 @@ namespace Primordia.Gameplay
                 _detritusMassTf = massGo.transform;
                 _detritusPieceMrs.Clear();
 
-                AddDetritusPiece("CoreMass", cystMesh, Vector3.zero, Vector3.zero, Vector3.one * 0.92f);
-                AddDetritusPiece("FiberA", bacillusMesh, new Vector3(0.75f, 0.12f, 0.25f), new Vector3(22f, 48f, 18f), Vector3.one * 1.45f);
-                AddDetritusPiece("FiberB", bacillusMesh, new Vector3(-0.72f, -0.10f, -0.30f), new Vector3(-18f, 132f, 34f), Vector3.one * 1.35f);
-                AddDetritusPiece("FiberC", bacillusMesh, new Vector3(0.18f, 0.22f, -0.78f), new Vector3(36f, -65f, 12f), Vector3.one * 1.25f);
-                AddDetritusPiece("RichCrystal", crystalMesh, new Vector3(-0.20f, 0.35f, 0.55f), new Vector3(15f, 30f, -20f), Vector3.one * 0.90f);
+                AddDetritusPiece("JaggedCore", detritusChunkMesh, Vector3.zero, new Vector3(12f, 22f, -8f), Vector3.one * 1.18f);
+                AddDetritusPiece("FiberA", bacillusMesh, new Vector3(0.76f, -0.06f, 0.30f), new Vector3(26f, 48f, 18f), Vector3.one * 1.55f);
+                AddDetritusPiece("FiberB", bacillusMesh, new Vector3(-0.74f, -0.14f, -0.34f), new Vector3(-22f, 132f, 36f), Vector3.one * 1.45f);
+                AddDetritusPiece("FiberC", bacillusMesh, new Vector3(0.20f, 0.18f, -0.80f), new Vector3(38f, -65f, 14f), Vector3.one * 1.32f);
+                AddDetritusPiece("RichAmberChip", detritusChunkMesh, new Vector3(-0.42f, 0.36f, 0.44f), new Vector3(-34f, 95f, 24f), Vector3.one * 0.56f);
+
+                _detritusDustPs = BuildGlowTrailParticles(
+                    _detritusRoot.transform,
+                    "DetritusSedimentDust",
+                    PrimordiaPalette.Hex("#D97706"),
+                    PrimordiaPalette.Hex("#5EEAD4"));
+                var dustMain = _detritusDustPs.main;
+                dustMain.startSize = 0.28f;
+                dustMain.startSpeed = 0.75f;
+                var dustShape = _detritusDustPs.shape;
+                dustShape.radius = 1.65f;
 
                 _detritusRoot.SetActive(false);
             }
@@ -392,10 +488,28 @@ namespace Primordia.Gameplay
             {
                 _mutagenicGo = new GameObject("ActiveMutagenicNucleus");
                 _mutagenicGo.transform.SetParent(transform, false);
-                _mutagenicGo.AddComponent<MeshFilter>().sharedMesh = cystMesh;
+                _mutagenicGo.AddComponent<MeshFilter>().sharedMesh = mutagenicOctaMesh;
                 _mutagenicMr = _mutagenicGo.AddComponent<MeshRenderer>();
                 _mutagenicMr.sharedMaterial = cystMaterial;
                 _mutagenicMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                var ringAGo = new GameObject("MutagenicRingA");
+                ringAGo.transform.SetParent(_mutagenicGo.transform, false);
+                ringAGo.transform.localRotation = Quaternion.Euler(34f, 0f, 18f);
+                ringAGo.AddComponent<MeshFilter>().sharedMesh = energyRingMesh;
+                _mutagenicRingAMr = ringAGo.AddComponent<MeshRenderer>();
+                _mutagenicRingAMr.sharedMaterial = cystMaterial;
+                _mutagenicRingAMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _mutagenicRingATf = ringAGo.transform;
+
+                var ringBGo = new GameObject("MutagenicRingB");
+                ringBGo.transform.SetParent(_mutagenicGo.transform, false);
+                ringBGo.transform.localRotation = Quaternion.Euler(-38f, 48f, -24f);
+                ringBGo.AddComponent<MeshFilter>().sharedMesh = energyRingMesh;
+                _mutagenicRingBMr = ringBGo.AddComponent<MeshRenderer>();
+                _mutagenicRingBMr.sharedMaterial = cystMaterial;
+                _mutagenicRingBMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _mutagenicRingBTf = ringBGo.transform;
 
                 var mAuraGo = new GameObject("MutagenicAura");
                 mAuraGo.transform.SetParent(_mutagenicGo.transform, false);
@@ -421,45 +535,15 @@ namespace Primordia.Gameplay
                 _catalyticGo.transform.SetParent(transform, false);
                 _catalyticRenderers.Clear();
 
-                var coreGo = new GameObject("CatalyticCore");
+                var coreGo = new GameObject("CatalyticDoubleHelix");
                 coreGo.transform.SetParent(_catalyticGo.transform, false);
-                _catalyticCoreTf = coreGo.transform;
-
-                var helixGo = new GameObject("HelixShell");
-                helixGo.transform.SetParent(coreGo.transform, false);
-                helixGo.transform.localScale = Vector3.one * 1.35f;
-                helixGo.transform.localRotation = Quaternion.Euler(24f, 0f, 16f);
-                helixGo.AddComponent<MeshFilter>().sharedMesh = rnaHelixMesh;
-                var hMr = helixGo.AddComponent<MeshRenderer>();
+                coreGo.transform.localScale = Vector3.one * 1.15f;
+                coreGo.AddComponent<MeshFilter>().sharedMesh = verticalHelixMesh;
+                var hMr = coreGo.AddComponent<MeshRenderer>();
                 hMr.sharedMaterial = cystMaterial;
                 hMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _catalyticCoreTf = coreGo.transform;
                 _catalyticRenderers.Add(hMr);
-
-                var crystalGo = new GameObject("InnerPrism");
-                crystalGo.transform.SetParent(coreGo.transform, false);
-                crystalGo.transform.localScale = Vector3.one * 1.10f;
-                crystalGo.AddComponent<MeshFilter>().sharedMesh = crystalMesh;
-                var cMr = crystalGo.AddComponent<MeshRenderer>();
-                cMr.sharedMaterial = cystMaterial;
-                cMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                _catalyticRenderers.Add(cMr);
-
-                var orbitGo = new GameObject("CatalyticOrbit");
-                orbitGo.transform.SetParent(_catalyticGo.transform, false);
-                _catalyticOrbitTf = orbitGo.transform;
-                for (int m = 0; m < 3; m++)
-                {
-                    float ang = (m / 3f) * Mathf.PI * 2f;
-                    var mGo = new GameObject($"Orb_{m}");
-                    mGo.transform.SetParent(orbitGo.transform, false);
-                    mGo.transform.localPosition = new Vector3(Mathf.Cos(ang) * 0.95f, Mathf.Sin(ang * 2f) * 0.22f, Mathf.Sin(ang) * 0.95f);
-                    mGo.transform.localScale = Vector3.one * 0.26f;
-                    mGo.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
-                    var oMr = mGo.AddComponent<MeshRenderer>();
-                    oMr.sharedMaterial = cystMaterial;
-                    oMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    _catalyticRenderers.Add(oMr);
-                }
 
                 var cAuraGo = new GameObject("CatalyticAura");
                 cAuraGo.transform.SetParent(_catalyticGo.transform, false);
@@ -551,6 +635,8 @@ namespace Primordia.Gameplay
         {
             _cystActive = false;
             _sporeActive = false;
+            for (int r = 0; r < _streamRibbons.Length; r++)
+                if (_streamRibbons[r] != null) _streamRibbons[r].gameObject.SetActive(false);
             _detritusActive = false;
             if (_cystGo != null) _cystGo.SetActive(false);
             if (_detritusRoot != null) _detritusRoot.SetActive(false);
@@ -700,9 +786,7 @@ namespace Primordia.Gameplay
             _catalyticGo.transform.localScale = Vector3.one * (baseScale * pulse);
 
             if (_catalyticCoreTf != null)
-                _catalyticCoreTf.Rotate(new Vector3(24f, 118f, 18f) * dt, Space.Self);
-            if (_catalyticOrbitTf != null)
-                _catalyticOrbitTf.Rotate(Vector3.up, -dt * 145f, Space.Self);
+                _catalyticCoreTf.Rotate(Vector3.up, dt * 115f, Space.World);
 
             Color em = PrimordiaPalette.Hex("#34F5B2");
             Color gold = PrimordiaPalette.AnomalocarisGold;
@@ -829,14 +913,26 @@ namespace Primordia.Gameplay
             ScaleConfig cfg = ScaleSpaceManager.Instance?.ActiveRig?.Config;
             float baseScale = cfg != null && cfg.scaleIndex >= 2 ? 0.92f : 0.72f;
             _mutagenicGo.transform.localScale = Vector3.one * (baseScale * pulse);
-            _mutagenicGo.transform.Rotate(Vector3.up, dt * 62f, Space.World);
+            _mutagenicGo.transform.Rotate(Vector3.up, dt * 58f, Space.World);
             _mutagenicPos.y = (cfg != null ? cfg.playPlaneHeight : 0.35f) + 0.55f + Mathf.Sin(t * 2.8f) * 0.14f;
             _mutagenicGo.transform.position = _mutagenicPos;
 
-            Color cTint = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.Hex("#FF4AD8"), 0.5f + 0.5f * Mathf.Sin(t * 3.8f));
+            Color cTint = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.Hex("#FF4AD8"), 0.32f + 0.25f * Mathf.Sin(t * 3.8f));
             _mutagenicMpb.SetColor("_InstanceTint", cTint);
-            _mutagenicMpb.SetFloat("_InstanceBoost", 0.72f + 0.28f * Mathf.Sin(t * 6.5f));
+            _mutagenicMpb.SetFloat("_InstanceBoost", 0.78f + 0.28f * Mathf.Sin(t * 6.5f));
             _mutagenicMr.SetPropertyBlock(_mutagenicMpb);
+
+            if (_mutagenicRingATf != null)
+                _mutagenicRingATf.Rotate(Vector3.up, dt * 135f, Space.Self);
+            if (_mutagenicRingBTf != null)
+                _mutagenicRingBTf.Rotate(Vector3.up, -dt * 155f, Space.Self);
+            if (_mutagenicRingAMr != null || _mutagenicRingBMr != null)
+            {
+                _mutagenicMpb.SetColor("_InstanceTint", PrimordiaPalette.Hex("#FF4AD8"));
+                _mutagenicMpb.SetFloat("_InstanceBoost", 0.92f + 0.20f * Mathf.Sin(t * 7.2f));
+                if (_mutagenicRingAMr != null) _mutagenicRingAMr.SetPropertyBlock(_mutagenicMpb);
+                if (_mutagenicRingBMr != null) _mutagenicRingBMr.SetPropertyBlock(_mutagenicMpb);
+            }
 
             if (_mutagenicAuraTf != null && _mutagenicAuraMr != null)
             {
@@ -1050,6 +1146,7 @@ namespace Primordia.Gameplay
             ScaleConfig cfg = activeRig != null ? activeRig.Config : null;
             if (cfg == null) return Vector3.zero;
 
+            EnsureVisuals();
             float startAng = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             float r = cfg.zone2Radius * 0.92f;
             if (farFromPoint.HasValue)
@@ -1067,6 +1164,9 @@ namespace Primordia.Gameplay
             _streamSpawnTimer = 0f;
             _sporeActive = true;
             _sporeOrder = ++_eventOrderCounter;
+            for (int rb = 0; rb < _streamRibbons.Length; rb++)
+                if (_streamRibbons[rb] != null) _streamRibbons[rb].gameObject.SetActive(true);
+            UpdateSporeCurrentRibbons();
 
             PrimordiaAudio.Instance?.PlayEventAlert();
             BiologicalCodex.Discover("f_spore_current");
@@ -1155,6 +1255,11 @@ namespace Primordia.Gameplay
             _cystMpb.SetColor("_InstanceTint", cTint);
             _cystMpb.SetFloat("_InstanceBoost", 0.35f + prog * 0.75f);
             _cystMr.SetPropertyBlock(_cystMpb);
+            Color poreTint = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.S1BioCyan, 0.45f + 0.45f * Mathf.Sin(Time.time * 5.2f));
+            _cystMpb.SetColor("_InstanceTint", poreTint);
+            _cystMpb.SetFloat("_InstanceBoost", 0.72f + prog * 0.55f);
+            for (int p = 0; p < _cystPoreMrs.Count; p++)
+                if (_cystPoreMrs[p] != null) _cystPoreMrs[p].SetPropertyBlock(_cystMpb);
 
             if (_drainRingTf != null)
             {
@@ -1182,23 +1287,128 @@ namespace Primordia.Gameplay
             if (_streamElapsed >= SporeCurrentDuration)
             {
                 _sporeActive = false;
+                for (int r = 0; r < _streamRibbons.Length; r++)
+                    if (_streamRibbons[r] != null) _streamRibbons[r].gameObject.SetActive(false);
                 return;
             }
+
+            UpdateSporeCurrentRibbons();
 
             _streamSpawnTimer -= dt;
             if (_streamSpawnTimer <= 0f)
             {
-                _streamSpawnTimer = 0.62f;
+                _streamSpawnTimer = 0.45f;
                 float u = Mathf.Clamp01(_streamElapsed / SporeCurrentDuration);
                 Vector3 pos = EvaluateQuadratic(_streamStart, _streamControl, _streamEnd, Mathf.Clamp01(u * 0.35f));
                 Vector3 nextPos = EvaluateQuadratic(_streamStart, _streamControl, _streamEnd, Mathf.Clamp01(u * 0.35f + 0.08f));
                 Vector3 tangent = (nextPos - pos).normalized;
                 if (tangent.sqrMagnitude < 0.01f) tangent = (_streamEnd - _streamStart).normalized;
 
-                Vector3 jitter = new Vector3(UnityEngine.Random.Range(-1.2f, 1.2f), 0f, UnityEngine.Random.Range(-1.2f, 1.2f));
+                Vector3 jitter = new Vector3(UnityEngine.Random.Range(-1.1f, 1.1f), 0f, UnityEngine.Random.Range(-1.1f, 1.1f));
                 int tier = UnityEngine.Random.value < 0.35f ? 2 : 1;
                 ResourceNodeManager.Instance?.SpawnCurrentSpore(pos + jitter, tangent * 4.2f, 9.5f, tier);
             }
+        }
+
+        private void UpdateSporeCurrentRibbons()
+        {
+            if (_streamRibbonMat != null)
+            {
+                float uLife = 1f - Mathf.Clamp01(_streamElapsed / SporeCurrentDuration);
+                Color rc = Color.Lerp(PrimordiaPalette.S1BioCyan, PrimordiaPalette.S1BioEmerald, 0.5f + 0.5f * Mathf.Sin(Time.time * 2.8f));
+                rc.a = Mathf.Clamp01(uLife * 1.4f) * 0.48f;
+                _streamRibbonMat.SetColor("_BaseColor", rc);
+            }
+
+            for (int r = 0; r < _streamRibbons.Length; r++)
+            {
+                LineRenderer lr = _streamRibbons[r];
+                if (lr == null) continue;
+                int count = lr.positionCount;
+                float latOffset = (r - 1) * 1.15f;
+                for (int i = 0; i < count; i++)
+                {
+                    float frac = i / (float)(count - 1);
+                    Vector3 p = EvaluateQuadratic(_streamStart, _streamControl, _streamEnd, frac);
+                    Vector3 pNext = EvaluateQuadratic(_streamStart, _streamControl, _streamEnd, Mathf.Min(1f, frac + 0.04f));
+                    Vector3 tangent = (pNext - p);
+                    tangent.y = 0f;
+                    Vector3 side = tangent.sqrMagnitude > 0.0001f ? Vector3.Cross(Vector3.up, tangent.normalized) : Vector3.right;
+                    float wave = Mathf.Sin(frac * 10f - Time.time * 4.4f + r * 2.1f) * 0.65f * Mathf.Sin(frac * Mathf.PI);
+                    p += side * (latOffset + wave);
+                    p.y += 0.14f + Mathf.Cos(frac * 8f - Time.time * 3.0f + r) * 0.06f;
+                    lr.SetPosition(i, p);
+                }
+            }
+        }
+
+        public void SpawnAllFiveEventsShowcaseDebug()
+        {
+            ScaleConfig cfg = ScaleSpaceManager.Instance?.ActiveRig?.Config;
+            if (cfg == null) return;
+            EnsureVisuals();
+            PlayerOrganismController pc = PlayerOrganismController.Instance;
+            Vector3 c = pc != null ? pc.transform.position : Vector3.zero;
+            Vector3 fwd = pc != null ? pc.transform.forward : Vector3.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            fwd.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+            float y = cfg.playPlaneHeight;
+
+            // 1. Nucleo Mutagenico (izquierda-frente)
+            _mutagenicPos = c + fwd * 5.2f - right * 5.0f;
+            _mutagenicPos.y = y + 0.55f;
+            _mutagenicActive = true;
+            _mutagenicGo.transform.position = _mutagenicPos;
+            _mutagenicGo.SetActive(true);
+
+            // 2. Enzima Catalitica (izquierda-centro)
+            _catalyticPos = c + fwd * 5.6f - right * 2.4f;
+            _catalyticPos.y = y + 0.56f;
+            _catalyticActive = true;
+            _catalyticGo.transform.position = _catalyticPos;
+            _catalyticGo.SetActive(true);
+
+            // 3. Quiste Multi-Lobulado (centro)
+            _cystPos = c + fwd * 6.0f;
+            _cystPos.y = y + 0.55f;
+            _cystDrainTimer = 0.6f;
+            _cystRemainingLife = 40f;
+            _cystActive = true;
+            _cystOrder = ++_eventOrderCounter;
+            _cystGo.transform.position = _cystPos;
+            _cystGo.SetActive(true);
+
+            // 4. Caida de Detrito aterrizada (derecha-centro)
+            _detritusPos = c + fwd * 5.6f + right * 2.8f;
+            _detritusPos.y = y;
+            _detritusFallingTimer = 0f;
+            _detritusRemaining = DetritusActiveDuration;
+            _detritusWaveTimer = 99f;
+            _detritusActive = true;
+            _detritusOrder = ++_eventOrderCounter;
+            _detritusRoot.transform.position = _detritusPos;
+            _detritusMassTf.localPosition = new Vector3(0f, 0.42f, 0f);
+            _detritusRoot.SetActive(true);
+
+            // 5. Corriente de Esporas + espora cometa (fondo cruzando)
+            _streamStart = c + fwd * 8.4f - right * 6.0f;
+            _streamStart.y = y;
+            _streamControl = c + fwd * 9.5f;
+            _streamControl.y = y;
+            _streamEnd = c + fwd * 8.2f + right * 6.0f;
+            _streamEnd.y = y;
+            _streamElapsed = 0f;
+            _streamSpawnTimer = 0f;
+            _sporeActive = true;
+            _sporeOrder = ++_eventOrderCounter;
+            for (int r = 0; r < _streamRibbons.Length; r++)
+                if (_streamRibbons[r] != null) _streamRibbons[r].gameObject.SetActive(true);
+            UpdateSporeCurrentRibbons();
+            Vector3 sporeDir = (_streamEnd - _streamStart).normalized;
+            ResourceNodeManager.Instance?.SpawnCurrentSpore(_streamStart + right * 3.5f, sporeDir * 2.8f, 9.5f, 2);
+            ResourceNodeManager.Instance?.SpawnCurrentSpore(_streamStart + right * 5.5f, sporeDir * 2.8f, 9.5f, 1);
         }
 
         private void UpdateDetritusFallEvent(float dt)
@@ -1279,10 +1489,10 @@ namespace Primordia.Gameplay
 
         private void ApplyDetritusTint(float decayT, float lifeFrac)
         {
-            Color rich = Color.Lerp(PrimordiaPalette.Hex("#D97706"), PrimordiaPalette.Hex("#34D399"), 0.25f + 0.25f * Mathf.Sin(Time.time * 3.0f));
-            Color dim = Color.Lerp(rich, PrimordiaPalette.Hex("#475569"), decayT * 0.55f);
+            Color rich = Color.Lerp(PrimordiaPalette.Hex("#8B4513"), PrimordiaPalette.Hex("#D97706"), 0.45f + 0.35f * Mathf.Sin(Time.time * 2.6f));
+            Color dim = Color.Lerp(rich, PrimordiaPalette.Hex("#334155"), decayT * 0.50f);
             _detritusMassMpb.SetColor("_InstanceTint", dim);
-            _detritusMassMpb.SetFloat("_InstanceBoost", 0.48f * lifeFrac);
+            _detritusMassMpb.SetFloat("_InstanceBoost", 0.44f * lifeFrac);
             for (int i = 0; i < _detritusPieceMrs.Count; i++)
                 if (_detritusPieceMrs[i] != null) _detritusPieceMrs[i].SetPropertyBlock(_detritusMassMpb);
         }

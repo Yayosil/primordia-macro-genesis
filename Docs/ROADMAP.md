@@ -28,6 +28,23 @@ El jugador controla directamente a su organismo y navega libremente por arenas b
 
 ## Registro de Estado Actual e Hitos
 
+### Completado — Pulido Post-Playtest v0.3.1 (Sin compilación `.exe`; build v0.3 intacta para Beta Testers)
+- [x] **Avisos Celebratorios de Hito (Rama `5/5` y Fase Ápice):**
+  - Al completar `5/5` niveles en cualquiera de las 6 ramas pasivas se dispara `BranchMastered` con fanfarria triunfal (`PlayBranchMasteredFanfare`), pulso de borde dorado-esmeralda y banner destacado **`¡FELICIDADES! ACABAS DE COMPLETAR UNA RAMA EVOLUTIVA · [NOMBRE]`**.
+  - Al alcanzar Forma 4 / Ápice (`EraLocalLevel == 17`, `stageIndex >= 3`) en Era I (*Diatomea Cristalina*) y Era II (*Anomalocaris Primordial*) se dispara `PlayApexPredatorFanfare()`, pulso carmesí y banner **`¡AHORA, ERES EL DEPREDADOR!`** (*"Ya puedes devorar a los depredadores del ecosistema"*).
+- [x] **Reloj Real de Sesión en `FIN DE LA DEMO`:**
+  - Separación entre `TickRealSessionTime(Time.unscaledDeltaTime)` para `TotalPlayTimeSeconds` (avanza en `Playing`, `LevelUpChoice`, `MutagenicChoice` y `Bichopedia` abierta desde partida; se pausa en `Paused` / `Bichopedia` desde Pausa / `Title` / `DemoEnd`) y `TickPlayTime(Time.deltaTime)` exclusivo de `Playing` para todos los temporizadores de gameplay.
+- [x] **Leviatán Hostil en Era II al Primer Golpe + Duelo Orgánico con Convergencia (`Converging`) y Lluvia de Escombros:**
+  - En Era II (`Forma 3+`), los Leviatanes permanecen en patrulla neutral hasta recibir su primer impacto del jugador (`Shift` o `Espacio` no silencioso), momento en que activan **`IsProvokedByPlayer`**: persecución activa (`cruiseSpeed * 1.48f` respetando el Santuario `+ 1.5m`), embestidas telegrafiadas periódicas (`5.5–7.0s`), descargas de área aceleradas (`11–14s`) y tinte carmesí-violeta hasta ser derrotados (liberando aggro al respawnear en el centro).
+  - Eliminado todo teletransporte/snap al iniciar un duelo territorial (`F3` o automático): nueva fase **`LeviathanDuelPhase.Converging`** donde ambos colosos conservan su posición real y nadan orgánicamente hasta encontrarse (`<= 12.0m`) antes de enlazar la órbita de careo.
+  - Durante `ApproachAndOrbit` y `CombatExchange`, los embates desprenden oleadas moderadas de escombros descendentes (`DuelDebrisStrike`, 2–4 proyectiles cada `~3.5–4.5s`) con telégrafo pulsante carmesí-ámbar en el suelo e impacto con daño estándar de depredador.
+- [x] **Siluetas 3D Inconfundibles para Eventos/Pickups + Retratos `27/27` actualizados:**
+  - **Núcleo Mutagénico:** octaedro/bipirámide facetado dorado (`#FFD166`) + 2 anillos toroidales inclinados contrarrotantes (`#FF4AD8`).
+  - **Enzima Catalítica:** doble hélice vertical retorcida con peldaños (`#34F5B2` / `#FFD166`) rotando limpiamente sobre `Y` (cero esferas/cristales).
+  - **Quiste Nutritivo / Nódulo Algal:** cúmulo orgánico multi-lobulado de 6 lóbulos celulares con poros pulsantes.
+  - **Corriente de Esporas:** 3 cintas líquidas animadas (`LineRenderer`) sobre la curva Bézier + esporas cometa fusiformes orientadas en la dirección del flujo.
+  - **Caída de Detrito:** fragmento angular fibroso asimétrico (`Mesh_JaggedDetritusChunk`) sobre cráter sedimentario ámbar oscuro con polvo orgánico ascendente.
+
 ### Completado — Demo v0.3 (Eras `~20–25 min`, Nivel Visual Continuo, Cartas Nvl 5, Caída de Detrito, Eventos Dobles, Enzima Catalítica, Duelo 3D de Leviatanes y Visor 3D `MI ORGANISMO`)
 - [x] **Ramas Pasivas Condensadas (`0..5`), Curva `~20–25 min` y Nivel Visual Continuo (`DisplayLevel`):**
   - Condensadas las 6 ramas pasivas de `14` a **`5` niveles potentes** (`MaxPassiveBranchLevel = 5`), manteniendo los techos saludables de Fecundidad (`~2.12x`), Rendimiento (`~2.10x`), Velocidad (`1.70x`), Radio (`2.20x`), Resistencia (`100%`) y Colonia Simbiótica (`0..10` aliados).

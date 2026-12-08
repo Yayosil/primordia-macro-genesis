@@ -498,6 +498,7 @@ namespace Primordia.Economy
 
         public event Action EconomyUpdated;
         public event Action<UpgradeBranchId, int> UpgradePurchased;
+        public event Action<UpgradeBranchId, string> BranchMastered;
         public event Action<double, Vector3, int, bool> ResourceCollected;
         public event Action<int, string, string> MilestoneUnlocked;
         public event Action<int, int, string, string> TaxonomicFormUnlocked;
@@ -581,10 +582,15 @@ namespace Primordia.Economy
             EconomyUpdated?.Invoke();
         }
 
+        public void TickRealSessionTime(float unscaledDt)
+        {
+            if (unscaledDt <= 0f) return;
+            TotalPlayTimeSeconds += unscaledDt;
+        }
+
         public void TickPlayTime(float dt)
         {
             if (dt <= 0f) return;
-            TotalPlayTimeSeconds += dt;
             ActiveState.eraElapsedSeconds += dt;
             _adaptiveClock += dt;
             PruneRateWindow();
@@ -1098,8 +1104,11 @@ namespace Primordia.Economy
             int next = cur + 1;
             int idx = (int)id;
             ActiveState.branchLevels[idx] = next;
+            bool justMastered = cur < def.maxLevel && next >= def.maxLevel;
 
             UpgradePurchased?.Invoke(id, next);
+            if (justMastered)
+                BranchMastered?.Invoke(id, def.GetDisplayName(CurrentScaleIndex));
             EconomyUpdated?.Invoke();
             return true;
         }

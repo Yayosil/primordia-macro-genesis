@@ -388,6 +388,8 @@ namespace Primordia.UI
                 EconomyManager.Instance.EconomyUpdated += RefreshAllData;
                 EconomyManager.Instance.UpgradePurchased -= OnUpgradePurchased;
                 EconomyManager.Instance.UpgradePurchased += OnUpgradePurchased;
+                EconomyManager.Instance.BranchMastered -= OnBranchMastered;
+                EconomyManager.Instance.BranchMastered += OnBranchMastered;
                 EconomyManager.Instance.ResourceCollected -= OnResourceCollectedPulse;
                 EconomyManager.Instance.ResourceCollected += OnResourceCollectedPulse;
                 EconomyManager.Instance.LevelUpTriggered -= OnLevelUpFlash;
@@ -459,6 +461,7 @@ namespace Primordia.UI
             {
                 EconomyManager.Instance.EconomyUpdated -= RefreshAllData;
                 EconomyManager.Instance.UpgradePurchased -= OnUpgradePurchased;
+                EconomyManager.Instance.BranchMastered -= OnBranchMastered;
                 EconomyManager.Instance.ResourceCollected -= OnResourceCollectedPulse;
                 EconomyManager.Instance.LevelUpTriggered -= OnLevelUpFlash;
                 EconomyManager.Instance.MilestoneUnlocked -= OnMilestoneUnlocked;
@@ -1218,8 +1221,31 @@ namespace Primordia.UI
             }
         }
 
+        private void OnBranchMastered(UpgradeBranchId id, string branchDisplayName)
+        {
+            PrimordiaAudio.Instance?.PlayBranchMasteredFanfare();
+            _edgePulseTimer = 1.9f;
+            _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
+            string nameUp = string.IsNullOrEmpty(branchDisplayName) ? id.ToString().ToUpperInvariant() : branchDisplayName.ToUpperInvariant();
+            ShowCelebrationToast(
+                $"¡FELICIDADES! ACABAS DE COMPLETAR UNA RAMA EVOLUTIVA · {nameUp}",
+                "Dominio máximo (5/5) alcanzado: el potencial genético de esta línea ahora opera al 100%.",
+                Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentEmerald, 0.35f));
+        }
+
         private void OnTaxonomicFormUnlocked(int scaleIndex, int stageIndex, string speciesName, string scientificFact)
         {
+            if (stageIndex >= 3)
+            {
+                PrimordiaAudio.Instance?.PlayApexPredatorFanfare();
+                _edgePulseTimer = 2.25f;
+                _edgePulseColor = PrimordiaPalette.PredatorCrimson;
+                ShowCelebrationToast(
+                    "¡AHORA, ERES EL DEPREDADOR!",
+                    "Ya puedes devorar a los depredadores del ecosistema",
+                    PrimordiaPalette.PredatorCrimson);
+            }
+
             ShowCelebrationToast(
                 $"¡NUEVA ESPECIE EVOLUCIONADA: {speciesName.ToUpperInvariant()}!",
                 scientificFact,
@@ -1868,6 +1894,9 @@ namespace Primordia.UI
                 14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(16f, -8f), new Vector2(608f, 22f), TextAlignmentOptions.Center);
             _milestoneToastTitle.textWrappingMode = TextWrappingModes.NoWrap;
+            _milestoneToastTitle.enableAutoSizing = true;
+            _milestoneToastTitle.fontSizeMin = 10.5f;
+            _milestoneToastTitle.fontSizeMax = 14f;
             _milestoneToastDesc = CreateText("ToastDesc", _milestoneToastObj.transform, "",
                 13f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                 new Vector2(16f, -32f), new Vector2(608f, 36f), TextAlignmentOptions.Center);
