@@ -70,3 +70,4 @@ Assets/Primordia/
 
 - **Repositorio remoto oficial (`origin`):** `https://github.com/Yayosil/primordia-macro-genesis.git` en rama `main`.
 - **Regla estricta:** Cero builds `.exe` automáticas sin orden del Director; validación continua en Play Mode con 0 errores/advertencias de consola y shaders HLSL puros.
+- **Regla de Arquitectura Permanente (Fase 0+):** Queda prohibido el modelado procedural para props y criaturas complejas en las Eras III, IV y V; todos estos activos ingresan exclusivamente como `.FBX` PBR externos bajo `Assets/Primordia/Models/Era3/`, `Era4/` y `Era5/`, importados a `Universal Render Pipeline/Lit` por `PrimordiaModelPostprocessor` hacia prefabs en `Assets/Primordia/Prefabs/Era3..5/`.
