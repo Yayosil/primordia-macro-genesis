@@ -50,9 +50,43 @@
 
 ---
 
-## 4. Salto Gráfico Escala III (III. Era Micorrízica — PBR Sólido, Relieve 3D y Verticalidad)
+## 4. Salto Gráfico Escala III (III. Era Micorrízica — Terreno Relieve 3D + Activos PBR Externos)
 
-- **Terreno Iluminado con Relieve 3D Compartido (`TerrainRelief.cs` + `MycelialTerrain.shader`):** Cero suelos negros planos: paleta orgánica húmeda siena/humus/ocre/guijarros/musgo con ambiente hemisférico cálido-verde y relieve compartido (`0.0m..1.05m`). **Suelo Ácido Estéril** (Zona 3 ralentizante) renderizado con lodo ocre-lima burbujeante animado, costra mineral blanquecina agrietada y vapor ácido bajo para legibilidad inmediata.
-- **Red Micorrízica Orgánica (Cero Líneas Blancas Debug):** Cada enlace entre los 7 Nodos Madre se dibuja con 3 filamentos curvos y ramificados siguiendo el relieve 3D con gradiente ámbar-dorado / esmeralda translúcido, pulsos luminosos viajeros y brotes de mini-setas (prohibidas las líneas rectas blancas).
-- **Bioma Terrestre Procedural Estructurado y Coloso Musgoso Multi-Tono:** 9 Hongos Gigantes de alturas y diámetros variados con sombreros posables para **Trufas de Dosel** doradas, troncos caídos musgosos, rocas estratificadas, raíces retorcidas, 48 helechos reactivos, setitas decorativas, guijarros y telarañas gris-plateadas de alto contraste. El **Coloso Musgoso** separa pizarra gris erosionada en torso/cabeza, corteza marrón en sus 4 patas pilar, manto + 6 helechos en musgo profundo y **3 Trufas Colosales** doradas en su espalda (y sustituye los pulsos Voronoi por un **Terremoto Sísmico** con grietas telúricas y eyección radial 360° de rocas 3D).
-- **Bichopedia `41/41` y Visor `MI ORGANISMO`:** Retrato multi-material del *Coloso Musgoso*, nuevas guías de *Trufas de Dosel y Colosales* y *Terremoto Sísmico del Coloso* y halo de suelo sutil ámbar/musgo en Era III.
+- **Regla Híbrida de Era III (Fase 0+):** El terreno, las redes miceliales luminosas, las partículas y los efectos atmosféricos se mantienen en código/shaders HLSL; **todos los props y criaturas complejas ingresan exclusivamente como `.FBX` PBR externos (Tripo3D)** según `Docs/ASSET_CATALOG_TRIPO3D.md`. Prohibido modelar flora mayor, rocas heroicas o fauna de forma procedural a partir de esta Era.
+- **Terreno Iluminado con Relieve 3D Compartido (`TerrainRelief.cs` + `MycelialTerrain.shader`):** Cero suelos negros planos. Paleta orgánica húmeda de humus, siena, ocre, guijarros y musgo profundo (`#1B2418` / `#2E3B23` / `#594633`) con luz ambiental hemisférica cálido-verde y relieve compartido (`0.0m..1.05m`). **Suelo Ácido Estéril** (Zona 3 ralentizante) renderizado con lodo ocre-lima burbujeante animado, costra mineral blanquecina agrietada y vapor ácido bajo.
+- **Red Micorrízica Orgánica (Cero Líneas Blancas Debug):** Cada enlace entre los 7 Nodos Madre se dibuja con 3 filamentos curvos y ramificados pegados al relieve 3D, con gradiente ámbar-dorado (`#FFB347`) a cian/esmeralda translúcido (`#19F5D8`), pulsos luminosos viajeros y brotes de mini-setas.
+- **Bioma Fúngico PBR y Coloso Musgoso:**
+  - **Landmark y cobertura:** Hongos gigantes bioluminiscentes con láminas inferiores emisivas en ámbar cálido y turquesa (`Prop_E3_GiantMushroom_01` y variantes), con sombreros posables para **Trufas de Dosel** doradas, arcos de raíces con musgo (`Prop_E3_MossyRootArch_01`), cúmulos fúngicos (`Prop_E3_MushroomCluster_01`) y telarañas gris-plateadas en zonas de sombra.
+  - **Fauna PBR:** *Salamandra Fúngica* (`Char_E3_FungalSalamander_01`), *Isópodo Acorazado* (`Char_E3_ArmoredIsopod_01`), *Ciempiés Gigante* (`Char_E3_GiantCentipede_01`) y **Coloso Musgoso** (`Char_E3_MossColossus_01`) con separación clara de materiales (pizarra gris erosionada en torso/cabeza, corteza y musgo denso con helechos en lomo y **3 Trufas Colosales** doradas en su espalda). Sustituye pulsos Voronoi por un **Terremoto Sísmico** con grietas telúricas y eyección radial `360°` de rocas 3D.
+- **Bichopedia `41/41` y Visor `MI ORGANISMO`:** Retrato del *Coloso Musgoso* y fauna de Era III con iluminación PBR consistente, guías de *Trufas de Dosel y Colosales* y *Terremoto Sísmico del Coloso*, más halo de suelo sutil ámbar/musgo en Era III.
+
+---
+
+## 5. Dirección Visual de Eras IV y V (Progresión Postapocalíptica y Escala Planetaria)
+
+La narrativa ambiental escala de forma continua sin texto expositivo: el jugador descubre progresivamente que evoluciona sobre un mundo postapocalíptico reclamado por la bioluminiscencia.
+
+### A. Era IV — Era Silvestre (Ruinas Industriales y Verticalidad Real)
+- **Atmósfera e iluminación:** Transición de la penumbra fúngica a luz diurna filtrada con rayos volumétricos (*god-rays*) cálidos (`#E9F2C2` / `#C8D98A`) atravesando estructuras abiertas, neblina atmosférica verde-polvo y motas flotantes suaves.
+- **Arquitectura reclamada:** Columnas de concreto agrietado (`#7C8278`), losas derrumbadas y vigas de acero oxidado (`#6B4736`) envueltas en lianas, musgo y helechos densos. El diseño del entorno prioriza **múltiples pisos, cornisas y desniveles** para soportar la mecánica de **planeo**.
+- **Paleta y lectura de fauna:** Contraste entre el gris/óxido desaturado de las ruinas y los verdes selváticos e iridiscentes de las criaturas (*Draco Planeador* con membranas verde-esmeralda/ámbar traslúcidas, *Mantis Gigante* en verde oliva nítido y *Guiverno Ápice* en el dosel superior).
+
+### B. Era V — Era Titánica (Escala Megaplanetaria y Bifurcación)
+- **Atmósfera e iluminación:** Escala monumental con contraste dramático entre cielo tormentoso gris-azulado (`#3D4E59`) con relámpagos lejanos y haces de luz solar dorada rompiendo las nubes. Niebla de distancia profunda para enfatizar la altura de cientos de metros.
+- **Arquitectura reclamada:** Rascacielos colapsados e inclinados (`Prop_E5_RuinedSkyscraper_01`) con fachadas esqueletizadas y puentes rotos, abrazados por árboles colosales (`Prop_E5_WorldTree_01`) y raíces gigantes recorridas por venas bioluminiscentes cian/esmeralda (`#2BFFB4` / `#19F5D8`).
+- **Paleta y bifurcación final:**
+  - **Rama Terrestre (`Char_E5_AntleredGuardian_01`):** Cuadrúpedo felino-cérvido acorazado en piedra/escamas esmeralda con astas ramificadas bioluminiscentes (`#4DFF88` / `#FFD166`) y huellas que encienden flora al pisar.
+  - **Rama Aérea (`Char_E5_SkySovereign_01`):** Titán alado bioluminiscente diseñado para dominar corrientes de tormenta sobre las torres.
+  - **Coloso Planetario (`Char_E5_WaterfallTitan_01`):** Megacriatura de roca estratificada, musgo y **cascadas de agua vivas** cayendo desde su lomo, actuando como referente visual de escala y eje del ciclo de Prestigio.
+
+---
+
+## 6. Estándar de Coherencia PBR y Prompt Maestro para Tripo3D (Eras III–V)
+
+Para garantizar que todos los modelos externos luzcan del mismo juego en **PC (Steam)** y **Móviles (Android/iOS)**:
+
+- **Shader y mapas URP:** Todo activo usa `Universal Render Pipeline/Lit` con `BaseMap`, `NormalMap` y `MetallicGlossMap` empacados automáticamente por `PrimordiaModelPostprocessor.cs`. Si el modelo lleva bioluminiscencia (`Emission`), respetar estrictamente el límite de Bloom de la Sección 3 (`Bloom.threshold = 1.25`, prohibido quemar a blanco sólido).
+- **Presupuesto de texturas:** Resolución máxima `1024x1024` (`1K`), mipmaps y streaming activos, compresión `ASTC_6x6` en Android/iOS y `CompressedHQ` en PC.
+- **Pivote y orientación:** Todos los prefabs apoyan en `Y = 0` (`min.y = 0.000`). Las criaturas (`Char_*`) miran hacia `+Z` en horizontal con `CapsuleCollider` alineado a su eje mayor.
+- **Plantilla obligatoria para imágenes de referencia (antes de subir a Tripo3D):**
+  > `Single isolated 3D game asset concept of [DESCRIPCIÓN DEL PROP O CRIATURA], dark atmospheric bioluminescent sci-fi realism, detailed organic PBR textures ([MATERIALES Y ACENTOS DE COLOR DE LA ERA]), three-quarter front view, neutral symmetrical standing pose, full body completely visible, centered on a pure solid white background, soft even studio lighting, no ground, no cast shadows, no floating particles, no text, no watermark, clean silhouette for 3D reconstruction.`

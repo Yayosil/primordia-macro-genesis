@@ -1,28 +1,27 @@
 # ROADMAP — PRIMORDIA: Macro-Genesis
 
 ## Concepto Oficial
-**PRIMORDIA: Macro-Genesis** es un juego **Incremental de Recolección Activa 3D para PC (Unity URP)** con progresión por escalas espaciales tipo *Powers of Ten* y narrativa ambiental emergente.
+**PRIMORDIA: Macro-Genesis** es un juego **Incremental de Recolección Activa 3D (Unity URP)** con progresión por escalas espaciales tipo *Powers of Ten* y narrativa ambiental postapocalíptica emergente.
 
-El jugador controla directamente a su organismo y navega libremente por arenas biológicas con **profundidad subacuática en paralaje**, cáusticas animadas y **transiciones orgánicas por ruido FBM** (sin anillos radar vectoriales duros):
-- **Zona Central Segura (Tier 1 — Moléculas de ATP):** Doble halo respiratorio cian sobre cáusticas cristalinas.
-- **Zona Media Densa (Tier 2 — Cadenas de ARN / Fosfolípidos):** Hélices dobles esmeralda rotando sobre corrientes ricas.
-- **Periferia Tóxica Difuminada (Tier 3 — Plásmidos Mutagénicos):** Cristales poliédricos dorado/violeta con motas orbitales en zonas corrosivas ámbar.
+El jugador controla directamente a su organismo a través de 5 Eras evolutivas con transición visual continua, pasando de un **pipeline procedural microscópico (Eras I–II)** a un **pipeline híbrido PBR con activos externos `.FBX` de Tripo3D (Eras III–V)**:
+- **Eras I–II (Escala Microscópica — Procedural):** Arenas biológicas con profundidad subacuática en paralaje, cáusticas animadas y zonas orgánicas por ruido FBM (Tier 1 ATP, Tier 2 ARN, Tier 3 Plásmidos Mutagénicos).
+- **Eras III–V (Escala Macro y Planetaria — Terreno/FX en código + Activos `.FBX` PBR):** Progresión hacia un mundo postapocalíptico reclamado por la bioluminiscencia (bosque fúngico, ruinas industriales verticales y rascacielos colapsados bajo titanes vivos), bajo reglas de `Docs/ART_BIBLE.md` y `Docs/ASSET_CATALOG_TRIPO3D.md`.
 
-- **Plataforma objetivo:** Exclusivamente **PC (`StandaloneWindows64`)** — control nativo 100% ratón y teclado, 16:9.
-- **Ritmo calibrado (~50–60 minutos por Era, progresión abierta de Niveles Evolutivos):** Progresión estilo *Vampire Survivors* donde toda Biomasa (ATP, ARN, Plásmidos, Eventos, Orbes y Caza) suma **XP de Era** con **curva temprana afinada** (`Nvl 1 → 2` en ~15–20s, `Nvl 1 → 10` en ~5.1 min y `Nvl 1 → 45` calibrado a ~45–55 min en Era I y Era II incluso con builds promedio/subóptimas gracias a **Fecundidad automática `+10%` acumulativa cada 5 niveles**). Al subir de nivel se abre el **selector modal limpio de 3 cartas pasivas sin duplicados** (`[1]/[2]/[3]` o clic) con botón **`DECIDIR LUEGO [TAB]`** centrado debajo de las cartas que guarda puntos en una píldora (`+N PTOS · ELEGIR [TAB]`) manteniendo bloqueada la terna sorteada (cero *reroll* gratis); las **habilidades activas (`1..10`)** se mejoran exclusivamente en campo compitiendo contra los Leviatanes (`2.0x` velocidad en carrera) por los **Núcleos Mutagénicos** (y desatan **Frenesí Mutagénico** `x5` al estar al máximo). Un **Director Adaptativo** discreto (`1.15x..1.35x` sin penalizar nunca al jugador rápido) acelera suavemente el sustrato y micro-eventos si el ritmo real cae bajo lo esperado. Atajos dev aislados con **`F12`** (`F4..F10`, `[1]/[2]`).
-- **Persistencia local:** Autoguardado automático en JSON (`primordia_save.json`) compatible entre versiones (`v2`–`v9` $\rightarrow$ `v10`) con racha de Núcleo Mutagénico, estado `DemoEndShown`, depredadores devorados, Leviatanes derrotados (`totalLeviathansDefeated`) y `EraRuntimeState`.
+- **Plataformas objetivo (1 Repositorio — 3 Versiones):** **PC Steam** (`PRIMORDIA_STEAM`), **Móvil Completa** (`PRIMORDIA_MOBILE_PAID`) y **Móvil Gratuita con Ads** (`PRIMORDIA_MOBILE_FREE`), con controles y perfiles de rendimiento desacoplados según `Docs/PLATFORMS_AND_MONETIZATION.md`.
+- **Ritmo calibrado (~20–25 min por Era en v0.3+, Nivel Visual Continuo):** Progresión estilo *Vampire Survivors* con 6 ramas pasivas de `5` niveles (`0..5`), selector limpio de 3 cartas sin duplicados y botón `DECIDIR LUEGO [TAB]` anti-reroll; habilidades activas mejoradas en campo mediante **Núcleos Mutagénicos** (en carrera contra Leviatanes) y **Frenesí Mutagénico (`x5`)**; **Director Adaptativo** discreto y atajos dev encapsulados tras **`F12`** (`#if UNITY_EDITOR || DEVELOPMENT_BUILD`).
+- **Persistencia local:** Autoguardado automático en JSON (`primordia_save.json`) retrocompatible (`v2..v12`) con racha de Núcleo Mutagénico, `DisplayLevel` continuo, estado `DemoEndShown`, depredadores/Leviatanes derrotados y `EraRuntimeState`.
 
 ---
 
-## Los 5 Actos Espaciales (*Powers of Ten*)
+## Las 5 Eras Evolutivas (*Powers of Ten*)
 
-| Acto | Escala Espacial | Unidad de Referencia | Arena Navegable y Evolución Ambiental |
+| Acto / Era | Escala y Escenario | Pipeline Gráfico | Progresión y Mecánica Distintiva |
 | :--- | :--- | :--- | :--- |
-| **Acto 1 — I. Era Procariota · Abiogénesis** | **Placa de Petri — Caldo Primordial** | Micras ($\mu\text{m}$) | Medio gelatinoso translúcido con fibras/sedimento en paralaje, micro-colonias vivas, flora bentónica y micro-plancton reactivo. **4 Formas Taxonómicas:** *Coacervado* (`0%`) $\rightarrow$ *Arquea Flagelada* (`20%`) $\rightarrow$ *Eucariota Endosimbiótico* (`45%`) $\rightarrow$ *Diatomea Cristalina* (`75%`), más aliados hasta *Tardígrados Bioluminiscentes*. |
-| **Acto 2 — II. Era Metazoa · Simbiogénesis** | **Charco de Laboratorio — Ecosistema Colonial** | Centímetros ($\text{cm}$) | Orilla irregular de hormigón húmedo en 360°, losas con varillas, tuberías con bridas, gotas del techo, derrame iridiscente, Placa de Petri fracturada en 3 arcos cristalinos, flora/anémonas reactivas y cardúmenes de plancton. **4 Formas Taxonómicas:** *Colonia Volvox* (`0%`) $\rightarrow$ *Medusa Cnidaria* (`20%`) $\rightarrow$ *Nudibranquio Abisal* (`45%`) $\rightarrow$ *Anomalocaris Primordial* (`75%`), más aliados hasta *Mantarrayas Abisales*. |
-| **Acto 3** | **Bosque Muerto** | Metros / Kilómetros | *(Pendiente)* Terreno calcinado navegable con esporas fúngicas y redes de micelio luminoso. |
-| **Acto 4** | **Continente** | Cientos de Kilómetros | *(Pendiente)* Relieve continental, llenado de cuencas fluviales y propagación de biomas. |
-| **Acto 5** | **Planetaria (Escala Orbital)** | Miles de Kilómetros | *(Pendiente)* Globo orbital 3D, auroras biológicas y Extinción Controlada (**ADN Ancestral**). |
+| **Acto 1 — I. Era Procariota · Abiogénesis** | **Placa de Petri — Caldo Primordial** ($\mu\text{m}$) | Procedural (Cerrado) | Medio translúcido con paralaje y flora reactiva. **4 Formas:** *Coacervado* $\rightarrow$ *Arquea Flagelada* $\rightarrow$ *Eucariota Endosimbiótico* $\rightarrow$ *Diatomea Cristalina*. Habilidad: **Impulso Flagelar (`Shift`)**. |
+| **Acto 2 — II. Era Metazoa · Simbiogénesis** | **Charco de Laboratorio en Ruinas** ($\text{cm}$) | Procedural (Cerrado) | Orilla irregular de hormigón húmedo, tuberías oxidadas, Placa de Petri fracturada y derrame iridiscente. **4 Formas:** *Colonia Volvox* $\rightarrow$ *Medusa Cnidaria* $\rightarrow$ *Nudibranquio Abisal* $\rightarrow$ *Anomalocaris Primordial*. Habilidad: **Vórtice de Absorción (`Espacio`)**. |
+| **Acto 3 — III. Era Micorrízica · Colonización Fúngica** | **Bosque Fúngico Bioluminiscente** ($\text{m}$) | Híbrido: Terreno/Red HLSL + **`.FBX` PBR (Tripo3D)** | Suelo húmedo con relieve 3D, Suelo Ácido Estéril, 7 Nodos Madre miceliales, **Trufas de Dosel/Colosales**, **Salto Anfibio / Impacto Sísmico (`E`)** y *Coloso Musgoso* con Terremoto Sísmico. *(Prototipo jugable listo; migración de mallas a `.FBX` PBR en Fase 1).* |
+| **Acto 4 — IV. Era Silvestre · Ruinas y Dosel** | **Ruinas Industriales Reclamadas por la Selva** (decenas de $\text{m}$) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Estructuras de concreto y vigas metálicas oxidadas tomadas por lianas y rayos de sol. **Verticalidad real y mecánica de Planeo** entre niveles con *Draco Planeador*, *Mantis Gigante* y *Guiverno Ápice*. |
+| **Acto 5 — V. Era Titánica · Escala Planetaria** | **Rascacielos Colapsados y Árboles Colosales** (escala megaplanetaria) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Clima tormentoso abriendo a luz solar, raíces bioluminiscentes gigantes, **Bifurcación Final** (*Guardián de Astas* terrestre vs. *Soberano del Cielo* aéreo), *Titán de Cascadas* y **Prestigio por Extinción Controlada (ADN Ancestral)**. |
 
 ---
 
@@ -120,7 +119,32 @@ El jugador controla directamente a su organismo y navega libremente por arenas b
   - **Terreno Procedural Iluminado (`TerrainRelief.cs` + `MycelialTerrain.shader`):** Relieve 3D continuo (`0.0m..1.05m`) sincronizado en malla, jugadores, depredadores, colosos, sombras y nodos; eliminados por completo suelos negros y líneas blancas rectas (filamentos micorrízicos curvos/ramificados con pulsos luminosos y setitas), **Suelo Ácido Estéril** ocre-lima burbujeante con costra mineral agrietada, telarañas gris-plateadas de alto contraste y generador determinista de bioma (hongos gigantes variados, troncos caídos musgosos, rocas estratificadas, raíces, helechos, guijarros y vapor ácido).
   - **Física Terrestre Real y Verticalidad (`[E]`):** Tracción seca en tierra, derrapes con polvo y audio de raspado, pasos rítmicos con inclinación de pendiente, Dash terrestre con agachado + partículas de tierra + *FOV kick* (`OrbitalCameraRig`), halo terroso discreto en Era III, **Trufas de Dosel** sobre sombreros de hongos gigantes (inalcanzables caminando debajo) y **Trufas Colosales** sobre el lomo multi-material (pizarra/corteza/musgo) del **Coloso Musgoso**, más **`TERREMOTO SÍSMICO`** con eyección radial 360° de rocas (cero Voronoi en Era III) y banco de audio terrestre procedural completo (`PrimordiaAudio.cs`).
 
+### Completado — Fase 0: Pipeline Definitivo de Activos 3D Externos y Suite Documental
+- [x] **Regla de Arquitectura Permanente (`Docs/ARCHITECTURE.md`):** Prohibido el modelado procedural de props y criaturas complejas a partir de Era III.
+- [x] **Importer y Validador Automatizado (`Assets/Primordia/Editor/`):**
+  - `PrimordiaModelPostprocessor.cs`: empaquetado automático de materiales PBR a `Universal Render Pipeline/Lit` (`BaseMap + NormalMap + MetallicGlossMap`), texturas `1K` con mipmaps/streaming, compresión `ASTC_6x6` en Android/iOS y `CompressedHQ` en PC, y configuración `Generic + Avatar` para `Char_*`.
+  - `PrimordiaAssetValidator.cs`: auditoría de presupuestos de triángulos, orientación horizontal (`+Z`), pivote en `Y = 0` (`minY = 0.000`) y generación de prefabs limpios con colliders ceñidos.
+- [x] **Pilotos de Era III Validados (0 errores en Compilación y Play Mode):**
+  - `Prop_E3_GiantMushroom_01.prefab` (`5,474` tris, `CapsuleCollider` vertical, `URP/Lit` + `ASTC 1K`).
+  - `Char_E3_FungalSalamander_01.prefab` (`15,458` tris en quads, orientación horizontal `(270,0,0)` mirando `+Z`, `CapsuleCollider` eje `Z`; exportación de esqueleto en espera de suscripción Tripo3D).
+- [x] **Suite Documental Completa en `Docs/`:** `ART_BIBLE.md` (Eras I–V + prompt maestro Tripo3D), `ASSET_CATALOG_TRIPO3D.md` (22 activos MVP totales), `PLATFORMS_AND_MONETIZATION.md` (Steam + Móvil Completa + Móvil Gratis) y `QA_AND_ANTIGRAVITY_PROTOCOL.md`.
+
+---
+
 ### Próximas Fases Pendientes
-- [ ] **Fase 4 — Acto 3 / IV. Era Silvestre**
-- [ ] **Fase 5 — Acto 4 (Continente)**
-- [ ] **Fase 6 — Acto 5 (Planetaria y Prestige ADN Ancestral)**
+
+- [ ] **Fase 1 — Migración PBR de III. Era Micorrízica (Lote Tripo3D + Integración Unity):**
+  - Preparar imágenes de referencia sobre fondo blanco para los 6 modelos MVP restantes de Era III (`Docs/ASSET_CATALOG_TRIPO3D.md`).
+  - Activar lote en Tripo3D: re-exportar `Char_E3_FungalSalamander_01.fbx` con `Exportar esqueleto` y generar los 6 activos MVP restantes.
+  - Reemplazar en `Scale3MycorrhizalRig` las mallas procedurales de flora mayor y fauna por los prefabs PBR de `Assets/Primordia/Prefabs/Era3/` conservando `TerrainRelief.cs`, Red Micorrízica, Salto Anfibio `[E]`, Trufas y Terremoto Sísmico.
+- [ ] **Fase 2 — Arquitectura Multiplataforma (PC Steam + Móvil Completa + Móvil Gratis):**
+  - Implementar símbolos `PRIMORDIA_STEAM`, `PRIMORDIA_MOBILE_PAID` y `PRIMORDIA_MOBILE_FREE` con servicios desacoplados (`IMonetizationService`, `IPlatformInputService`, `IPlatformStoreService`).
+  - Integrar controles táctiles (joystick flotante + botones diegéticos), `SafeAreaFitter` en HUD/Bichopedia y perfiles de calidad URP móvil/PC.
+- [ ] **Fase 3 — IV. Era Silvestre (Ruinas Industriales y Planeo):**
+  - Producir el lote de 7 activos MVP de Era IV en Tripo3D (`RuinedPillar`, `SteelBeamRuin`, `OvergrownRubble`, `JungleCanopyTree`, `GliderDrake`, `GiantMantis`, `ApexWyvern`).
+  - Implementar verticalidad en ruinas, mecánica de Planeo, iluminación diurna con *god-rays* y expansión de Bichopedia.
+- [ ] **Fase 4 — V. Era Titánica y Prestigio (ADN Ancestral):**
+  - Producir el lote de 7 activos MVP de Era V en Tripo3D (`RuinedSkyscraper`, `WorldTree`, `BioRootBridge`, `CliffMonolith`, `AntleredGuardian`, `SkySovereign`, `WaterfallTitan`).
+  - Implementar escala megaplanetaria, bifurcación evolutiva final (Rama Terrestre vs. Rama Aérea), evento del *Titán de Cascadas* y sistema de Prestigio por Extinción Controlada (**ADN Ancestral**).
+- [ ] **Fase 5 — Pulido Comercial, Builds y Lanzamiento:**
+  - Integración de Steamworks (`PRIMORDIA_STEAM`), empaquetado de las 2 apps móviles separadas (`Completa` y `Gratis` con UMP/ATT y ads éticos), pruebas de rendimiento en dispositivos reales y preparación de página de Steam / tiendas móviles.
