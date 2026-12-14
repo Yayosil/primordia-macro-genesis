@@ -15,6 +15,7 @@
   "common.level_progress": "NVL {0} → {1}",
   "common.level_ability": "NVL {0} → {1} / {2}",
   "common.sec_short": "{0}s",
+  "common.per_sec_unit": "/ seg",
 
   "title.tag": "EXPLORACIÓN Y EVOLUCIÓN 3D",
   "title.main": "PRIMORDIA",
@@ -308,6 +309,12 @@
   "popup.colossal_biomass": "¡BIOMASA COLOSAL!",
   "popup.leviathan_slain": "¡LEVIATÁN ABATIDO! +{0} XP",
   "popup.devoured": "+{0} DEVORADO",
+  "popup.tag.atp": "ATP",
+  "popup.tag.rna": "ARN",
+  "popup.tag.plasmid": "PLÁSMIDO",
+  "popup.tag.spore": "ESPORA",
+  "popup.tag.hypha": "HIFA",
+  "popup.tag.truffle": "TRUFA",
 
   "toast.respawn_title": "NÚCLEO REGENERADO",
   "toast.respawn_desc": "Has vuelto a salvo al centro del mapa sin perder tu progreso.",
@@ -350,6 +357,8 @@
   "duel.banner.combat": "¡DUELO DE LEVIATANES! · COMBATE",
   "duel.banner.death": "¡LEVIATÁN DERROTADO EN DUELO!",
   "duel.banner.corpse": "CADÁVER COLOSAL · RECOGE LOS RESTOS ({0}s)",
+  "duel.announce_title": "¡DUELO DE LEVIATANES EN EL ECOSISTEMA!",
+  "duel.announce_desc": "Dos colosos convergen para disputar el territorio. ¡Esquiva los escombros y aprovecha la biomasa!",
 
   "leviathan.1.name": "Coloso Metazoo",
   "leviathan.2.name": "Coloso Eurípterido",

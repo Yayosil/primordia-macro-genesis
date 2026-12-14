@@ -41,9 +41,11 @@ namespace Primordia.Core
 
         public static string FormatRate(double perSecond)
         {
-            if (perSecond < 10.0)
-                return "+" + perSecond.ToString("0.0", CultureInfo.InvariantCulture) + " / seg";
-            return "+" + Format(perSecond) + " / seg";
+            string formatted = perSecond < 10.0
+                ? perSecond.ToString("0.0", CultureInfo.InvariantCulture)
+                : Format(perSecond);
+            string unit = LocalizationManager.GetOrFallback("common.per_sec_unit", "/ s");
+            return "+" + formatted + " " + unit;
         }
     }
 }

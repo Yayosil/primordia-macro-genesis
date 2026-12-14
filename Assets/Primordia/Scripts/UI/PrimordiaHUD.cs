@@ -1672,9 +1672,10 @@ namespace Primordia.UI
                 c = Color.Lerp(c, Color.white, 0.22f);
 
             bool eraThree = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
-            string bioTag = eraThree
-                ? (tier switch { 3 => "TRUFA", 2 => "HIFA", _ => "ESPORA" })
-                : (tier switch { 3 => "PLÁSMIDO", 2 => "ARN", _ => "ATP" });
+            string bioTagKey = eraThree
+                ? (tier switch { 3 => "popup.tag.truffle", 2 => "popup.tag.hypha", _ => "popup.tag.spore" })
+                : (tier switch { 3 => "popup.tag.plasmid", 2 => "popup.tag.rna", _ => "popup.tag.atp" });
+            string bioTag = LocalizationManager.Get(bioTagKey);
             p.baseColor = c;
             string num = "+" + NumberFormatter.Format(amount) + " " + bioTag;
             p.text.text = highFlow ? $"{num}!" : num;
@@ -2128,8 +2129,10 @@ namespace Primordia.UI
             for (int i = 0; i < 24; i++)
             {
                 var txt = CreateText($"Popup_{i}", _popupLayer, string.Empty, 18f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                    Vector2.zero, new Vector2(220f, 38f), TextAlignmentOptions.Center,
+                    Vector2.zero, new Vector2(460f, 44f), TextAlignmentOptions.Center,
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+                txt.textWrappingMode = TextWrappingModes.NoWrap;
+                txt.overflowMode = TextOverflowModes.Overflow;
                 if (_popupFontMat == null && txt.fontSharedMaterial != null)
                 {
                     _popupFontMat = new Material(txt.fontSharedMaterial);
@@ -2162,15 +2165,18 @@ namespace Primordia.UI
             _titleScreen = CreateFullscreenLayer("TitleScreen", parent);
 
             var headerPanel = CreateSciFiPanel("TitleHeader", _titleScreen.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -48f), new Vector2(650f, 184f), out _);
-            BindLoc(CreateText("Tag", headerPanel.transform, "", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+            var tagTmp = BindLoc(CreateText("Tag", headerPanel.transform, "", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(24f, -20f), new Vector2(600f, 24f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("title.tag"));
-            BindLoc(CreateText("MainTitle", headerPanel.transform, "", 48f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+            ConfigureFitText(tagTmp, 12f, 15f);
+            var mainTmp = BindLoc(CreateText("MainTitle", headerPanel.transform, "", 48f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 new Vector2(24f, -48f), new Vector2(600f, 58f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("title.main"));
-            BindLoc(CreateText("SubTitle", headerPanel.transform, "", 20f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+            ConfigureFitText(mainTmp, 36f, 48f);
+            var subTmp = BindLoc(CreateText("SubTitle", headerPanel.transform, "", 20f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(26f, -114f), new Vector2(600f, 30f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("title.subtitle"));
+            ConfigureFitText(subTmp, 15f, 20f);
 
             string startLabel = LocalizationManager.Get(SaveSystem.HasSaveFile() ? "title.play_continue" : "title.play_new");
             var startBtn = CreateSciFiButton("StartButton", _titleScreen.transform, startLabel, 22f,
@@ -2192,12 +2198,13 @@ namespace Primordia.UI
             titleGfxBorder.color = PrimordiaPalette.UiAccentCyan;
             titleGraphicsBtn.onClick.AddListener(OpenGraphicsPanel);
 
-            BindLoc(CreateText("ControlsHint", _titleScreen.transform,
+            var controlsHintTmp = BindLoc(CreateText("ControlsHint", _titleScreen.transform,
                 "",
                 15f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(0f, 40f), new Vector2(1260f, 28f), TextAlignmentOptions.Center,
+                new Vector2(0f, 40f), new Vector2(1520f, 28f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f)),
                 () => LocalizationManager.Get("title.controls_hint"));
+            ConfigureFitText(controlsHintTmp, 12f, 15f);
         }
 
         private void BuildHudScreen(Transform parent)
@@ -2255,15 +2262,16 @@ namespace Primordia.UI
             _emblemCoreImg.raycastTarget = false;
 
             _scaleHeaderText = CreateText("ScaleHeader", bioCluster.transform, LocalizationManager.Get("hud.era1_name"), 14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(114f, -24f), new Vector2(360f, 20f), TextAlignmentOptions.Left);
-            _scaleHeaderText.textWrappingMode = TextWrappingModes.NoWrap;
+                new Vector2(114f, -24f), new Vector2(360f, 22f), TextAlignmentOptions.Left);
+            ConfigureFitText(_scaleHeaderText, 11f, 14f);
 
             _scaleSubtitleText = CreateText("ScaleSub", bioCluster.transform, LocalizationManager.Get("species.s1_f1").ToUpperInvariant(), 17f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                new Vector2(114f, -44f), new Vector2(360f, 24f), TextAlignmentOptions.Left);
-            _scaleSubtitleText.textWrappingMode = TextWrappingModes.NoWrap;
+                new Vector2(114f, -44f), new Vector2(390f, 26f), TextAlignmentOptions.Left);
+            ConfigureFitText(_scaleSubtitleText, 12f, 17f);
 
             _biomassValueText = CreateText("BiomassValue", bioCluster.transform, LocalizationManager.Format("common.level_short", 1), 34f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 new Vector2(114f, -68f), new Vector2(320f, 40f), TextAlignmentOptions.Left);
+            ConfigureFitText(_biomassValueText, 24f, 34f);
             _biomassValueRt = _biomassValueText.rectTransform;
 
             var xpBg = CreateRectImage("XpBg", bioCluster.transform,
@@ -2278,11 +2286,16 @@ namespace Primordia.UI
             _xpBarFill.fillMethod = Image.FillMethod.Horizontal;
             _xpBarFill.fillAmount = 0f;
 
-            _rateValueText = CreateText("RateValue", bioCluster.transform, "XP 0 / 12  ·  +0.0 / s", 13f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
-                new Vector2(28f, -130f), new Vector2(410f, 18f), TextAlignmentOptions.Left);
+            _rateValueText = CreateText("RateValue", bioCluster.transform,
+                LocalizationManager.Format("hud.xp_rate", "0", "12", NumberFormatter.FormatRate(0)),
+                13f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                new Vector2(28f, -130f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
+            ConfigureFitText(_rateValueText, 10.5f, 13f);
 
-            _flowText = CreateText("FlowText", bioCluster.transform, "FLUJO · x1.0", 13f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(28f, -154f), new Vector2(410f, 18f), TextAlignmentOptions.Left);
+            _flowText = CreateText("FlowText", bioCluster.transform, LocalizationManager.Format("hud.flow", 1.0f),
+                13f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(28f, -154f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
+            ConfigureFitText(_flowText, 10.5f, 13f);
             var flowBg = CreateRectImage("FlowBg", bioCluster.transform,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -174f), new Vector2(404f, 6f),
                 new Color(0.04f, 0.11f, 0.16f, 0.82f), _solidSprite);
@@ -2293,9 +2306,10 @@ namespace Primordia.UI
             _flowBarFill.fillMethod = Image.FillMethod.Horizontal;
             _flowBarFill.fillAmount = 0f;
 
-            _nextEvolutionText = CreateText("NextEvoText", bioCluster.transform, "PRÓXIMA EVOLUCIÓN: ???", 13f, FontStyles.Bold, PrimordiaPalette.Hex("#C084FC"),
-                new Vector2(28f, -190f), new Vector2(410f, 18f), TextAlignmentOptions.Left);
-            _nextEvolutionText.textWrappingMode = TextWrappingModes.NoWrap;
+            _nextEvolutionText = CreateText("NextEvoText", bioCluster.transform, LocalizationManager.Get("hud.next_evo"),
+                13f, FontStyles.Bold, PrimordiaPalette.Hex("#C084FC"),
+                new Vector2(28f, -190f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
+            ConfigureFitText(_nextEvolutionText, 10.5f, 13f);
 
             var nextEvoBg = CreateRectImage("NextEvoBg", bioCluster.transform,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -210f), new Vector2(404f, 6f),
@@ -2307,8 +2321,10 @@ namespace Primordia.UI
             _nextEvolutionBarFill.fillMethod = Image.FillMethod.Horizontal;
             _nextEvolutionBarFill.fillAmount = 0f;
 
-            _masteryText = CreateText("MasteryText", bioCluster.transform, "ADAPTACIONES: 0", 13f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(28f, -228f), new Vector2(240f, 20f), TextAlignmentOptions.Left);
+            _masteryText = CreateText("MasteryText", bioCluster.transform, LocalizationManager.Format("hud.adaptations_count", 0),
+                13f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(28f, -228f), new Vector2(246f, 22f), TextAlignmentOptions.Left);
+            ConfigureFitText(_masteryText, 10f, 13f);
 
             // 4 Orbes misteriosos de hitos biologicos (sin texto ni spoilers de nivel)
             _milestoneBadges.Clear();
@@ -2342,38 +2358,41 @@ namespace Primordia.UI
             }
 
             var pillBtn = CreateSciFiButton("PendingSkillPointsPill", _hudScreen.transform,
-                "+1 PTO · ELEGIR [TAB]", 13f,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -264f), new Vector2(246f, 32f),
+                LocalizationManager.Get("hud.pill_single"), 13f,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -264f), new Vector2(276f, 32f),
                 out _pendingPointsPillBorder, out _pendingPointsPillText);
             _pendingPointsPillObj = pillBtn.gameObject;
             _pendingPointsPillObj.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
             _pendingPointsPillObj.GetComponent<Image>().color = new Color(0.08f, 0.14f, 0.12f, 0.92f);
             _pendingPointsPillBorder.color = PrimordiaPalette.AnomalocarisGold;
             _pendingPointsPillText.color = PrimordiaPalette.AnomalocarisGold;
+            ConfigureFitText(_pendingPointsPillText, 10f, 13f);
             pillBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.OpenDeferredLevelUpModal());
             _pendingPointsPillObj.SetActive(false);
 
-            _toxicWarningText = CreateText("ToxicWarning", _hudScreen.transform, "ZONA TÓXICA ÁMBAR · VELOCIDAD 38%",
+            _toxicWarningText = CreateText("ToxicWarning", _hudScreen.transform, string.Empty,
                 15f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
-                new Vector2(28f, -304f), new Vector2(420f, 26f), TextAlignmentOptions.Left);
+                new Vector2(28f, -304f), new Vector2(460f, 26f), TextAlignmentOptions.Left);
+            ConfigureFitText(_toxicWarningText, 11f, 15f);
             _toxicWarningText.gameObject.SetActive(false);
 
-            _mycorrhizalHudText = CreateText("MycorrhizalHudText", _hudScreen.transform, "RED MICORRÍZICA · 0/7 NODOS",
+            _mycorrhizalHudText = CreateText("MycorrhizalHudText", _hudScreen.transform, string.Empty,
                 12.5f, FontStyles.Bold, PrimordiaPalette.Hex("#84CC16"),
-                new Vector2(28f, -334f), new Vector2(420f, 20f), TextAlignmentOptions.Left);
+                new Vector2(28f, -334f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
+            ConfigureFitText(_mycorrhizalHudText, 10f, 12.5f);
             _mycorrhizalHudText.gameObject.SetActive(false);
 
             // Banner Superior Central de Micro-Eventos
             _eventBannerObj = CreateSciFiPanel("EventBanner", _hudScreen.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(560f, 56f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(640f, 56f),
                 out _eventBannerBorder, pivot: new Vector2(0.5f, 1f));
             _eventBannerObj.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
-            _eventBannerText = CreateText("EventText", _eventBannerObj.transform, "EVENTO: QUISTE NUTRITIVO",
+            _eventBannerText = CreateText("EventText", _eventBannerObj.transform, string.Empty,
                 14f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -9f), new Vector2(532f, 24f), TextAlignmentOptions.Center);
-            _eventBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+                new Vector2(14f, -9f), new Vector2(612f, 24f), TextAlignmentOptions.Center);
+            ConfigureFitText(_eventBannerText, 10.5f, 14f);
             var evBarBg = CreateRectImage("EvBg", _eventBannerObj.transform,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -40f), new Vector2(524f, 6f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -40f), new Vector2(604f, 6f),
                 new Color(0.05f, 0.11f, 0.15f, 0.95f), _solidSprite);
             _eventProgressFill = CreateRectImage("EvFill", evBarBg.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -2384,33 +2403,31 @@ namespace Primordia.UI
 
             // Toast Celebratorio (Especies, Hitos y Pildoras Cientificas)
             _milestoneToastObj = CreateSciFiPanel("MilestoneUnlockToast", _hudScreen.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(640f, 74f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(640f, 76f),
                 out _milestoneToastBorder, pivot: new Vector2(0.5f, 1f));
             _milestoneToastObj.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             _milestoneToastGroup = _milestoneToastObj.AddComponent<CanvasGroup>();
-            _milestoneToastTitle = CreateText("ToastTitle", _milestoneToastObj.transform, "¡NUEVA ESPECIE EVOLUCIONADA!",
+            _milestoneToastTitle = CreateText("ToastTitle", _milestoneToastObj.transform, string.Empty,
                 14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(16f, -8f), new Vector2(608f, 22f), TextAlignmentOptions.Center);
-            _milestoneToastTitle.textWrappingMode = TextWrappingModes.NoWrap;
-            _milestoneToastTitle.enableAutoSizing = true;
-            _milestoneToastTitle.fontSizeMin = 10.5f;
-            _milestoneToastTitle.fontSizeMax = 14f;
+            ConfigureFitText(_milestoneToastTitle, 10.5f, 14f);
             _milestoneToastDesc = CreateText("ToastDesc", _milestoneToastObj.transform, "",
                 13f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(16f, -32f), new Vector2(608f, 36f), TextAlignmentOptions.Center);
+                new Vector2(16f, -32f), new Vector2(608f, 38f), TextAlignmentOptions.Center);
+            ConfigureFitText(_milestoneToastDesc, 10f, 13f, wrap: true);
             _milestoneToastObj.SetActive(false);
 
             // Brujulas Direccionales Fuera de Camara (Evento 1, Evento 2 para Eventos Dobles, Nucleo y Duelo)
             _offscreenIndicatorObj = BuildCompassWidget("OffscreenEventIndicator", _hudScreen.transform,
-                new Color(0.03f, 0.08f, 0.11f, 0.94f), PrimordiaPalette.Hex("#FFD166"), "QUISTE · 24m", Color.white,
+                new Color(0.03f, 0.08f, 0.11f, 0.94f), PrimordiaPalette.Hex("#FFD166"), string.Empty, Color.white,
                 out _offscreenBg, out _offscreenBorder, out _offscreenArrowRt, out _offscreenArrowImg, out _offscreenDistText);
 
             _offscreenIndicator2Obj = BuildCompassWidget("OffscreenEventIndicator2", _hudScreen.transform,
-                new Color(0.03f, 0.08f, 0.11f, 0.94f), PrimordiaPalette.UiAccentCyan, "DETRITO · 32m", Color.white,
+                new Color(0.03f, 0.08f, 0.11f, 0.94f), PrimordiaPalette.UiAccentCyan, string.Empty, Color.white,
                 out _offscreen2Bg, out _offscreen2Border, out _offscreen2ArrowRt, out _offscreen2ArrowImg, out _offscreen2DistText);
 
             _catalyticCompassObj = BuildCompassWidget("OffscreenCatalyticCompass", _hudScreen.transform,
-                new Color(0.03f, 0.11f, 0.09f, 0.94f), PrimordiaPalette.Hex("#34F5B2"), "ENZIMA · 18m", PrimordiaPalette.Hex("#34F5B2"),
+                new Color(0.03f, 0.11f, 0.09f, 0.94f), PrimordiaPalette.Hex("#34F5B2"), string.Empty, PrimordiaPalette.Hex("#34F5B2"),
                 out _, out _catalyticCompassBorder, out _catalyticArrowRt, out _catalyticArrowImg, out _catalyticDistText);
 
             // Banner Superior de Enzima Catalitica (x2 / x3 / x4 por 60s)
@@ -2419,10 +2436,10 @@ namespace Primordia.UI
                 out _catalyticBannerBorder, pivot: new Vector2(0.5f, 1f));
             _catalyticBannerObj.GetComponent<Image>().color = new Color(0.04f, 0.14f, 0.11f, 0.92f);
             _catalyticBannerText = CreateText("CatalyticBannerText", _catalyticBannerObj.transform,
-                "ENZIMA CATALÍTICA · x2 BIOMASA · 1:00",
+                string.Empty,
                 13.5f, FontStyles.Bold, PrimordiaPalette.Hex("#34F5B2"),
                 new Vector2(14f, -7f), new Vector2(552f, 24f), TextAlignmentOptions.Center);
-            _catalyticBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureFitText(_catalyticBannerText, 10.5f, 13.5f);
             var catBarBg = CreateRectImage("CatBg", _catalyticBannerObj.transform,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -38f), new Vector2(544f, 6f),
                 new Color(0.04f, 0.14f, 0.12f, 0.95f), _solidSprite);
@@ -2440,26 +2457,28 @@ namespace Primordia.UI
                 out _duelBannerBorder, pivot: new Vector2(0.5f, 1f));
             _duelBannerObj.GetComponent<Image>().color = new Color(0.14f, 0.03f, 0.08f, 0.92f);
             _duelBannerText = CreateText("DuelBannerText", _duelBannerObj.transform,
-                "¡DUELO DE LEVIATANES EN EL ECOSISTEMA!",
+                string.Empty,
                 13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            _duelBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+            SetEdgeOffsets(_duelBannerText.rectTransform, 14f, 4f, -14f, -4f);
+            ConfigureFitText(_duelBannerText, 10.5f, 13.5f);
             _duelBannerObj.SetActive(false);
 
             _duelCompassObj = BuildCompassWidget("OffscreenDuelCompass", _hudScreen.transform,
-                new Color(0.14f, 0.03f, 0.08f, 0.94f), PrimordiaPalette.PredatorCrimson, "DUELO · 28m", PrimordiaPalette.AnomalocarisGold,
+                new Color(0.14f, 0.03f, 0.08f, 0.94f), PrimordiaPalette.PredatorCrimson, string.Empty, PrimordiaPalette.AnomalocarisGold,
                 out _, out _duelCompassBorder, out _duelArrowRt, out _duelArrowImg, out _duelDistText);
 
             // Banner y Brujula dedicada del Nucleo Mutagenico
             _mutagenicBannerObj = CreateSciFiPanel("MutagenicBanner", _hudScreen.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(640f, 44f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(680f, 44f),
                 out _mutagenicBannerBorder, pivot: new Vector2(0.5f, 1f));
             _mutagenicBannerObj.GetComponent<Image>().color = new Color(0.06f, 0.04f, 0.11f, 0.90f);
             _mutagenicBannerText = CreateText("MutagenicBannerText", _mutagenicBannerObj.transform,
-                "NÚCLEO MUTAGÉNICO DETECTADO · ¡ALCÁNZALO ANTES QUE LOS LEVIATANES!",
+                string.Empty,
                 13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            _mutagenicBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+            SetEdgeOffsets(_mutagenicBannerText.rectTransform, 14f, 4f, -14f, -4f);
+            ConfigureFitText(_mutagenicBannerText, 10.5f, 13.5f);
             _mutagenicBannerObj.SetActive(false);
 
             // Banner Superior del Frenesi Mutagenico (x5 Biomasa / +50% densidad / 60s)
@@ -2468,10 +2487,10 @@ namespace Primordia.UI
                 out _frenzyBannerBorder, pivot: new Vector2(0.5f, 1f));
             _frenzyBannerObj.GetComponent<Image>().color = new Color(0.11f, 0.04f, 0.12f, 0.92f);
             _frenzyBannerText = CreateText("FrenzyBannerText", _frenzyBannerObj.transform,
-                "FRENESÍ MUTAGÉNICO · x5 BIOMASA Y +50% NUTRIENTES · 1:00",
+                string.Empty,
                 13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(14f, -7f), new Vector2(612f, 24f), TextAlignmentOptions.Center);
-            _frenzyBannerText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureFitText(_frenzyBannerText, 10.5f, 13.5f);
             var frenzyBarBg = CreateRectImage("FrenzyBg", _frenzyBannerObj.transform,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -38f), new Vector2(604f, 6f),
                 new Color(0.12f, 0.04f, 0.14f, 0.95f), _solidSprite);
@@ -2484,7 +2503,7 @@ namespace Primordia.UI
             _frenzyBannerObj.SetActive(false);
 
             _mutagenicCompassObj = CreateSciFiPanel("OffscreenMutagenicCompass", _hudScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(156f, 50f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(172f, 50f),
                 out _mutagenicCompassBorder, pivot: new Vector2(0.5f, 0.5f));
             _mutagenicCompassObj.GetComponent<Image>().color = new Color(0.08f, 0.03f, 0.11f, 0.92f);
             _mutagenicCompassBorder.color = PrimordiaPalette.MedusaMagenta;
@@ -2501,10 +2520,11 @@ namespace Primordia.UI
             _mutagenicArrowImg.color = PrimordiaPalette.AnomalocarisGold;
             _mutagenicArrowImg.raycastTarget = false;
 
-            _mutagenicDistText = CreateText("MutagenicDistLabel", _mutagenicCompassObj.transform, "NÚCLEO · 24m",
+            _mutagenicDistText = CreateText("MutagenicDistLabel", _mutagenicCompassObj.transform, string.Empty,
                 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            _mutagenicDistText.textWrappingMode = TextWrappingModes.NoWrap;
+            SetEdgeOffsets(_mutagenicDistText.rectTransform, 8f, 2f, -8f, -2f);
+            ConfigureFitText(_mutagenicDistText, 10.5f, 15f);
             _mutagenicCompassObj.SetActive(false);
 
             // Vista derecha completamente despejada (mejoras pasivas pasan al modal de 3 cartas por Nivel)
@@ -2519,7 +2539,7 @@ namespace Primordia.UI
             utilRt.anchoredPosition = new Vector2(28f, 24f);
             utilRt.sizeDelta = new Vector2(300f, 46f);
 
-            _muteButton = CreateSciFiButton("MuteBtn", utilRow.transform, "AUDIO: ACTIVO", 13f,
+            _muteButton = CreateSciFiButton("MuteBtn", utilRow.transform, LocalizationManager.Get("hud.audio_active"), 13f,
                 Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(148f, 42f),
                 out _, out _muteLabelText);
             _muteButton.onClick.AddListener(() =>
@@ -2586,8 +2606,8 @@ namespace Primordia.UI
             _devOverlayObj.SetActive(false);
 
             // Boton discreto de BICHOPEDIA justo encima en esquina inferior izquierda con indicador de novedad
-            var bichoBtn = CreateSciFiButton("BichopediaHudBtn", _hudScreen.transform, "BICHOPEDIA [B] · 1/24", 13f,
-                Vector2.zero, Vector2.zero, new Vector2(28f, 74f), new Vector2(250f, 38f),
+            var bichoBtn = CreateSciFiButton("BichopediaHudBtn", _hudScreen.transform, LocalizationManager.Format("hud.bichopedia_btn", 1, BiologicalCodex.TotalCount), 13f,
+                Vector2.zero, Vector2.zero, new Vector2(28f, 74f), new Vector2(268f, 38f),
                 out Image bichoBorder, out _bichopediaHudBtnLabel);
             bichoBorder.color = PrimordiaPalette.UiAccentEmerald;
             bichoBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.OpenBichopedia(false));
@@ -2604,8 +2624,8 @@ namespace Primordia.UI
 
             // 4. Inferior Centro: ASCENDER ERA (cuando se desbloquea) + Micro-glifos diegeticos + Banner Zona Letal
             _expandScaleButton = CreateSciFiButton("ExpandScaleButton", _hudScreen.transform,
-                "ASCENDER A II. ERA METAZOA", 17f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 52f), new Vector2(450f, 54f),
+                LocalizationManager.Get("hud.ascend_era2"), 17f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 52f), new Vector2(496f, 54f),
                 out _expandBorderImage, out _expandButtonLabel);
             _expandScaleButton.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
             _expandScaleButton.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
@@ -2637,19 +2657,22 @@ namespace Primordia.UI
             _diegeticLeapGlyph.gameObject.SetActive(false);
 
             var lethalBanner = CreateSciFiPanel("LethalZoneBanner", _hudScreen.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -124f), new Vector2(560f, 44f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -124f), new Vector2(640f, 44f),
                 out _lethalBannerBorder, pivot: new Vector2(0.5f, 1f));
             lethalBanner.GetComponent<Image>().color = new Color(0.18f, 0.03f, 0.04f, 0.90f);
             _lethalBannerObj = lethalBanner;
             _lethalBannerText = CreateText("LethalBannerText", lethalBanner.transform,
                 LocalizationManager.Get("hud.lethal_era1"), 15f, FontStyles.Bold, Color.white,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            SetEdgeOffsets(_lethalBannerText.rectTransform, 14f, 4f, -14f, -4f);
+            ConfigureFitText(_lethalBannerText, 11f, 15f);
             lethalBanner.SetActive(false);
 
             _transitionBannerText = BindLoc(CreateText("TransitionBanner", _hudScreen.transform, "",
                 18f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(0f, -176f), new Vector2(540f, 34f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("hud.transition_banner"));
+            ConfigureFitText(_transitionBannerText, 13f, 18f);
             _transitionBannerText.rectTransform.pivot = new Vector2(0.5f, 1f);
             _transitionBannerText.gameObject.SetActive(false);
 
@@ -2757,34 +2780,39 @@ namespace Primordia.UI
                 diameter >= 100f ? 20f : 17.5f, FontStyles.Bold, PrimordiaPalette.Hex("#E8FFFF"),
                 Vector2.zero, new Vector2(diameter - 10f, 32f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            ConfigureFitText(cdTxt, 13f, diameter >= 100f ? 20f : 17.5f);
             cdTxt.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             cdTxt.raycastTarget = false;
             cdTxt.gameObject.SetActive(false);
 
             // Pildora superior discreta de nivel (Nv.X)
             var lvlPill = CreateRectImage("LevelPill", go.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, 6f), new Vector2(46f, 18f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, 6f), new Vector2(54f, 22f),
                 new Color(0.03f, 0.06f, 0.09f, 0.86f), _glassPanelSprite);
             lvlPill.type = Image.Type.Sliced;
             lvlPill.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             lvlPill.raycastTarget = false;
             var lvlTxt = CreateText("LevelTxt", lvlPill.transform, LocalizationManager.Format("hud.ability_lvl", 1),
-                10.5f, FontStyles.Bold, Color.Lerp(accent, Color.white, 0.35f),
+                11f, FontStyles.Bold, Color.Lerp(accent, Color.white, 0.35f),
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            SetEdgeOffsets(lvlTxt.rectTransform, 3f, 1f, -3f, -1f);
+            ConfigureFitText(lvlTxt, 9f, 11f);
             lvlTxt.raycastTarget = false;
 
             // Pildora inferior compacta de tecla localizada
-            float keyPillW = keyLocId == "hud.glyph_vortex" ? 76f : (keyLocId == "hud.glyph_dash" ? 56f : 34f);
+            float keyPillW = keyLocId == "hud.glyph_vortex" ? 82f : (keyLocId == "hud.glyph_dash" ? 64f : 38f);
             var keyPill = CreateRectImage("KeyPill", go.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, -6f), new Vector2(keyPillW, 20f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, -6f), new Vector2(keyPillW, 24f),
                 new Color(0.03f, 0.06f, 0.09f, 0.90f), _glassPanelSprite);
             keyPill.type = Image.Type.Sliced;
             keyPill.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             keyPill.raycastTarget = false;
             var keyTxt = BindLoc(CreateText("KeyTxt", keyPill.transform, "",
-                10.5f, FontStyles.Bold, Color.Lerp(accent, Color.white, 0.45f),
+                11f, FontStyles.Bold, Color.Lerp(accent, Color.white, 0.45f),
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
                 () => LocalizationManager.Get(keyLocId));
+            SetEdgeOffsets(keyTxt.rectTransform, 4f, 1f, -4f, -1f);
+            ConfigureFitText(keyTxt, 9f, 11f);
             keyTxt.raycastTarget = false;
 
             return new AbilitySlotUI
@@ -2949,23 +2977,26 @@ namespace Primordia.UI
             modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             modalBorder.color = PrimordiaPalette.UiAccentCyan;
 
-            _levelUpTitleText = CreateText("LevelUpTitle", modal.transform, "¡NIVEL EVOLUTIVO 2!",
+            _levelUpTitleText = CreateText("LevelUpTitle", modal.transform, string.Empty,
                 28f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(0f, -20f), new Vector2(760f, 38f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            ConfigureFitText(_levelUpTitleText, 20f, 28f);
             _levelUpTitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             _levelUpQueueBadgeText = CreateText("LevelUpQueueBadge", modal.transform,
-                "PUNTOS POR ELEGIR: 1", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                string.Empty, 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(0f, -56f), new Vector2(520f, 24f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            ConfigureFitText(_levelUpQueueBadgeText, 12f, 16f);
             _levelUpQueueBadgeText.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             _levelUpSubtitleText = CreateText("LevelUpSub", modal.transform,
-                "ELIGE 1 ADAPTACIÓN ([1], [2], [3] O CLIC) · [TAB] DECIDIR LUEGO",
+                string.Empty,
                 14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(0f, -80f), new Vector2(920f, 22f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            ConfigureFitText(_levelUpSubtitleText, 11f, 14f);
             _levelUpSubtitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             _levelUpCards.Clear();
@@ -2992,21 +3023,23 @@ namespace Primordia.UI
                 var keyBadge = CreateText("KeyBadge", cardGo.transform, $"[{i + 1}]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                     new Vector2(18f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
 
-                var lvlTxt = CreateText("CardLevel", cardGo.transform, "NVL 0 → 1", 15f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                var lvlTxt = CreateText("CardLevel", cardGo.transform, string.Empty, 15f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                     new Vector2(-18f, -14f), new Vector2(196f, 24f), TextAlignmentOptions.Right,
                     new Vector2(1f, 1f), new Vector2(1f, 1f));
+                ConfigureFitText(lvlTxt, 11.5f, 15f);
                 lvlTxt.rectTransform.pivot = new Vector2(1f, 1f);
 
-                var titleTxt = CreateText("CardTitle", cardGo.transform, "MOTILIDAD", 20f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(16f, -44f), new Vector2(260f, 38f), TextAlignmentOptions.Center);
+                var titleTxt = CreateText("CardTitle", cardGo.transform, string.Empty, 19f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(16f, -42f), new Vector2(260f, 48f), TextAlignmentOptions.Center);
+                ConfigureFitText(titleTxt, 13.5f, 19f, wrap: true);
 
                 var descTxt = CreateText("CardDesc", cardGo.transform, string.Empty, 15f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                    new Vector2(16f, -88f), new Vector2(260f, 94f), TextAlignmentOptions.TopLeft);
-                descTxt.textWrappingMode = TextWrappingModes.Normal;
+                    new Vector2(16f, -94f), new Vector2(260f, 90f), TextAlignmentOptions.TopLeft);
+                ConfigureFitText(descTxt, 11.5f, 15f, wrap: true);
 
-                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 17f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 16.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                     new Vector2(14f, -188f), new Vector2(264f, 46f), TextAlignmentOptions.Center);
-                effTxt.textWrappingMode = TextWrappingModes.Normal;
+                ConfigureFitText(effTxt, 12f, 16.5f, wrap: true);
 
                 var pickHint = CreateRectImage("PickHintBg", cardGo.transform,
                     new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(236f, 32f),
@@ -3014,9 +3047,10 @@ namespace Primordia.UI
                 pickHint.type = Image.Type.Sliced;
                 pickHint.rectTransform.pivot = new Vector2(0.5f, 0f);
                 int hintIdx = i + 1;
-                BindLoc(CreateText("PickHintLbl", pickHint.transform, "", 13f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                var pickHintLbl = BindLoc(CreateText("PickHintLbl", pickHint.transform, "", 13f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                     Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
                     () => LocalizationManager.Format("levelup.pick_hint", hintIdx));
+                ConfigureFitText(pickHintLbl, 10f, 13f);
 
                 _levelUpCards.Add(new LevelUpCardUI
                 {
@@ -3140,6 +3174,7 @@ namespace Primordia.UI
                 26f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(0f, -22f), new Vector2(900f, 36f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("mutagenic.title"));
+            ConfigureFitText(title, 19f, 26f);
             title.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             var sub = BindLoc(CreateText("MutagenicSub", modal.transform,
@@ -3147,6 +3182,7 @@ namespace Primordia.UI
                 14f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
                 new Vector2(0f, -64f), new Vector2(900f, 24f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("mutagenic.subtitle"));
+            ConfigureFitText(sub, 11f, 14f);
             sub.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             // Card 1: Impulso
@@ -3160,19 +3196,23 @@ namespace Primordia.UI
 
             CreateText("Key", _mutDashCardObj.transform, "[1]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(16f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
-            _mutDashLevelText = CreateText("Lvl", _mutDashCardObj.transform, "NVL 1 → 2 / 10", 14.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+            _mutDashLevelText = CreateText("Lvl", _mutDashCardObj.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
+            ConfigureFitText(_mutDashLevelText, 11.5f, 14.5f);
             _mutDashLevelText.rectTransform.pivot = new Vector2(1f, 1f);
-            BindLoc(CreateText("Name", _mutDashCardObj.transform, "", 18f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -48f), new Vector2(260f, 48f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.dash_title"));
+            var dashNameTxt = BindLoc(CreateText("Name", _mutDashCardObj.transform, "", 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(14f, -44f), new Vector2(260f, 54f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.dash_title"));
+            ConfigureFitText(dashNameTxt, 13f, 17.5f, wrap: true);
             _mutDashDescText = CreateText("Desc", _mutDashCardObj.transform, "", 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(16f, -106f), new Vector2(256f, 108f), TextAlignmentOptions.TopLeft);
+                new Vector2(16f, -104f), new Vector2(256f, 110f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_mutDashDescText, 11f, 13.5f, wrap: true);
             var dashHint = CreateRectImage("Hint", _mutDashCardObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(236f, 34f),
                 new Color(0.07f, 0.24f, 0.22f, 0.92f), _glassPanelSprite);
             dashHint.type = Image.Type.Sliced;
             dashHint.rectTransform.pivot = new Vector2(0.5f, 0f);
-            BindLoc(CreateText("HintLbl", dashHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+            var dashHintLbl = BindLoc(CreateText("HintLbl", dashHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one), () => LocalizationManager.Get("mutagenic.dash_hint"));
+            ConfigureFitText(dashHintLbl, 10f, 12.5f);
 
             // Card 2: Vortice
             _mutVortexCardObj = CreateSciFiPanel("MutVortexCard", modal.transform,
@@ -3185,19 +3225,23 @@ namespace Primordia.UI
 
             CreateText("Key", _mutVortexCardObj.transform, "[2]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(16f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
-            _mutVortexLevelText = CreateText("Lvl", _mutVortexCardObj.transform, "NVL 1 → 2 / 10", 14.5f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
+            _mutVortexLevelText = CreateText("Lvl", _mutVortexCardObj.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
+            ConfigureFitText(_mutVortexLevelText, 11.5f, 14.5f);
             _mutVortexLevelText.rectTransform.pivot = new Vector2(1f, 1f);
-            BindLoc(CreateText("Name", _mutVortexCardObj.transform, "", 18f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -48f), new Vector2(260f, 48f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.vortex_title"));
+            var vortexNameTxt = BindLoc(CreateText("Name", _mutVortexCardObj.transform, "", 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(14f, -44f), new Vector2(260f, 54f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.vortex_title"));
+            ConfigureFitText(vortexNameTxt, 13f, 17.5f, wrap: true);
             _mutVortexDescText = CreateText("Desc", _mutVortexCardObj.transform, "", 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(16f, -106f), new Vector2(256f, 108f), TextAlignmentOptions.TopLeft);
+                new Vector2(16f, -104f), new Vector2(256f, 110f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_mutVortexDescText, 11f, 13.5f, wrap: true);
             var vortexHint = CreateRectImage("Hint", _mutVortexCardObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(236f, 34f),
                 new Color(0.24f, 0.08f, 0.28f, 0.92f), _glassPanelSprite);
             vortexHint.type = Image.Type.Sliced;
             vortexHint.rectTransform.pivot = new Vector2(0.5f, 0f);
-            BindLoc(CreateText("HintLbl", vortexHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+            var vortexHintLbl = BindLoc(CreateText("HintLbl", vortexHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one), () => LocalizationManager.Get("mutagenic.vortex_hint"));
+            ConfigureFitText(vortexHintLbl, 10f, 12.5f);
 
             // Card 3: Salto Sismico (Era III)
             _mutLeapCardObj = CreateSciFiPanel("MutLeapCard", modal.transform,
@@ -3210,19 +3254,23 @@ namespace Primordia.UI
 
             CreateText("Key", _mutLeapCardObj.transform, "[3]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(16f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
-            _mutLeapLevelText = CreateText("Lvl", _mutLeapCardObj.transform, "NVL 1 → 2 / 10", 14.5f, FontStyles.Bold, PrimordiaPalette.Hex("#A3E635"),
+            _mutLeapLevelText = CreateText("Lvl", _mutLeapCardObj.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.Hex("#A3E635"),
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
+            ConfigureFitText(_mutLeapLevelText, 11.5f, 14.5f);
             _mutLeapLevelText.rectTransform.pivot = new Vector2(1f, 1f);
-            BindLoc(CreateText("Name", _mutLeapCardObj.transform, "", 18f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -48f), new Vector2(260f, 48f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.leap_title"));
+            var leapNameTxt = BindLoc(CreateText("Name", _mutLeapCardObj.transform, "", 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(14f, -44f), new Vector2(260f, 54f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.leap_title"));
+            ConfigureFitText(leapNameTxt, 13f, 17.5f, wrap: true);
             _mutLeapDescText = CreateText("Desc", _mutLeapCardObj.transform, "", 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(16f, -106f), new Vector2(256f, 108f), TextAlignmentOptions.TopLeft);
+                new Vector2(16f, -104f), new Vector2(256f, 110f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_mutLeapDescText, 11f, 13.5f, wrap: true);
             var leapHint = CreateRectImage("Hint", _mutLeapCardObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(236f, 34f),
                 new Color(0.14f, 0.24f, 0.06f, 0.92f), _glassPanelSprite);
             leapHint.type = Image.Type.Sliced;
             leapHint.rectTransform.pivot = new Vector2(0.5f, 0f);
-            BindLoc(CreateText("HintLbl", leapHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+            var leapHintLbl = BindLoc(CreateText("HintLbl", leapHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one), () => LocalizationManager.Get("mutagenic.leap_hint"));
+            ConfigureFitText(leapHintLbl, 10f, 12.5f);
 
             _mutagenicChoiceScreen.SetActive(false);
         }
@@ -3452,14 +3500,16 @@ namespace Primordia.UI
             quitPauseBorder.color = PrimordiaPalette.PredatorCrimson;
             quitPauseBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.QuitGame());
 
-            BindLoc(CreateText("ConfirmTitle", _pauseConfirmGroup.transform, "", 20f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
+            var confirmTitle = BindLoc(CreateText("ConfirmTitle", _pauseConfirmGroup.transform, "", 20f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
                 new Vector2(0f, -64f), new Vector2(400f, 32f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("pause.confirm_title"));
-            BindLoc(CreateText("ConfirmBody", _pauseConfirmGroup.transform,
+            ConfigureFitText(confirmTitle, 15f, 20f);
+            var confirmBody = BindLoc(CreateText("ConfirmBody", _pauseConfirmGroup.transform,
                 "",
                 15f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(0f, -124f), new Vector2(380f, 64f), TextAlignmentOptions.Center,
+                new Vector2(0f, -124f), new Vector2(380f, 76f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("pause.confirm_body"));
+            ConfigureFitText(confirmBody, 12f, 15f, wrap: true);
 
             var yesResetBtn = CreateSciFiButton("ConfirmYesBtn", _pauseConfirmGroup.transform, LocalizationManager.Get("pause.confirm_yes"), 15f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 96f), new Vector2(300f, 46f),
@@ -3509,11 +3559,13 @@ namespace Primordia.UI
             _codexHeaderText = CreateText("BichopediaHeader", panel.transform, LocalizationManager.Format("codex.header", 1, BiologicalCodex.TotalCount),
                 22f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(28f, -18f), new Vector2(760f, 32f), TextAlignmentOptions.Left);
+            ConfigureFitText(_codexHeaderText, 16f, 22f);
 
-            BindLoc(CreateText("BichopediaSubtitle", panel.transform, "",
+            var codexSub = BindLoc(CreateText("BichopediaSubtitle", panel.transform, "",
                 13f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(28f, -48f), new Vector2(820f, 22f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("codex.subtitle"));
+            ConfigureFitText(codexSub, 10.5f, 13f);
 
             var closeBtn = CreateSciFiButton("BichopediaCloseBtn", panel.transform, LocalizationManager.Get("codex.close"), 14f,
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24f, -20f), new Vector2(184f, 40f),
@@ -3542,9 +3594,11 @@ namespace Primordia.UI
             {
                 BichopediaCategory cat = cats[c];
                 string title = BiologicalCodex.GetCategoryTitle(cat);
-                var tabBtn = CreateSciFiButton($"Tab_{cat}", panel.transform, title, 10.8f,
+                var tabBtn = CreateSciFiButton($"Tab_{cat}", panel.transform, title, 11f,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f + c * (tabW + tabGap), -78f), new Vector2(tabW, 38f),
                     out Image tBorder, out TextMeshProUGUI tLbl);
+                SetEdgeOffsets(tLbl.rectTransform, 10f, 2f, -6f, -2f);
+                ConfigureFitText(tLbl, 8.6f, 11f);
                 _bichopediaTabBorders[cat] = tBorder;
                 _bichopediaTabLabels[cat] = tLbl;
                 tabBtn.onClick.AddListener(() =>
@@ -3667,21 +3721,24 @@ namespace Primordia.UI
                     BuildGuideDiagram(entry.Id, guideStageRt, animNodes);
                 }
 
-                var hTxt = CreateText("Header", rowGo.transform, entry.Title, 16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                    new Vector2(textLeft, -12f), new Vector2(680f - textLeft, 24f), TextAlignmentOptions.Left);
+                var hTxt = CreateText("Header", rowGo.transform, entry.LocalizedTitle, 16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                    new Vector2(textLeft, -10f), new Vector2(722f - textLeft, 26f), TextAlignmentOptions.Left);
+                ConfigureFitText(hTxt, 11f, 16f, wrap: false, ellipsis: true);
 
                 var roleBg = CreateRectImage("RoleBadgeBg", rowGo.transform,
-                    new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-16f, -10f), new Vector2(360f, 26f),
+                    new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-16f, -9f), new Vector2(304f, 28f),
                     new Color(0.08f, 0.22f, 0.18f, 0.92f), _glassPanelSprite);
                 roleBg.type = Image.Type.Sliced;
                 roleBg.rectTransform.pivot = new Vector2(1f, 1f);
-                var roleTxt = CreateText("RoleText", roleBg.transform, "NUTRIENTE", 11.5f, FontStyles.Bold, PrimordiaPalette.RoleFood,
+                var roleTxt = CreateText("RoleText", roleBg.transform, LocalizationManager.Get("codex.role.food"), 11.5f, FontStyles.Bold, PrimordiaPalette.RoleFood,
                     Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+                SetEdgeOffsets(roleTxt.rectTransform, 8f, 2f, -8f, -2f);
+                ConfigureFitText(roleTxt, 9f, 11.5f);
 
-                var bTxt = CreateText("Body", rowGo.transform, entry.ScientificFact, 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                var bTxt = CreateText("Body", rowGo.transform, entry.LocalizedFact, 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                     Vector2.zero, Vector2.zero, TextAlignmentOptions.TopLeft, Vector2.zero, Vector2.one);
-                SetEdgeOffsets(bTxt.rectTransform, textLeft, 10f, -20f, -40f);
-                bTxt.textWrappingMode = TextWrappingModes.Normal;
+                SetEdgeOffsets(bTxt.rectTransform, textLeft, 10f, -20f, -42f);
+                ConfigureFitText(bTxt, 11f, 13.5f, wrap: true);
 
                 var rowUi = new CodexRowUI
                 {
@@ -3723,6 +3780,7 @@ namespace Primordia.UI
                 36f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(0f, -26f), new Vector2(720f, 44f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("demoend.title"));
+            ConfigureFitText(title, 26f, 36f);
             title.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             var sub = BindLoc(CreateText("DemoEndSub", modal.transform,
@@ -3730,13 +3788,15 @@ namespace Primordia.UI
                 16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(0f, -74f), new Vector2(720f, 26f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("demoend.subtitle"));
+            ConfigureFitText(sub, 12.5f, 16f);
             sub.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             var msg = BindLoc(CreateText("DemoEndMessage", modal.transform,
                 "",
                 15f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(0f, -110f), new Vector2(720f, 54f), TextAlignmentOptions.Center,
+                new Vector2(0f, -110f), new Vector2(720f, 60f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("demoend.message"));
+            ConfigureFitText(msg, 12f, 15f, wrap: true);
             msg.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             float[] statX = { -252f, -84f, 84f, 252f };
@@ -3749,10 +3809,12 @@ namespace Primordia.UI
                     out Image tBorder, pivot: new Vector2(0.5f, 1f));
                 tile.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.12f, 0.94f);
                 tBorder.color = PrimordiaPalette.UiAccentEmerald;
-                BindLoc(CreateText("Hdr", tile.transform, "", 11f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                var hdrTxt = BindLoc(CreateText("Hdr", tile.transform, "", 11f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
                     new Vector2(8f, -12f), new Vector2(140f, 20f), TextAlignmentOptions.Center), () => LocalizationManager.Get(sk));
+                ConfigureFitText(hdrTxt, 9f, 11f);
                 var valTxt = CreateText("Val", tile.transform, "--", 22f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                     new Vector2(8f, -40f), new Vector2(140f, 40f), TextAlignmentOptions.Center);
+                ConfigureFitText(valTxt, 13f, 22f);
                 if (s == 0) _demoStatTimeText = valTxt;
                 else if (s == 1) _demoStatLevelText = valTxt;
                 else if (s == 2) _demoStatCodexText = valTxt;
@@ -4237,7 +4299,7 @@ namespace Primordia.UI
 
         private void BuildFpsCounterOverlay(Transform parent)
         {
-            _fpsCounterText = CreateText("FpsCounterOverlay", parent, "60 FPS", 12.5f, FontStyles.Bold,
+            _fpsCounterText = CreateText("FpsCounterOverlay", parent, LocalizationManager.Format("options.fps_counter_val", 60), 12.5f, FontStyles.Bold,
                 new Color(0.68f, 0.88f, 0.90f, 0.72f),
                 new Vector2(-16f, -12f), new Vector2(108f, 22f), TextAlignmentOptions.Right,
                 new Vector2(1f, 1f), new Vector2(1f, 1f));
@@ -4372,6 +4434,7 @@ namespace Primordia.UI
                 var lbl = CreateText(name, host, "", 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
                     new Vector2(labelX, y), new Vector2(labelW, rowH), TextAlignmentOptions.Left,
                     new Vector2(0f, 1f), new Vector2(0f, 1f));
+                ConfigureFitText(lbl, 10.5f, 13.5f, wrap: true);
                 lbl.rectTransform.pivot = new Vector2(0f, 1f);
                 BindLoc(lbl, () => LocalizationManager.Get(locKey));
             }
@@ -4394,6 +4457,7 @@ namespace Primordia.UI
                 valPanel.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.11f, 0.84f);
                 valueText = CreateText(baseName + "Value", valPanel.transform, "-", 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                     Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+                ConfigureFitText(valueText, 11f, 13.5f);
 
                 nextBtn = CreateSciFiButton(baseName + "NextBtn", host, ">", 15f,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(ctrlX + ctrlW - 44f, y), new Vector2(44f, rowH),
@@ -4423,6 +4487,7 @@ namespace Primordia.UI
             _genLangInfoText = CreateText("GenLanguageInfo", _optionsGenGroup.transform, "", 12.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(ctrlX, -184f), new Vector2(ctrlW, 22f), TextAlignmentOptions.Center,
                 new Vector2(0f, 1f), new Vector2(0f, 1f));
+            ConfigureFitText(_genLangInfoText, 10f, 12.5f);
             _genLangInfoText.rectTransform.pivot = new Vector2(0f, 1f);
 
             _genReloadLangsBtn = CreateSciFiButton("GenReloadLangsBtn", _optionsGenGroup.transform, LocalizationManager.Get("options.reload_languages"), 13.5f,
@@ -4437,10 +4502,11 @@ namespace Primordia.UI
                 GraphicsSettingsManager.Instance?.ReloadLanguages();
             });
 
-            BindLoc(CreateText("GenReloadLangsSub", _optionsGenGroup.transform, "", 12f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+            var reloadSub = BindLoc(CreateText("GenReloadLangsSub", _optionsGenGroup.transform, "", 12f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(ctrlX, -270f), new Vector2(ctrlW, 22f), TextAlignmentOptions.Center,
-                new Vector2(0f, 1f), new Vector2(0f, 1f)), () => LocalizationManager.Get("options.reload_languages_sub"))
-                .rectTransform.pivot = new Vector2(0f, 1f);
+                new Vector2(0f, 1f), new Vector2(0f, 1f)), () => LocalizationManager.Get("options.reload_languages_sub"));
+            ConfigureFitText(reloadSub, 10f, 12f);
+            reloadSub.rectTransform.pivot = new Vector2(0f, 1f);
 
             // ---- PESTANA GRAFICOS ----
             // 1. Preset de Calidad
@@ -4582,6 +4648,7 @@ namespace Primordia.UI
                     13.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                     new Vector2(ctrlX + ctrlW - 64f, y), new Vector2(64f, rowH), TextAlignmentOptions.Right,
                     new Vector2(0f, 1f), new Vector2(0f, 1f));
+                ConfigureFitText(pctText, 11f, 13.5f);
                 pctText.rectTransform.pivot = new Vector2(0f, 1f);
             }
 
@@ -5033,7 +5100,23 @@ namespace Primordia.UI
 
             labelText = CreateText("Label", go.transform, label, fontSize, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            if (size.x <= 72f)
+                SetEdgeOffsets(labelText.rectTransform, 4f, 2f, -4f, -2f);
+            else
+                SetEdgeOffsets(labelText.rectTransform, 12f, 3f, -10f, -3f);
+            ConfigureFitText(labelText, Mathf.Max(8.8f, fontSize * 0.72f), fontSize, wrap: false);
             return btn;
+        }
+
+        private static void ConfigureFitText(TextMeshProUGUI tmp, float minSize, float maxSize, bool wrap = false, bool ellipsis = false)
+        {
+            if (tmp == null) return;
+            tmp.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+            tmp.enableAutoSizing = true;
+            tmp.fontSizeMin = minSize;
+            tmp.fontSizeMax = maxSize;
+            if (ellipsis && !wrap)
+                tmp.overflowMode = TextOverflowModes.Ellipsis;
         }
 
         private TextMeshProUGUI CreateText(string name, Transform parent, string text, float fontSize, FontStyles style, Color color,
@@ -5158,7 +5241,7 @@ namespace Primordia.UI
             out TextMeshProUGUI distText)
         {
             var obj = CreateSciFiPanel(name, parent,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(156f, 50f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(172f, 50f),
                 out borderImg, pivot: new Vector2(0.5f, 0.5f));
             bgImg = obj.GetComponent<Image>();
             bgImg.color = bgCol;
@@ -5179,7 +5262,8 @@ namespace Primordia.UI
             distText = CreateText("DistLabel", obj.transform, initialLabel,
                 15f, FontStyles.Bold, textCol,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            distText.textWrappingMode = TextWrappingModes.NoWrap;
+            SetEdgeOffsets(distText.rectTransform, 8f, 2f, -8f, -2f);
+            ConfigureFitText(distText, 10.5f, 15f);
             obj.SetActive(false);
             return obj;
         }
@@ -5232,18 +5316,19 @@ namespace Primordia.UI
                 _orgPreviewInertiaX = -delta.x * 2.2f;
             };
 
-            _myOrgSpeciesText = CreateText("OrgSpeciesLabel", _myOrganismPanel.transform, "COACERVADO · ERA I",
+            _myOrgSpeciesText = CreateText("OrgSpeciesLabel", _myOrganismPanel.transform, string.Empty,
                 16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(0f, -108f), new Vector2(540f, 26f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             _myOrgSpeciesText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            _myOrgSpeciesText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureFitText(_myOrgSpeciesText, 11.5f, 16f);
 
-            _myOrgLevelText = CreateText("OrgContinuousLevel", _myOrganismPanel.transform, "NVL 1 · Arrastra para rotar el modelo 3D",
+            _myOrgLevelText = CreateText("OrgContinuousLevel", _myOrganismPanel.transform, string.Empty,
                 13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(0f, -134f), new Vector2(460f, 22f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             _myOrgLevelText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            ConfigureFitText(_myOrgLevelText, 10f, 13f);
 
             // Mapa radial de 6 ramas pasivas (3 a izquierda, 3 a derecha) conectadas por filamentos al visor central
             _myOrgBranchNodes.Clear();
@@ -5285,17 +5370,14 @@ namespace Primordia.UI
                     out Image bBorder, pivot: new Vector2(0.5f, 0.5f));
                 cardGo.GetComponent<Image>().color = new Color(0.03f, 0.075f, 0.11f, 0.94f);
 
-                var bTitle = CreateText("BranchName", cardGo.transform, "RAMA", 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                var bTitle = CreateText("BranchName", cardGo.transform, string.Empty, 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                     new Vector2(12f, -8f), new Vector2(204f, 24f), TextAlignmentOptions.Left);
-                bTitle.textWrappingMode = TextWrappingModes.NoWrap;
-                bTitle.enableAutoSizing = true;
-                bTitle.fontSizeMin = 9.5f;
-                bTitle.fontSizeMax = 13.5f;
-                bTitle.overflowMode = TextOverflowModes.Ellipsis;
+                ConfigureFitText(bTitle, 9.5f, 13.5f, wrap: false, ellipsis: true);
 
                 var bLvlTag = CreateText("BranchLvlTag", cardGo.transform, "0 / 5", 13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                     new Vector2(-12f, -8f), new Vector2(48f, 24f), TextAlignmentOptions.Right,
                     new Vector2(1f, 1f), new Vector2(1f, 1f));
+                ConfigureFitText(bLvlTag, 10.5f, 13f);
                 bLvlTag.rectTransform.pivot = new Vector2(1f, 1f);
 
                 var nodeUi = new MyOrgBranchNodeUI
@@ -5317,7 +5399,7 @@ namespace Primordia.UI
 
                 nodeUi.statText = CreateText("BranchStat", cardGo.transform, "", 13f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
                     new Vector2(12f, -68f), new Vector2(264f, 24f), TextAlignmentOptions.Left);
-                nodeUi.statText.textWrappingMode = TextWrappingModes.NoWrap;
+                ConfigureFitText(nodeUi.statText, 10f, 13f);
 
                 _myOrgBranchNodes.Add(nodeUi);
             }
@@ -5327,12 +5409,18 @@ namespace Primordia.UI
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-248f, 16f), new Vector2(468f, 84f),
                 out _myOrgDashBorder, pivot: new Vector2(0.5f, 0f));
             _myOrgDashBorder.color = PrimordiaPalette.UiAccentEmerald;
-            _myOrgDashTitle = CreateText("DashTitle", _myOrgDashCard.transform, "IMPULSO FLAGELAR [SHIFT] · NVL 1/10",
-                14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                new Vector2(14f, -8f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
-            _myOrgDashStat = CreateText("DashStat", _myOrgDashCard.transform, "Velocidad e impulso frontal",
+            _myOrgDashTitle = CreateText("DashTitle", _myOrgDashCard.transform, string.Empty,
+                13.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
+            _myOrgDashTitle.rectTransform.pivot = new Vector2(0.5f, 1f);
+            SetEdgeOffsets(_myOrgDashTitle.rectTransform, 12f, -30f, -12f, -8f);
+            ConfigureFitText(_myOrgDashTitle, 9.2f, 13.5f);
+            _myOrgDashStat = CreateText("DashStat", _myOrgDashCard.transform, string.Empty,
                 12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -32f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
+            _myOrgDashStat.rectTransform.pivot = new Vector2(0.5f, 1f);
+            SetEdgeOffsets(_myOrgDashStat.rectTransform, 12f, -54f, -12f, -32f);
+            ConfigureFitText(_myOrgDashStat, 9.2f, 12.5f);
             var dashTrack = CreateRectImage("DashTrack", _myOrgDashCard.transform,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-28f, 8f),
                 new Color(0.05f, 0.13f, 0.16f, 0.95f), _solidSprite);
@@ -5349,12 +5437,18 @@ namespace Primordia.UI
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(248f, 16f), new Vector2(468f, 84f),
                 out _myOrgVortexBorder, pivot: new Vector2(0.5f, 0f));
             _myOrgVortexBorder.color = PrimordiaPalette.MedusaMagenta;
-            _myOrgVortexTitle = CreateText("VortexTitle", _myOrgVortexCard.transform, "VÓRTICE DE ABSORCIÓN [ESPACIO] · NVL 1/10",
-                14f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
-                new Vector2(14f, -8f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
-            _myOrgVortexStat = CreateText("VortexStat", _myOrgVortexCard.transform, "Espiral gravitatoria bioeléctrica",
+            _myOrgVortexTitle = CreateText("VortexTitle", _myOrgVortexCard.transform, string.Empty,
+                13.5f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
+            _myOrgVortexTitle.rectTransform.pivot = new Vector2(0.5f, 1f);
+            SetEdgeOffsets(_myOrgVortexTitle.rectTransform, 12f, -30f, -12f, -8f);
+            ConfigureFitText(_myOrgVortexTitle, 9.2f, 13.5f);
+            _myOrgVortexStat = CreateText("VortexStat", _myOrgVortexCard.transform, string.Empty,
                 12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -32f), new Vector2(440f, 22f), TextAlignmentOptions.Left);
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
+            _myOrgVortexStat.rectTransform.pivot = new Vector2(0.5f, 1f);
+            SetEdgeOffsets(_myOrgVortexStat.rectTransform, 12f, -54f, -12f, -32f);
+            ConfigureFitText(_myOrgVortexStat, 9.2f, 12.5f);
             var vTrack = CreateRectImage("VortexTrack", _myOrgVortexCard.transform,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-28f, 8f),
                 new Color(0.11f, 0.05f, 0.16f, 0.95f), _solidSprite);
@@ -5370,12 +5464,18 @@ namespace Primordia.UI
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(332f, 16f), new Vector2(314f, 84f),
                 out _myOrgLeapBorder, pivot: new Vector2(0.5f, 0f));
             _myOrgLeapBorder.color = PrimordiaPalette.Hex("#84CC16");
-            _myOrgLeapTitle = CreateText("LeapTitle", _myOrgLeapCard.transform, "SALTO ANFIBIO [E] · NVL 1/10",
+            _myOrgLeapTitle = CreateText("LeapTitle", _myOrgLeapCard.transform, string.Empty,
                 13.5f, FontStyles.Bold, PrimordiaPalette.Hex("#A3E635"),
-                new Vector2(12f, -8f), new Vector2(290f, 22f), TextAlignmentOptions.Left);
-            _myOrgLeapStat = CreateText("LeapStat", _myOrgLeapCard.transform, "Parábola sísmica anfibia",
-                12f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(12f, -32f), new Vector2(290f, 22f), TextAlignmentOptions.Left);
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
+            _myOrgLeapTitle.rectTransform.pivot = new Vector2(0.5f, 1f);
+            SetEdgeOffsets(_myOrgLeapTitle.rectTransform, 12f, -30f, -12f, -8f);
+            ConfigureFitText(_myOrgLeapTitle, 9.2f, 13.5f);
+            _myOrgLeapStat = CreateText("LeapStat", _myOrgLeapCard.transform, string.Empty,
+                12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
+            _myOrgLeapStat.rectTransform.pivot = new Vector2(0.5f, 1f);
+            SetEdgeOffsets(_myOrgLeapStat.rectTransform, 12f, -54f, -12f, -32f);
+            ConfigureFitText(_myOrgLeapStat, 9.2f, 12.5f);
             var lTrack = CreateRectImage("LeapTrack", _myOrgLeapCard.transform,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-24f, 8f),
                 new Color(0.08f, 0.14f, 0.05f, 0.95f), _solidSprite);
@@ -5715,7 +5815,7 @@ namespace Primordia.UI
         private void BuildTutorialOverlay(Transform parent)
         {
             _tutorialPanelObj = CreateSciFiPanel("TutorialDialoguePanel", parent,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(680f, 130f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(680f, 138f),
                 out _tutorialAccentBar, pivot: new Vector2(0.5f, 1f));
             _tutorialPanelObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.90f);
             _tutorialCanvasGroup = _tutorialPanelObj.AddComponent<CanvasGroup>();
@@ -5724,29 +5824,32 @@ namespace Primordia.UI
             _tutorialCanvasGroup.blocksRaycasts = true;
             _tutorialAccentBar.color = PrimordiaPalette.UiAccentCyan;
 
-            _tutorialStepTagText = CreateText("TutorialStepTag", _tutorialPanelObj.transform, "CALIBRACIÓN 1 / 5",
+            _tutorialStepTagText = CreateText("TutorialStepTag", _tutorialPanelObj.transform, string.Empty,
                 12f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(22f, -12f), new Vector2(260f, 20f), TextAlignmentOptions.Left);
+            ConfigureFitText(_tutorialStepTagText, 10f, 12f);
 
-            _tutorialTitleText = CreateText("TutorialTitle", _tutorialPanelObj.transform, "COACERVADO PRIMIGENIO",
+            _tutorialTitleText = CreateText("TutorialTitle", _tutorialPanelObj.transform, string.Empty,
                 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
                 new Vector2(22f, -32f), new Vector2(490f, 24f), TextAlignmentOptions.Left);
-            _tutorialTitleText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureFitText(_tutorialTitleText, 13.5f, 17.5f);
 
             _tutorialBodyText = CreateText("TutorialBody", _tutorialPanelObj.transform, string.Empty,
                 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(22f, -56f), new Vector2(636f, 38f), TextAlignmentOptions.TopLeft);
+                new Vector2(22f, -56f), new Vector2(636f, 44f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_tutorialBodyText, 11f, 13.5f, wrap: true);
 
             var objBg = CreateRectImage("TutorialObjectiveBg", _tutorialPanelObj.transform,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, Vector2.zero,
                 new Color(0.03f, 0.11f, 0.15f, 0.85f), _glassPanelSprite);
             objBg.type = Image.Type.Sliced;
             objBg.rectTransform.offsetMin = new Vector2(18f, 10f);
-            objBg.rectTransform.offsetMax = new Vector2(-18f, 36f);
+            objBg.rectTransform.offsetMax = new Vector2(-18f, 38f);
 
             _tutorialObjectiveText = CreateText("TutorialObjectiveText", objBg.transform, string.Empty,
                 13f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            ConfigureFitText(_tutorialObjectiveText, 10.5f, 13f);
 
             _tutorialSkipBtn = CreateSciFiButton("TutorialSkipBtn", _tutorialPanelObj.transform, LocalizationManager.Get("tutorial.skip"),
                 11.5f, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-16f, -10f), new Vector2(142f, 30f),
@@ -5805,31 +5908,34 @@ namespace Primordia.UI
             _spotlightBackdropBtn.onClick.AddListener(() => _spotlightContinueCallback?.Invoke());
 
             var card = CreateSciFiPanel("DiscoverySpotlightCard", _spotlightScreenObj.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(680f, 188f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(680f, 204f),
                 out _spotlightAccentBar, pivot: new Vector2(0.5f, 0f));
             card.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.94f);
             _spotlightAccentBar.color = PrimordiaPalette.UiAccentCyan;
 
-            BindLoc(CreateText("SpotlightTag", card.transform, "",
+            var spotTag = BindLoc(CreateText("SpotlightTag", card.transform, "",
                 12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(24f, -14f), new Vector2(400f, 20f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("spotlight.tag"));
+            ConfigureFitText(spotTag, 10f, 12f);
 
-            _spotlightTitleText = CreateText("SpotlightTitle", card.transform, "ELEMENTO",
+            _spotlightTitleText = CreateText("SpotlightTitle", card.transform, string.Empty,
                 21f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(24f, -36f), new Vector2(632f, 28f), TextAlignmentOptions.Left);
-            _spotlightTitleText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureFitText(_spotlightTitleText, 15f, 21f);
 
             _spotlightWhatItIsText = CreateText("SpotlightWhatItIs", card.transform, string.Empty,
                 14.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(24f, -68f), new Vector2(632f, 32f), TextAlignmentOptions.TopLeft);
+                new Vector2(24f, -68f), new Vector2(632f, 38f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_spotlightWhatItIsText, 11.5f, 14.5f, wrap: true);
 
             _spotlightWhatToDoText = CreateText("SpotlightWhatToDo", card.transform, string.Empty,
                 14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                new Vector2(24f, -100f), new Vector2(632f, 32f), TextAlignmentOptions.TopLeft);
+                new Vector2(24f, -108f), new Vector2(632f, 38f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_spotlightWhatToDoText, 11.5f, 14f, wrap: true);
 
             _spotlightContinueBtn = CreateSciFiButton("SpotlightContinueBtn", card.transform, LocalizationManager.Get("common.continue"),
-                14f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(310f, 38f),
+                14f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(330f, 38f),
                 out Image contBorder, out _spotlightContinueLabel);
             BindLoc(_spotlightContinueLabel, () => LocalizationManager.Get("common.continue"));
             _spotlightContinueBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
@@ -5891,22 +5997,23 @@ namespace Primordia.UI
             card.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.94f);
             _evolutionAccentBar.color = PrimordiaPalette.UiAccentCyan;
 
-            _evolutionHeaderText = CreateText("EvolutionHeader", card.transform, "NUEVA EVOLUCIÓN",
+            _evolutionHeaderText = CreateText("EvolutionHeader", card.transform, string.Empty,
                 13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(24f, -14f), new Vector2(662f, 22f), TextAlignmentOptions.Left);
-            _evolutionHeaderText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureFitText(_evolutionHeaderText, 11f, 13.5f);
 
-            _evolutionSpeciesText = CreateText("EvolutionSpecies", card.transform, "ESPECIE",
+            _evolutionSpeciesText = CreateText("EvolutionSpecies", card.transform, string.Empty,
                 23f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
                 new Vector2(24f, -38f), new Vector2(662f, 30f), TextAlignmentOptions.Left);
-            _evolutionSpeciesText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureFitText(_evolutionSpeciesText, 16f, 23f);
 
             _evolutionBenefitText = CreateText("EvolutionBenefit", card.transform, string.Empty,
                 14.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                 new Vector2(24f, -74f), new Vector2(662f, 52f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_evolutionBenefitText, 11.5f, 14.5f, wrap: true);
 
             _evolutionContinueBtn = CreateSciFiButton("EvolutionContinueBtn", card.transform, LocalizationManager.Get("common.continue"),
-                14f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(316f, 38f),
+                14f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(330f, 38f),
                 out Image contBorder, out _evolutionContinueLabel);
             BindLoc(_evolutionContinueLabel, () => LocalizationManager.Get("common.continue"));
             _evolutionContinueBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);

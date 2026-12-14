@@ -1921,7 +1921,8 @@ namespace Primordia.Gameplay
             if (!_leviathanNotifiedThisEra)
             {
                 _leviathanNotifiedThisEra = true;
-                LeviathanEntered?.Invoke("PRESENCIA COLOSAL DETECTADA · ORGANISMO DE SIGUIENTE ERA", prof.displayName);
+                string locName = GetLocalizedLeviathanName(act);
+                LeviathanEntered?.Invoke(Primordia.Core.LocalizationManager.Format("toast.leviathan_entered", locName), locName);
             }
             return true;
         }
@@ -3360,7 +3361,9 @@ namespace Primordia.Gameplay
             }
 
             PrimordiaAudio.Instance?.PlayLeviathanDuelRoar();
-            LeviathanDuelAnnouncement?.Invoke("¡DUELO DE LEVIATANES EN EL ECOSISTEMA!", "Dos colosos convergen para disputar el territorio. ¡Esquiva los escombros y aprovecha la biomasa!");
+            LeviathanDuelAnnouncement?.Invoke(
+                Primordia.Core.LocalizationManager.Get("duel.announce_title"),
+                Primordia.Core.LocalizationManager.Get("duel.announce_desc"));
             ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.duel_start"), PrimordiaPalette.PredatorCrimson);
             return true;
         }
