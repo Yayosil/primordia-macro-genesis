@@ -266,6 +266,8 @@ namespace Primordia.Visuals
                 _spotElapsed += dt;
                 float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_spotElapsed / _spotDuration));
                 Vector3 playerPivot = ResolveFollowTarget();
+                float targetEvoZoom = ComputeTargetEvolutionZoom();
+                _evolutionZoomMult = Mathf.Lerp(_evolutionZoomMult, targetEvoZoom, 1f - Mathf.Exp(-6.0f * dt));
                 float returnDist = Mathf.Lerp(_targetDistance, _tutorialCloseDist, _tutorialBlend01);
                 float returnPitch = Mathf.Lerp(Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), _tutorialClosePitch, _tutorialBlend01);
                 _smoothedPivot = Vector3.Lerp(_spotStartPivot, playerPivot, u);

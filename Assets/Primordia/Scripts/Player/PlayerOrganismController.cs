@@ -168,8 +168,23 @@ namespace Primordia.Player
         private Vector3? _debugMoveTarget;
         private float _silentProtectionTimer;
         private float _tutorialBoundsRadius;
+        private int _showcaseStageOverride = -1;
 
         public event System.Action DashTriggered;
+
+        public void SetEvolutionShowcaseStageOverride(int stageOverride)
+        {
+            _showcaseStageOverride = stageOverride;
+            ApplyProgressiveMorphology(0.05f);
+        }
+
+        public void TriggerEvolutionClimaxVisuals(int scaleIndex, int stageIndex)
+        {
+            _metamorphosisTimer = 0.65f;
+            Color flashTint = scaleIndex >= 2 ? PrimordiaPalette.S2AlgaeBio : PrimordiaPalette.S1BioCyan;
+            if (stageIndex >= 3) flashTint = PrimordiaPalette.Hex("#FFD166");
+            ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(transform.position, flashTint);
+        }
 
         public bool IsInToxicZone { get; private set; }
         public bool IsInLethalZone { get; private set; }
@@ -464,10 +479,10 @@ namespace Primordia.Player
 
         private void OnTaxonomicFormUnlocked(int scaleIndex, int stageIndex, string speciesName, string fact)
         {
-            _metamorphosisTimer = 0.65f;
-            Color flashTint = scaleIndex >= 2 ? PrimordiaPalette.S2AlgaeBio : PrimordiaPalette.S1BioCyan;
-            if (stageIndex >= 3) flashTint = PrimordiaPalette.Hex("#FFD166");
-            ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(transform.position, flashTint);
+            if (stageIndex >= 1 && Primordia.Core.EvolutionShowcaseController.Instance != null)
+                return;
+
+            TriggerEvolutionClimaxVisuals(scaleIndex, stageIndex);
             PrimordiaAudio.Instance?.PlayMetamorphosisFanfare();
         }
 
@@ -485,10 +500,13 @@ namespace Primordia.Player
 
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode != PrimordiaMode.Playing)
             {
-                ApplyProgressiveMorphology(Time.unscaledDeltaTime);
-                AnimateActiveSpecies(Time.unscaledDeltaTime);
+                float uDt = Time.unscaledDeltaTime;
+                if (_metamorphosisTimer > 0f)
+                    _metamorphosisTimer = Mathf.Max(0f, _metamorphosisTimer - uDt);
+                ApplyProgressiveMorphology(uDt);
+                AnimateActiveSpecies(uDt);
                 UpdateAbsorptionAuraVisual();
-                UpdateDiegeticArcs(Time.unscaledDeltaTime);
+                UpdateDiegeticArcs(uDt);
                 return;
             }
 
@@ -1466,7 +1484,9 @@ namespace Primordia.Player
             int metabolism = eco != null ? eco.MetabolismLevel : 0;
             int resistance = eco != null ? eco.ResistanceLevel : 0;
             bool highFlow = eco != null && eco.IsHighFlow;
-            int stage = eco != null ? eco.CurrentTaxonomicStage : 0;
+            int stage = _showcaseStageOverride >= 0
+                ? _showcaseStageOverride
+                : (eco != null ? eco.CurrentTaxonomicStage : 0);
 
             // Activar exclusivamente la forma taxonomica de la Era y etapa actual
             if (_lastActiveStage != stage)
@@ -1493,7 +1513,7 @@ namespace Primordia.Player
             // Escala global con Metabolismo + respiracion idle sutil + rebote suave Metamorfosis / Dash / Squash
             float eraScale = _activeScale >= 3 ? 1.24f : (_activeScale == 2 ? 1.18f : 1.0f);
             float idleFactor = 1f - Mathf.Clamp01(CurrentSpeed / 1.4f);
-            float idleBreath = 1f + Mathf.Sin(Time.time * 2.6f) * 0.032f * idleFactor;
+            float idleBreath = 1f + Mathf.Sin(Time.unscaledTime * 2.6f) * 0.032f * idleFactor;
             float targetBodyScale = eraScale * (1.0f + (metabolism / (float)EconomyManager.MaxPassiveBranchLevel) * 0.42f) * idleBreath;
             if (_metamorphosisTimer > 0f)
             {
@@ -1759,13 +1779,15 @@ namespace Primordia.Player
         private void AnimateActiveSpecies(float dt)
         {
             EconomyManager eco = EconomyManager.Instance;
-            int stage = eco != null ? eco.CurrentTaxonomicStage : 0;
+            int stage = _showcaseStageOverride >= 0
+                ? _showcaseStageOverride
+                : (eco != null ? eco.CurrentTaxonomicStage : 0);
             bool highFlow = eco != null && eco.IsHighFlow;
             float speedFactor = Mathf.Clamp01(CurrentSpeed / 10.0f);
             float turnEnergy = Mathf.Clamp01(Mathf.Abs(_smoothedAngularVel) / 140f);
             float turnBias = Mathf.Clamp(_smoothedAngularVel / 140f, -1f, 1f) * 8f;
             float combinedFactor = Mathf.Clamp01(speedFactor + turnEnergy * 0.45f);
-            float t = Time.time;
+            float t = Time.unscaledTime;
 
             if (_activeScale >= 3)
             {

@@ -19,7 +19,8 @@ namespace Primordia.Core
         LevelUpChoice = 4,
         MutagenicChoice = 5,
         DemoEnd = 6,
-        DiscoverySpotlight = 7
+        DiscoverySpotlight = 7,
+        EvolutionShowcase = 8
     }
 
     /// <summary>
@@ -48,6 +49,8 @@ namespace Primordia.Core
                 gameObject.AddComponent<TutorialDirector>();
             if (GetComponent<DiscoverySpotlightManager>() == null)
                 gameObject.AddComponent<DiscoverySpotlightManager>();
+            if (GetComponent<EvolutionShowcaseController>() == null)
+                gameObject.AddComponent<EvolutionShowcaseController>();
         }
 
         private void OnDestroy()
@@ -290,10 +293,33 @@ namespace Primordia.Core
             TutorialDirector.Instance?.OnGenesisStarted();
         }
 
-        public bool CanStartDiscoverySpotlight =>
+        public bool CanStartEvolutionShowcase =>
             Mode == PrimordiaMode.Playing
             && (TutorialDirector.Instance == null || !TutorialDirector.Instance.IsTutorialActive)
+            && (DiscoverySpotlightManager.Instance == null || !DiscoverySpotlightManager.Instance.IsActive)
             && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
+
+        public bool CanStartDiscoverySpotlight =>
+            Mode == PrimordiaMode.Playing
+            && (EvolutionShowcaseController.Instance == null || !EvolutionShowcaseController.Instance.HasPendingOrActive)
+            && (TutorialDirector.Instance == null || !TutorialDirector.Instance.IsTutorialActive)
+            && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
+
+        public void EnterEvolutionShowcase()
+        {
+            if (Mode != PrimordiaMode.Playing) return;
+            Mode = PrimordiaMode.EvolutionShowcase;
+            Time.timeScale = 0f;
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void ExitEvolutionShowcase()
+        {
+            if (Mode != PrimordiaMode.EvolutionShowcase) return;
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            ModeChanged?.Invoke(Mode);
+        }
 
         public void EnterDiscoverySpotlight()
         {
@@ -376,6 +402,7 @@ namespace Primordia.Core
             EcosystemEventManager.Instance?.RestoreMutagenicStep(0);
             TutorialDirector.Instance?.ResetForNewGame();
             DiscoverySpotlightManager.Instance?.ResetSeenDiscoveries();
+            EvolutionShowcaseController.Instance?.ResetForNewRun();
             _demoEndPending = false;
             Time.timeScale = 1f;
             Scene active = SceneManager.GetActiveScene();
