@@ -13,6 +13,7 @@ namespace Primordia.Audio
     {
         public static PrimordiaAudio Instance { get; private set; }
 
+        [Range(0f, 1f)] [SerializeField] private float masterVolume = 1.0f;
         [Range(0f, 1f)] [SerializeField] private float ambientVolume = 0.58f;
         [Range(0f, 1f)] [SerializeField] private float sfxVolume = 0.80f;
 
@@ -97,6 +98,7 @@ namespace Primordia.Audio
         private float _lastFootstepTime;
         private float _lastSkidTime;
 
+        public float MasterVolume => masterVolume;
         public float AmbientVolume => ambientVolume;
         public float SfxVolume => sfxVolume;
         public bool IsMuted => _muted;
@@ -124,6 +126,7 @@ namespace Primordia.Audio
 
         private void OnDestroy()
         {
+            AudioListener.volume = 1f;
             if (Instance == this)
                 Instance = null;
         }
@@ -137,6 +140,12 @@ namespace Primordia.Audio
         public void SetMuted(bool muted)
         {
             _muted = muted;
+            ApplyVolumes();
+        }
+
+        public void SetMasterVolume(float v)
+        {
+            masterVolume = Mathf.Clamp01(v);
             ApplyVolumes();
         }
 
@@ -155,6 +164,7 @@ namespace Primordia.Audio
         private void ApplyVolumes()
         {
             float muteFactor = _muted ? 0f : 1f;
+            AudioListener.volume = masterVolume * muteFactor;
             if (_ambientSource != null)
                 _ambientSource.volume = 0.26f * ambientVolume * muteFactor;
             if (_sfxSource != null)

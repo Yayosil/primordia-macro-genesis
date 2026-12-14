@@ -53,6 +53,24 @@ namespace Primordia.Visuals
         private float _dashFovTimer;
         private float _dashFovDuration = 0.34f;
 
+        private float _tutorialBlend01;
+        private float _tutorialCloseDist = 11.5f;
+        private float _tutorialClosePitch = 46f;
+
+        private enum SpotlightCamState { Inactive, Focusing, Holding, Returning }
+        private SpotlightCamState _spotState;
+        private Transform _spotTarget;
+        private Vector3 _spotTargetPos;
+        private Vector3 _spotStartPivot;
+        private float _spotStartDist;
+        private float _spotStartPitch;
+        private float _spotGoalDist;
+        private float _spotGoalPitch;
+        private float _spotElapsed;
+        private float _spotDuration;
+        private System.Action _spotReturnCallback;
+
+        public bool IsSpotlightCameraActive => _spotState != SpotlightCamState.Inactive;
         public float CurrentEvolutionZoomMultiplier => _evolutionZoomMult;
         public float LastAppliedShakeIntensity { get; private set; }
 
@@ -107,6 +125,60 @@ namespace Primordia.Visuals
             _transitionFovOffset = fovDelta;
         }
 
+        public void SetTutorialCameraBlend(float blend01, float closeDistance = 11.5f, float closePitch = 46f, bool snapImmediately = false)
+        {
+            _tutorialBlend01 = Mathf.Clamp01(blend01);
+            _tutorialCloseDist = closeDistance;
+            _tutorialClosePitch = closePitch;
+            if (snapImmediately)
+            {
+                _distance = Mathf.Lerp(_targetDistance, _tutorialCloseDist, _tutorialBlend01);
+                _pitch = Mathf.Lerp(Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), _tutorialClosePitch, _tutorialBlend01);
+                _smoothedPivot = ResolveFollowTarget();
+                if (orbitTarget != null)
+                    orbitTarget.position = _smoothedPivot;
+                ApplyTransform();
+            }
+        }
+
+        public void BeginSpotlightFocus(Transform target, Vector3 fallbackWorldPos, float focusDistance, float duration = 0.45f)
+        {
+            _spotStartPivot = _smoothedPivot;
+            _spotStartDist = _distance;
+            _spotStartPitch = _pitch;
+            _spotTarget = target;
+            _spotTargetPos = target != null ? target.position : fallbackWorldPos;
+            _spotGoalDist = Mathf.Clamp(focusDistance, 8.5f, 28f);
+            _spotGoalPitch = Mathf.Clamp(_pitch, 42f, 54f);
+            _spotElapsed = 0f;
+            _spotDuration = Mathf.Max(0.05f, duration);
+            _spotReturnCallback = null;
+            _spotState = SpotlightCamState.Focusing;
+        }
+
+        public void EndSpotlightFocus(float returnDuration = 0.35f, System.Action onReturned = null)
+        {
+            if (_spotState == SpotlightCamState.Inactive)
+            {
+                onReturned?.Invoke();
+                return;
+            }
+            _spotStartPivot = _smoothedPivot;
+            _spotStartDist = _distance;
+            _spotStartPitch = _pitch;
+            _spotElapsed = 0f;
+            _spotDuration = Mathf.Max(0.05f, returnDuration);
+            _spotReturnCallback = onReturned;
+            _spotState = SpotlightCamState.Returning;
+        }
+
+        public void CancelSpotlightImmediate()
+        {
+            _spotState = SpotlightCamState.Inactive;
+            _spotTarget = null;
+            _spotReturnCallback = null;
+        }
+
         public void AddCameraShake(float intensity, float duration = 0.24f)
         {
             if (intensity <= 0.001f) return;
@@ -133,6 +205,13 @@ namespace Primordia.Visuals
         private void LateUpdate()
         {
             float dt = Time.unscaledDeltaTime;
+
+            if (IsSpotlightCameraActive)
+            {
+                UpdateSpotlightCamera(dt);
+                return;
+            }
+
             HandleRotationAndZoom(dt);
 
             Vector3 desiredPivot = ResolveFollowTarget();
@@ -142,8 +221,10 @@ namespace Primordia.Visuals
 
             float k = 1f - Mathf.Exp(-damping * dt);
             _yaw = Mathf.LerpAngle(_yaw, _targetYaw, k);
-            _pitch = Mathf.Lerp(_pitch, Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), k);
-            _distance = Mathf.Lerp(_distance, _targetDistance, k);
+            float desiredPitch = Mathf.Lerp(Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), _tutorialClosePitch, _tutorialBlend01);
+            float desiredDistance = Mathf.Lerp(_targetDistance, _tutorialCloseDist, _tutorialBlend01);
+            _pitch = Mathf.Lerp(_pitch, desiredPitch, k);
+            _distance = Mathf.Lerp(_distance, desiredDistance, k);
 
             float targetEvoZoom = ComputeTargetEvolutionZoom();
             _evolutionZoomMult = Mathf.Lerp(_evolutionZoomMult, targetEvoZoom, 1f - Mathf.Exp(-2.2f * dt));
@@ -156,6 +237,53 @@ namespace Primordia.Visuals
             }
             if (_dashFovTimer > 0f)
                 _dashFovTimer = Mathf.Max(0f, _dashFovTimer - dt);
+
+            ApplyTransform();
+        }
+
+        private void UpdateSpotlightCamera(float dt)
+        {
+            if (_spotTarget != null)
+                _spotTargetPos = _spotTarget.position;
+
+            if (_spotState == SpotlightCamState.Focusing)
+            {
+                _spotElapsed += dt;
+                float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_spotElapsed / _spotDuration));
+                _smoothedPivot = Vector3.Lerp(_spotStartPivot, _spotTargetPos, u);
+                _distance = Mathf.Lerp(_spotStartDist, _spotGoalDist, u);
+                _pitch = Mathf.Lerp(_spotStartPitch, _spotGoalPitch, u);
+                if (_spotElapsed >= _spotDuration)
+                    _spotState = SpotlightCamState.Holding;
+            }
+            else if (_spotState == SpotlightCamState.Holding)
+            {
+                _smoothedPivot = Vector3.Lerp(_smoothedPivot, _spotTargetPos, 1f - Mathf.Exp(-10f * dt));
+                _distance = _spotGoalDist;
+            }
+            else if (_spotState == SpotlightCamState.Returning)
+            {
+                _spotElapsed += dt;
+                float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_spotElapsed / _spotDuration));
+                Vector3 playerPivot = ResolveFollowTarget();
+                float returnDist = Mathf.Lerp(_targetDistance, _tutorialCloseDist, _tutorialBlend01);
+                float returnPitch = Mathf.Lerp(Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), _tutorialClosePitch, _tutorialBlend01);
+                _smoothedPivot = Vector3.Lerp(_spotStartPivot, playerPivot, u);
+                _distance = Mathf.Lerp(_spotStartDist, returnDist, u);
+                _pitch = Mathf.Lerp(_spotStartPitch, returnPitch, u);
+
+                if (_spotElapsed >= _spotDuration)
+                {
+                    _spotState = SpotlightCamState.Inactive;
+                    _spotTarget = null;
+                    System.Action cb = _spotReturnCallback;
+                    _spotReturnCallback = null;
+                    cb?.Invoke();
+                }
+            }
+
+            if (orbitTarget != null)
+                orbitTarget.position = _smoothedPivot;
 
             ApplyTransform();
         }

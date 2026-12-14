@@ -123,6 +123,56 @@ namespace Primordia.UI
         private GameObject _pauseCodexGroup;
         private GameObject _bichopediaScreen;
         private GameObject _levelUpScreen;
+        private GameObject _graphicsScreen;
+
+        // Opciones (Graficos + Audio) y contador FPS
+        private TextMeshProUGUI _fpsCounterText;
+        private float _fpsAccumTime;
+        private int _fpsAccumFrames;
+        private bool _optionsAudioTabActive;
+        private bool _optionsSuppressSliderCb;
+        private GameObject _optionsGfxGroup;
+        private GameObject _optionsAudioGroup;
+        private Button _optionsTabGfxBtn;
+        private Image _optionsTabGfxBorder;
+        private Button _optionsTabAudioBtn;
+        private Image _optionsTabAudioBorder;
+        private readonly Button[] _gfxPresetBtns = new Button[3];
+        private readonly Image[] _gfxPresetBorders = new Image[3];
+        private Button _gfxScreenModePrevBtn;
+        private Button _gfxScreenModeNextBtn;
+        private TextMeshProUGUI _gfxScreenModeValueText;
+        private Button _gfxResPrevBtn;
+        private Button _gfxResNextBtn;
+        private TextMeshProUGUI _gfxResValueText;
+        private Button _gfxVsyncBtn;
+        private Image _gfxVsyncBorder;
+        private TextMeshProUGUI _gfxVsyncText;
+        private readonly Button[] _gfxFpsBtns = new Button[6];
+        private readonly Image[] _gfxFpsBorders = new Image[6];
+        private readonly TextMeshProUGUI[] _gfxFpsBtnTexts = new TextMeshProUGUI[6];
+        private readonly Button[] _gfxScaleBtns = new Button[4];
+        private readonly Image[] _gfxScaleBorders = new Image[4];
+        private Button _gfxBloomBtn;
+        private Image _gfxBloomBorder;
+        private TextMeshProUGUI _gfxBloomText;
+        private Button _gfxAmbientBtn;
+        private Image _gfxAmbientBorder;
+        private TextMeshProUGUI _gfxAmbientText;
+        private Button _gfxShowFpsBtn;
+        private Image _gfxShowFpsBorder;
+        private TextMeshProUGUI _gfxShowFpsText;
+        private Slider _audioMasterSlider;
+        private TextMeshProUGUI _audioMasterValText;
+        private Slider _audioAmbientSlider;
+        private TextMeshProUGUI _audioAmbientValText;
+        private Slider _audioSfxSlider;
+        private TextMeshProUGUI _audioSfxValText;
+        private Button _audioMuteBtn;
+        private Image _audioMuteBorder;
+        private TextMeshProUGUI _audioMuteText;
+
+        public bool IsGraphicsModalOpen => _graphicsScreen != null && _graphicsScreen.activeSelf;
 
         // Titulo
         private TextMeshProUGUI _startBtnText;
@@ -213,6 +263,11 @@ namespace Primordia.UI
         private Image _catalyticBannerBorder;
         private TextMeshProUGUI _catalyticBannerText;
         private Image _catalyticProgressFill;
+        private GameObject _catalyticCompassObj;
+        private Image _catalyticCompassBorder;
+        private RectTransform _catalyticArrowRt;
+        private Image _catalyticArrowImg;
+        private TextMeshProUGUI _catalyticDistText;
 
         private GameObject _duelBannerObj;
         private Image _duelBannerBorder;
@@ -247,7 +302,30 @@ namespace Primordia.UI
         private TextMeshProUGUI _milestoneToastTitle;
         private TextMeshProUGUI _milestoneToastDesc;
         private float _milestoneToastTimer;
+        private bool _currentToastIsMajor;
+        private float _nonCriticalBannerCooldown;
+        private const float NonCriticalBannerCooldownSeconds = 4.5f;
         private readonly Queue<QueuedToast> _toastQueue = new Queue<QueuedToast>();
+
+        // Tutorial interactivo y Discovery Spotlight (vidrio organico sin marcos 1px)
+        private GameObject _tutorialPanelObj;
+        private Image _tutorialAccentBar;
+        private TextMeshProUGUI _tutorialStepTagText;
+        private TextMeshProUGUI _tutorialTitleText;
+        private TextMeshProUGUI _tutorialBodyText;
+        private TextMeshProUGUI _tutorialObjectiveText;
+        private Button _tutorialSkipBtn;
+        private System.Action _tutorialSkipCallback;
+
+        private GameObject _spotlightScreenObj;
+        private Image _spotlightAccentBar;
+        private TextMeshProUGUI _spotlightTitleText;
+        private TextMeshProUGUI _spotlightWhatItIsText;
+        private TextMeshProUGUI _spotlightWhatToDoText;
+        private Button _spotlightContinueBtn;
+        private Button _spotlightBackdropBtn;
+        private TextMeshProUGUI _spotlightContinueLabel;
+        private System.Action _spotlightContinueCallback;
 
         private Button _expandScaleButton;
         private Image _expandBorderImage;
@@ -467,10 +545,17 @@ namespace Primordia.UI
             BiologicalCodex.CodexUpdated += RefreshCodexUI;
             BiologicalCodex.EntryDiscovered -= OnBichopediaEntryDiscovered;
             BiologicalCodex.EntryDiscovered += OnBichopediaEntryDiscovered;
+            if (GraphicsSettingsManager.Instance != null)
+            {
+                GraphicsSettingsManager.Instance.SettingsChanged -= RefreshGraphicsUI;
+                GraphicsSettingsManager.Instance.SettingsChanged += RefreshGraphicsUI;
+            }
         }
 
         private void Unsubscribe()
         {
+            if (GraphicsSettingsManager.Instance != null)
+                GraphicsSettingsManager.Instance.SettingsChanged -= RefreshGraphicsUI;
             if (PrimordiaGameController.Instance != null)
             {
                 PrimordiaGameController.Instance.ModeChanged -= RefreshMode;
@@ -597,6 +682,8 @@ namespace Primordia.UI
             UpdateCatalyticEnzymeUI();
             UpdateLeviathanDuelUI();
             UpdateEdgePulseFlash();
+            if (_nonCriticalBannerCooldown > 0f)
+                _nonCriticalBannerCooldown = Mathf.Max(0f, _nonCriticalBannerCooldown - Time.unscaledDeltaTime);
             UpdateMilestoneToast();
             LayoutTopBanners();
             UpdateFloatingPopups();
@@ -612,6 +699,8 @@ namespace Primordia.UI
                 float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.5f);
                 _expandBorderImage.color = Color.Lerp(PrimordiaPalette.UiAccentCyan, PrimordiaPalette.UiAccentEmerald, pulse);
             }
+
+            UpdateFpsCounterDisplay();
         }
 
         private void OnResourceCollectedPulse(double amount, Vector3 worldPos, int tier, bool isRare)
@@ -836,11 +925,24 @@ namespace Primordia.UI
             if (evt != null)
                 evt.GetActiveEventSlots(_eventSlotBuffer);
             bool hasEvent = _eventSlotBuffer.Count > 0;
+            bool showBanner = false;
+            if (hasEvent)
+            {
+                for (int i = 0; i < _eventSlotBuffer.Count; i++)
+                {
+                    string discId = EcosystemEventManager.GetDiscoveryIdForEvent(_eventSlotBuffer[i].Type);
+                    if (!DiscoverySpotlightManager.HasSeen(discId))
+                    {
+                        showBanner = true;
+                        break;
+                    }
+                }
+            }
 
             if (_eventBannerObj != null)
             {
-                _eventBannerObj.SetActive(hasEvent);
-                if (hasEvent)
+                _eventBannerObj.SetActive(showBanner);
+                if (showBanner)
                 {
                     if (_eventBannerText != null)
                         _eventBannerText.text = evt.ActiveEventBannerText;
@@ -954,10 +1056,6 @@ namespace Primordia.UI
         {
             _edgePulseTimer = 1.8f;
             _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
-            ShowCelebrationToast(
-                "¡DOBLE EVENTO EN EL ECOSISTEMA!",
-                "Dos fenómenos activos en sectores separados. ¡Aprovecha ambos antes de que desaparezcan!",
-                PrimordiaPalette.AnomalocarisGold);
         }
 
         private void OnCatalyticEnzymePickedUp(int mult, Vector3 worldPos)
@@ -967,24 +1065,92 @@ namespace Primordia.UI
 
         private void UpdateCatalyticEnzymeUI()
         {
-            if (_catalyticBannerObj == null) return;
             EconomyManager eco = EconomyManager.Instance;
-            bool active = eco != null && eco.IsCatalyticEnzymeActive;
-            if (_catalyticBannerObj.activeSelf != active)
-                _catalyticBannerObj.SetActive(active);
-            if (!active) return;
-
-            int sec = Mathf.CeilToInt(eco.CatalyticEnzymeRemaining);
-            int mins = sec / 60;
-            int remSec = sec % 60;
-            if (_catalyticBannerText != null)
-                _catalyticBannerText.text = $"ENZIMA CATALÍTICA · x{eco.CatalyticEnzymeMultiplier} BIOMASA · {mins}:{remSec:00}";
-            if (_catalyticProgressFill != null)
-                _catalyticProgressFill.fillAmount = Mathf.Clamp01(eco.CatalyticEnzymeRemaining / EconomyManager.CatalyticEnzymeDuration);
-            if (_catalyticBannerBorder != null)
+            if (_catalyticBannerObj != null)
             {
-                float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.5f);
-                _catalyticBannerBorder.color = Color.Lerp(PrimordiaPalette.Hex("#34F5B2"), PrimordiaPalette.AnomalocarisGold, p);
+                bool active = eco != null && eco.IsCatalyticEnzymeActive;
+                if (_catalyticBannerObj.activeSelf != active)
+                    _catalyticBannerObj.SetActive(active);
+                if (active)
+                {
+                    int sec = Mathf.CeilToInt(eco.CatalyticEnzymeRemaining);
+                    int mins = sec / 60;
+                    int remSec = sec % 60;
+                    if (_catalyticBannerText != null)
+                        _catalyticBannerText.text = $"ENZIMA CATALÍTICA · x{eco.CatalyticEnzymeMultiplier} BIOMASA · {mins}:{remSec:00}";
+                    if (_catalyticProgressFill != null)
+                        _catalyticProgressFill.fillAmount = Mathf.Clamp01(eco.CatalyticEnzymeRemaining / EconomyManager.CatalyticEnzymeDuration);
+                    if (_catalyticBannerBorder != null)
+                    {
+                        float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.5f);
+                        _catalyticBannerBorder.color = Color.Lerp(PrimordiaPalette.Hex("#34F5B2"), PrimordiaPalette.AnomalocarisGold, p);
+                    }
+                }
+            }
+
+            if (_catalyticCompassObj == null) return;
+            EcosystemEventManager evt = EcosystemEventManager.Instance;
+            bool hasEnzyme = evt != null && evt.HasActiveCatalyticEnzyme;
+            if (!hasEnzyme || _cam == null)
+            {
+                if (_catalyticCompassObj.activeSelf) _catalyticCompassObj.SetActive(false);
+                return;
+            }
+
+            Vector3 worldPos = evt.CatalyticEnzymeWorldPos;
+            Vector3 sp = _cam.WorldToScreenPoint(worldPos);
+            if (sp.z < 0f)
+            {
+                sp.x = Screen.width - sp.x;
+                sp.y = Screen.height - sp.y;
+            }
+
+            float minX = Screen.width * 0.06f;
+            float maxX = Screen.width * 0.94f;
+            float minY = Screen.height * 0.21f;
+            float maxY = Screen.height * 0.72f;
+            bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
+            if (onScreen)
+            {
+                _catalyticCompassObj.SetActive(false);
+                return;
+            }
+
+            _catalyticCompassObj.SetActive(true);
+            Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            Vector2 dir = new Vector2(sp.x, sp.y) - center;
+            if (dir.sqrMagnitude < 0.001f) dir = Vector2.up;
+            else dir.Normalize();
+
+            float tx = dir.x > 0.0001f ? (maxX - center.x) / dir.x : (dir.x < -0.0001f ? (minX - center.x) / dir.x : float.MaxValue);
+            float ty = dir.y > 0.0001f ? (maxY - center.y) / dir.y : (dir.y < -0.0001f ? (minY - center.y) / dir.y : float.MaxValue);
+            Vector2 edgePos = center + dir * Mathf.Min(tx, ty);
+            edgePos.x = Mathf.Clamp(edgePos.x, minX, maxX);
+            edgePos.y = Mathf.Clamp(edgePos.y, minY, maxY);
+
+            if (_offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf)
+            {
+                Vector3 op = _offscreenIndicatorObj.transform.position;
+                if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 70f)
+                    edgePos.y = Mathf.Clamp(edgePos.y + 72f, minY, maxY);
+            }
+
+            var rt = _catalyticCompassObj.GetComponent<RectTransform>();
+            rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
+            rt.localScale = Vector3.one * (1.0f + 0.08f * Mathf.Sin(Time.unscaledTime * 6.8f));
+
+            Color pulseCol = Color.Lerp(PrimordiaPalette.Hex("#34F5B2"), PrimordiaPalette.AnomalocarisGold, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.6f));
+            if (_catalyticCompassBorder != null) _catalyticCompassBorder.color = pulseCol;
+            if (_catalyticArrowRt != null)
+            {
+                _catalyticArrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+                _catalyticArrowRt.anchoredPosition = dir * 48f;
+            }
+            if (_catalyticArrowImg != null) _catalyticArrowImg.color = pulseCol;
+            if (_catalyticDistText != null && PlayerOrganismController.Instance != null)
+            {
+                float dist = Vector3.Distance(PlayerOrganismController.Instance.transform.position, worldPos);
+                _catalyticDistText.text = $"ENZIMA · {dist:0}m";
             }
         }
 
@@ -1081,7 +1247,11 @@ namespace Primordia.UI
         {
             _edgePulseTimer = 1.6f;
             _edgePulseColor = col;
-            ShowCelebrationToast(title, desc, col);
+            if (!string.IsNullOrEmpty(title) && title.Contains("FRENESÍ MUTAGÉNICO"))
+                return;
+            if (!string.IsNullOrEmpty(title) && title.Contains("ENZIMA CATALÍTICA") && DiscoverySpotlightManager.HasSeen("Pickup_CatalyticEnzyme"))
+                return;
+            ShowCelebrationToast(title, desc, col, isMajorMilestone: false);
         }
 
         private void OnMutagenicFrenzyChanged(bool active)
@@ -1093,7 +1263,8 @@ namespace Primordia.UI
                 ShowCelebrationToast(
                     "¡FRENESÍ MUTAGÉNICO ACTIVADO!",
                     "x5 Biomasa y XP + lluvia densa de nutrientes por 60 segundos.",
-                    PrimordiaPalette.AnomalocarisGold);
+                    PrimordiaPalette.AnomalocarisGold,
+                    isMajorMilestone: true);
             }
         }
 
@@ -1124,12 +1295,13 @@ namespace Primordia.UI
         {
             EcosystemEventManager evt = EcosystemEventManager.Instance;
             bool hasNucleus = evt != null && evt.HasActiveMutagenicNucleus;
+            bool showMutagenicBanner = hasNucleus && !DiscoverySpotlightManager.HasSeen("Pickup_MutagenicCore");
 
             if (_mutagenicBannerObj != null)
             {
-                if (_mutagenicBannerObj.activeSelf != hasNucleus)
-                    _mutagenicBannerObj.SetActive(hasNucleus);
-                if (hasNucleus)
+                if (_mutagenicBannerObj.activeSelf != showMutagenicBanner)
+                    _mutagenicBannerObj.SetActive(showMutagenicBanner);
+                if (showMutagenicBanner)
                 {
                     if (_mutagenicBannerText != null)
                         _mutagenicBannerText.text = evt.MutagenicBannerText;
@@ -1207,16 +1379,32 @@ namespace Primordia.UI
 
         private void LayoutTopBanners()
         {
+            bool nonCriticalSlotUsed = false;
             float y = -18f;
             y = PositionTopBanner(_lethalBannerObj, y);
             y = PositionTopBanner(_frenzyBannerObj, y);
-            y = PositionTopBanner(_catalyticBannerObj, y);
             y = PositionTopBanner(_duelBannerObj, y);
-            y = PositionTopBanner(_mutagenicBannerObj, y);
-            y = PositionTopBanner(_eventBannerObj, y);
-            y = PositionTopBanner(_milestoneToastObj, y);
+            y = PositionNonCriticalTopBanner(_catalyticBannerObj, y, ref nonCriticalSlotUsed);
+            y = PositionNonCriticalTopBanner(_mutagenicBannerObj, y, ref nonCriticalSlotUsed);
+            y = PositionNonCriticalTopBanner(_eventBannerObj, y, ref nonCriticalSlotUsed);
+            if (_currentToastIsMajor)
+                y = PositionTopBanner(_milestoneToastObj, y);
+            else
+                y = PositionNonCriticalTopBanner(_milestoneToastObj, y, ref nonCriticalSlotUsed);
             if (_transitionBannerText != null && _transitionBannerText.gameObject.activeSelf)
                 PositionTopBanner(_transitionBannerText.gameObject, y);
+        }
+
+        private static float PositionNonCriticalTopBanner(GameObject go, float curY, ref bool nonCriticalSlotUsed)
+        {
+            if (go == null || !go.activeSelf) return curY;
+            if (nonCriticalSlotUsed)
+            {
+                go.SetActive(false);
+                return curY;
+            }
+            nonCriticalSlotUsed = true;
+            return PositionTopBanner(go, curY);
         }
 
         private static float PositionTopBanner(GameObject go, float curY)
@@ -1266,7 +1454,8 @@ namespace Primordia.UI
             ShowCelebrationToast(
                 $"¡FELICIDADES! ACABAS DE COMPLETAR UNA RAMA EVOLUTIVA · {nameUp}",
                 "Dominio máximo (5/5) alcanzado: el potencial genético de esta línea ahora opera al 100%.",
-                Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentEmerald, 0.35f));
+                Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentEmerald, 0.35f),
+                isMajorMilestone: true);
         }
 
         private void OnTaxonomicFormUnlocked(int scaleIndex, int stageIndex, string speciesName, string scientificFact)
@@ -1279,13 +1468,15 @@ namespace Primordia.UI
                 ShowCelebrationToast(
                     "¡AHORA, ERES EL DEPREDADOR!",
                     "Ya puedes devorar a los depredadores del ecosistema",
-                    PrimordiaPalette.PredatorCrimson);
+                    PrimordiaPalette.PredatorCrimson,
+                    isMajorMilestone: true);
             }
 
             ShowCelebrationToast(
                 $"¡NUEVA ESPECIE EVOLUCIONADA: {speciesName.ToUpperInvariant()}!",
                 scientificFact,
-                stageIndex >= 3 ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentCyan);
+                stageIndex >= 3 ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentCyan,
+                isMajorMilestone: true);
         }
 
         private void OnMilestoneUnlocked(int milestoneIdx, string title, string pillDesc)
@@ -1294,13 +1485,35 @@ namespace Primordia.UI
             ShowCelebrationToast(
                 $"HITO EVOLUTIVO · {title}",
                 pillDesc,
-                milestoneIdx >= 4 ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentEmerald);
+                milestoneIdx >= 4 ? PrimordiaPalette.Hex("#FFD166") : PrimordiaPalette.UiAccentEmerald,
+                isMajorMilestone: false);
         }
 
-        private void ShowCelebrationToast(string title, string desc, Color borderCol)
+        private bool HasActiveNonCriticalTopBanner()
+        {
+            return (_catalyticBannerObj != null && _catalyticBannerObj.activeSelf)
+                || (_mutagenicBannerObj != null && _mutagenicBannerObj.activeSelf)
+                || (_eventBannerObj != null && _eventBannerObj.activeSelf)
+                || (_milestoneToastObj != null && _milestoneToastObj.activeSelf && !_currentToastIsMajor);
+        }
+
+        private void ShowCelebrationToast(string title, string desc, Color borderCol, bool isMajorMilestone = false)
         {
             if (_milestoneToastObj == null) return;
-            if (_milestoneToastObj.activeSelf)
+            if (!isMajorMilestone)
+            {
+                if (TutorialDirector.Instance != null && TutorialDirector.Instance.IsTutorialActive)
+                    return;
+                if (DiscoverySpotlightManager.Instance != null && DiscoverySpotlightManager.Instance.IsActive)
+                    return;
+                if (_nonCriticalBannerCooldown > 0f || _milestoneToastObj.activeSelf || HasActiveNonCriticalTopBanner())
+                    return;
+                _nonCriticalBannerCooldown = NonCriticalBannerCooldownSeconds;
+                PresentToastImmediate(title, desc, borderCol, isMajor: false);
+                return;
+            }
+
+            if (_milestoneToastObj.activeSelf && _currentToastIsMajor)
             {
                 foreach (var q in _toastQueue)
                     if (q.title == title) return;
@@ -1310,12 +1523,13 @@ namespace Primordia.UI
                     _toastQueue.Enqueue(new QueuedToast { title = title, desc = desc, accent = borderCol });
                 return;
             }
-            PresentToastImmediate(title, desc, borderCol);
+            PresentToastImmediate(title, desc, borderCol, isMajor: true);
         }
 
-        private void PresentToastImmediate(string title, string desc, Color borderCol)
+        private void PresentToastImmediate(string title, string desc, Color borderCol, bool isMajor)
         {
-            _milestoneToastTimer = 4.6f;
+            _currentToastIsMajor = isMajor;
+            _milestoneToastTimer = isMajor ? 4.6f : 4.2f;
             _milestoneToastObj.SetActive(true);
             if (_milestoneToastGroup != null) _milestoneToastGroup.alpha = 1f;
             if (_milestoneToastTitle != null)
@@ -1336,7 +1550,7 @@ namespace Primordia.UI
                 if (_toastQueue.Count > 0 && _milestoneToastObj != null)
                 {
                     QueuedToast next = _toastQueue.Dequeue();
-                    PresentToastImmediate(next.title, next.desc, next.accent);
+                    PresentToastImmediate(next.title, next.desc, next.accent, isMajor: true);
                 }
                 return;
             }
@@ -1348,10 +1562,13 @@ namespace Primordia.UI
                 if (_toastQueue.Count > 0)
                 {
                     QueuedToast next = _toastQueue.Dequeue();
-                    PresentToastImmediate(next.title, next.desc, next.accent);
+                    PresentToastImmediate(next.title, next.desc, next.accent, isMajor: true);
                 }
                 else
                 {
+                    if (!_currentToastIsMajor)
+                        _nonCriticalBannerCooldown = NonCriticalBannerCooldownSeconds;
+                    _currentToastIsMajor = false;
                     _milestoneToastObj.SetActive(false);
                 }
                 return;
@@ -1409,7 +1626,7 @@ namespace Primordia.UI
 
         private void OnPredatorDiscovered(string title, string fact)
         {
-            ShowCelebrationToast($"CÓDICE · NUEVO DEPREDADOR: {title.ToUpperInvariant()}", fact, PrimordiaPalette.PredatorCrimson);
+            // El primer encuentro con cada depredador usa DiscoverySpotlight y la insignia +N en Bichopedia.
         }
 
         private void OnPredatorToast(string text, Color color)
@@ -1704,10 +1921,14 @@ namespace Primordia.UI
             BuildTitleScreen(canvasGo.transform);
             BuildHudScreen(canvasGo.transform);
             BuildLevelUpScreen(canvasGo.transform);
+            BuildTutorialOverlay(canvasGo.transform);
             BuildMutagenicChoiceScreen(canvasGo.transform);
             BuildPauseScreen(canvasGo.transform);
             BuildBichopediaScreen(canvasGo.transform);
             BuildDemoEndScreen(canvasGo.transform);
+            BuildDiscoverySpotlightOverlay(canvasGo.transform);
+            BuildGraphicsScreen(canvasGo.transform);
+            BuildFpsCounterOverlay(canvasGo.transform);
         }
 
         private void BuildTitleScreen(Transform parent)
@@ -1733,6 +1954,13 @@ namespace Primordia.UI
                 PrimordiaAudio.Instance?.PlayUiClick();
                 PrimordiaGameController.Instance?.BeginGenesis();
             });
+
+            var titleGraphicsBtn = CreateSciFiButton("TitleGraphicsBtn", _titleScreen.transform, "OPCIONES", 14f,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-48f, -48f), new Vector2(192f, 46f),
+                out Image titleGfxBorder, out _);
+            titleGraphicsBtn.GetComponent<RectTransform>().pivot = new Vector2(1f, 1f);
+            titleGfxBorder.color = PrimordiaPalette.UiAccentCyan;
+            titleGraphicsBtn.onClick.AddListener(OpenGraphicsPanel);
 
             CreateText("ControlsHint", _titleScreen.transform,
                 "WASD / Clic Izq: Mover   ·   Shift: Impulso   ·   B: Bichopedia   ·   Q/E: Rotar   ·   Rueda: Zoom",
@@ -1950,6 +2178,10 @@ namespace Primordia.UI
                 new Color(0.03f, 0.08f, 0.11f, 0.94f), PrimordiaPalette.UiAccentCyan, "DETRITO · 32m", Color.white,
                 out _offscreen2Bg, out _offscreen2Border, out _offscreen2ArrowRt, out _offscreen2ArrowImg, out _offscreen2DistText);
 
+            _catalyticCompassObj = BuildCompassWidget("OffscreenCatalyticCompass", _hudScreen.transform,
+                new Color(0.03f, 0.11f, 0.09f, 0.94f), PrimordiaPalette.Hex("#34F5B2"), "ENZIMA · 18m", PrimordiaPalette.Hex("#34F5B2"),
+                out _, out _catalyticCompassBorder, out _catalyticArrowRt, out _catalyticArrowImg, out _catalyticDistText);
+
             // Banner Superior de Enzima Catalitica (x2 / x3 / x4 por 60s)
             _catalyticBannerObj = CreateSciFiPanel("CatalyticEnzymeBanner", _hudScreen.transform,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(580f, 52f),
@@ -2077,14 +2309,14 @@ namespace Primordia.UI
 
             // Overlay de Desarrollador oculto por defecto (exclusivo Editor/Development Build con F12)
             _devOverlayObj = CreateSciFiPanel("DevOverlayPanel", _hudScreen.transform,
-                Vector2.zero, Vector2.zero, new Vector2(28f, 120f), new Vector2(510f, 76f),
+                Vector2.zero, Vector2.zero, new Vector2(28f, 120f), new Vector2(676f, 76f),
                 out Image devBorder, pivot: Vector2.zero);
             _devOverlayObj.GetComponent<Image>().color = new Color(0.03f, 0.07f, 0.10f, 0.92f);
             devBorder.color = PrimordiaPalette.UiAccentAmber;
 
             CreateText("DevHeader", _devOverlayObj.transform,
-                "DEV [F12] · F2:Enz F3:Duelo F4:Núc F5:Lev F6:Pred F7/8/11:Ev F9/10:+Nvl", 10.5f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
-                new Vector2(10f, -6f), new Vector2(490f, 18f), TextAlignmentOptions.Left);
+                "DEV [F12] · F1:ResetTut/Disc F2:Enz F3:Duelo F4:Núc F5:Lev F6:Pred F7/8/11:Ev F9/10:+Nvl", 10.5f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
+                new Vector2(10f, -6f), new Vector2(656f, 18f), TextAlignmentOptions.Left);
 
             var b1 = CreateSciFiButton("InspectScale1Btn", _devOverlayObj.transform, "[1] ERA I", 12f,
                 Vector2.zero, Vector2.zero, new Vector2(10f, 10f), new Vector2(108f, 34f),
@@ -2112,6 +2344,13 @@ namespace Primordia.UI
                 PrimordiaAudio.Instance?.PlayUiClick();
                 PrimordiaGameController.Instance?.InspectScale(3);
             });
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var resetQaBtn = CreateSciFiButton("ResetTutDiscBtn", _devOverlayObj.transform, "RESET TUT/DISC [F1]", 11.5f,
+                Vector2.zero, Vector2.zero, new Vector2(358f, 10f), new Vector2(178f, 34f),
+                out Image resetQaBorder, out _);
+            resetQaBorder.color = PrimordiaPalette.UiAccentAmber;
+            resetQaBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ResetTutorialAndDiscoveriesDebug());
+#endif
             _devOverlayObj.SetActive(false);
 
             // Boton discreto de BICHOPEDIA justo encima en esquina inferior izquierda con indicador de novedad
@@ -2605,7 +2844,7 @@ namespace Primordia.UI
             scrim.color = new Color(0.02f, 0.04f, 0.06f, 0.80f);
 
             var modal = CreateSciFiPanel("PauseModal", _pauseScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 502f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 560f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modalBorder.color = PrimordiaPalette.UiAccentCyan;
 
@@ -2614,26 +2853,46 @@ namespace Primordia.UI
             _pauseConfirmGroup.SetActive(false);
 
             CreateText("PauseTitle", _pauseNormalGroup.transform, "SIMULACIÓN EN PAUSA", 22f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(0f, -26f), new Vector2(400f, 32f), TextAlignmentOptions.Center,
+                new Vector2(0f, -24f), new Vector2(400f, 32f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
 
             CreateText("AmbientLabel", _pauseNormalGroup.transform, "AMBIENTE SUBACUÁTICO", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(36f, -80f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
-            _ambientSlider = CreateSciFiSlider("AmbientSlider", _pauseNormalGroup.transform, new Vector2(36f, -106f), new Vector2(388f, 24f),
+                new Vector2(36f, -76f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
+            _ambientSlider = CreateSciFiSlider("AmbientSlider", _pauseNormalGroup.transform, new Vector2(36f, -102f), new Vector2(388f, 24f),
                 PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,
-                v => PrimordiaAudio.Instance?.SetAmbientVolume(v));
+                v =>
+                {
+                    if (_optionsSuppressSliderCb) return;
+                    if (GraphicsSettingsManager.Instance != null)
+                        GraphicsSettingsManager.Instance.SetAmbientVolume(v);
+                    else
+                        PrimordiaAudio.Instance?.SetAmbientVolume(v);
+                });
 
             CreateText("SfxLabel", _pauseNormalGroup.transform, "MÚSICA PENTATÓNICA Y EFECTOS", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(36f, -148f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
-            _sfxSlider = CreateSciFiSlider("SfxSlider", _pauseNormalGroup.transform, new Vector2(36f, -174f), new Vector2(388f, 24f),
+                new Vector2(36f, -144f), new Vector2(380f, 22f), TextAlignmentOptions.Left);
+            _sfxSlider = CreateSciFiSlider("SfxSlider", _pauseNormalGroup.transform, new Vector2(36f, -170f), new Vector2(388f, 24f),
                 PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.SfxVolume : 0.80f,
-                v => PrimordiaAudio.Instance?.SetSfxVolume(v));
+                v =>
+                {
+                    if (_optionsSuppressSliderCb) return;
+                    if (GraphicsSettingsManager.Instance != null)
+                        GraphicsSettingsManager.Instance.SetSfxVolume(v);
+                    else
+                        PrimordiaAudio.Instance?.SetSfxVolume(v);
+                });
 
             var codexBtn = CreateSciFiButton("CodexBtn", _pauseNormalGroup.transform, "BICHOPEDIA (1/25)", 15f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 206f), new Vector2(310f, 46f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 260f), new Vector2(310f, 46f),
                 out Image codexBorder, out _codexBtnLabel);
             codexBorder.color = PrimordiaPalette.UiAccentEmerald;
             codexBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.OpenBichopedia(true));
+
+            var pauseGraphicsBtn = CreateSciFiButton("PauseGraphicsBtn", _pauseNormalGroup.transform, "OPCIONES", 15f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 204f), new Vector2(310f, 46f),
+                out Image pauseGfxBorder, out _);
+            pauseGfxBorder.color = PrimordiaPalette.UiAccentCyan;
+            pauseGraphicsBtn.onClick.AddListener(OpenGraphicsPanel);
 
             var resumeBtn = CreateSciFiButton("ResumeBtn", _pauseNormalGroup.transform, "REANUDAR", 15f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 148f), new Vector2(310f, 46f),
@@ -3414,20 +3673,474 @@ namespace Primordia.UI
             }
 
             if (mode == PrimordiaMode.Playing && !_era1AbilityNotified)
-            {
                 _era1AbilityNotified = true;
-                int curScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
-                if (curScale == 1)
-                {
-                    ShowCelebrationToast(
-                        "NUEVA HABILIDAD ADQUIRIDA: IMPULSO FLAGELAR [SHIFT]",
-                        "Estela hidrodinámica potenciable con Núcleos Mutagénicos; al evolucionar genera proa capaz de empujar depredadores.",
-                        PrimordiaPalette.UiAccentEmerald);
-                }
+
+            if (_tutorialPanelObj != null)
+            {
+                bool showTut = TutorialDirector.Instance != null && TutorialDirector.Instance.IsTutorialActive
+                    && (mode == PrimordiaMode.Playing || mode == PrimordiaMode.LevelUpChoice);
+                if (_tutorialPanelObj.activeSelf != showTut && !showTut)
+                    _tutorialPanelObj.SetActive(false);
             }
 
             if (_startBtnText != null && mode == PrimordiaMode.Title)
                 _startBtnText.text = SaveSystem.HasSaveFile() ? "CONTINUAR GÉNESIS" : "INICIAR GÉNESIS";
+
+            if (_graphicsScreen != null && mode != PrimordiaMode.Title && mode != PrimordiaMode.Paused)
+                _graphicsScreen.SetActive(false);
+        }
+
+        private void BuildFpsCounterOverlay(Transform parent)
+        {
+            _fpsCounterText = CreateText("FpsCounterOverlay", parent, "60 FPS", 12.5f, FontStyles.Bold,
+                new Color(0.68f, 0.88f, 0.90f, 0.72f),
+                new Vector2(-16f, -12f), new Vector2(108f, 22f), TextAlignmentOptions.Right,
+                new Vector2(1f, 1f), new Vector2(1f, 1f));
+            _fpsCounterText.rectTransform.pivot = new Vector2(1f, 1f);
+            _fpsCounterText.raycastTarget = false;
+            bool show = GraphicsSettingsManager.Instance != null && GraphicsSettingsManager.Instance.ShowFpsCounter;
+            _fpsCounterText.gameObject.SetActive(show);
+        }
+
+        private void UpdateFpsCounterDisplay()
+        {
+            if (_fpsCounterText == null) return;
+            GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+            bool show = gsm != null && gsm.ShowFpsCounter;
+            if (_fpsCounterText.gameObject.activeSelf != show)
+            {
+                _fpsCounterText.gameObject.SetActive(show);
+                _fpsAccumTime = 0f;
+                _fpsAccumFrames = 0;
+            }
+            if (!show) return;
+
+            _fpsAccumTime += Time.unscaledDeltaTime;
+            _fpsAccumFrames++;
+            if (_fpsAccumTime >= 0.35f)
+            {
+                int fps = Mathf.RoundToInt(_fpsAccumFrames / Mathf.Max(0.001f, _fpsAccumTime));
+                _fpsCounterText.text = $"{fps} FPS";
+                _fpsAccumTime = 0f;
+                _fpsAccumFrames = 0;
+            }
+        }
+
+        public void OpenGraphicsPanel() => OpenOptionsPanel(false);
+
+        public void OpenOptionsPanel(bool openAudioTab = false)
+        {
+            if (_graphicsScreen == null) return;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            SelectOptionsTab(openAudioTab, playAudio: false);
+            RefreshGraphicsUI();
+            _graphicsScreen.SetActive(true);
+        }
+
+        public void SelectOptionsTab(bool audioTab, bool playAudio = true)
+        {
+            _optionsAudioTabActive = audioTab;
+            if (playAudio) PrimordiaAudio.Instance?.PlayUiClick();
+            if (_optionsGfxGroup != null) _optionsGfxGroup.SetActive(!audioTab);
+            if (_optionsAudioGroup != null) _optionsAudioGroup.SetActive(audioTab);
+            if (_optionsTabGfxBtn != null)
+                _optionsTabGfxBtn.GetComponent<Image>().color = !audioTab ? PrimordiaPalette.UiPanelBgStrong : PrimordiaPalette.UiButtonNormal;
+            if (_optionsTabGfxBorder != null)
+                _optionsTabGfxBorder.color = !audioTab ? PrimordiaPalette.UiAccentCyan : new Color(0.24f, 0.36f, 0.42f, 0.45f);
+            if (_optionsTabAudioBtn != null)
+                _optionsTabAudioBtn.GetComponent<Image>().color = audioTab ? PrimordiaPalette.UiPanelBgStrong : PrimordiaPalette.UiButtonNormal;
+            if (_optionsTabAudioBorder != null)
+                _optionsTabAudioBorder.color = audioTab ? PrimordiaPalette.UiAccentEmerald : new Color(0.24f, 0.36f, 0.42f, 0.45f);
+            RefreshGraphicsUI();
+        }
+
+        public void CloseGraphicsPanel()
+        {
+            if (_graphicsScreen == null || !_graphicsScreen.activeSelf) return;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            _graphicsScreen.SetActive(false);
+        }
+
+        private void BuildGraphicsScreen(Transform parent)
+        {
+            _graphicsScreen = CreateFullscreenLayer("GraphicsScreen", parent);
+            var scrim = _graphicsScreen.AddComponent<Image>();
+            scrim.sprite = _solidSprite;
+            scrim.color = new Color(0.02f, 0.04f, 0.06f, 0.82f);
+
+            var modal = CreateSciFiPanel("GraphicsModal", _graphicsScreen.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 650f),
+                out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
+            modalBorder.color = PrimordiaPalette.UiAccentCyan;
+
+            CreateText("GraphicsTitle", modal.transform, "OPCIONES", 23f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(0f, -20f), new Vector2(700f, 30f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+
+            _optionsTabGfxBtn = CreateSciFiButton("OptionsTabGfxBtn", modal.transform, "GRÁFICOS", 14.5f,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-120f, -58f), new Vector2(216f, 38f),
+                out _optionsTabGfxBorder, out _);
+            _optionsTabGfxBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
+            _optionsTabGfxBtn.onClick.AddListener(() => SelectOptionsTab(false));
+
+            _optionsTabAudioBtn = CreateSciFiButton("OptionsTabAudioBtn", modal.transform, "AUDIO", 14.5f,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(120f, -58f), new Vector2(216f, 38f),
+                out _optionsTabAudioBorder, out _);
+            _optionsTabAudioBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
+            _optionsTabAudioBtn.onClick.AddListener(() => SelectOptionsTab(true));
+
+            _optionsGfxGroup = CreateFullscreenLayer("OptionsGraphicsGroup", modal.transform);
+            _optionsAudioGroup = CreateFullscreenLayer("OptionsAudioGroup", modal.transform);
+
+            const float labelX = 34f;
+            const float labelW = 266f;
+            const float ctrlX = 316f;
+            const float ctrlW = 410f;
+            const float rowH = 38f;
+            float rowY = -114f;
+            const float stepY = 48f;
+
+            void AddRowLabel(Transform host, string name, string caption, float y)
+            {
+                var lbl = CreateText(name, host, caption, 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(labelX, y), new Vector2(labelW, rowH), TextAlignmentOptions.Left,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f));
+                lbl.rectTransform.pivot = new Vector2(0f, 1f);
+            }
+
+            void AddStepperRow(Transform host, string baseName, string caption, float y,
+                out Button prevBtn, out Button nextBtn, out TextMeshProUGUI valueText,
+                UnityEngine.Events.UnityAction onPrev, UnityEngine.Events.UnityAction onNext)
+            {
+                AddRowLabel(host, baseName + "Label", caption, y);
+
+                prevBtn = CreateSciFiButton(baseName + "PrevBtn", host, "<", 15f,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(ctrlX, y), new Vector2(44f, rowH),
+                    out _, out _);
+                prevBtn.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+                prevBtn.onClick.AddListener(() => { PrimordiaAudio.Instance?.PlayUiClick(); onPrev?.Invoke(); });
+
+                var valPanel = CreateSciFiPanel(baseName + "ValueBg", host,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(ctrlX + 50f, y), new Vector2(ctrlW - 100f, rowH),
+                    out _, pivot: new Vector2(0f, 1f));
+                valPanel.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.11f, 0.84f);
+                valueText = CreateText(baseName + "Value", valPanel.transform, "-", 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+
+                nextBtn = CreateSciFiButton(baseName + "NextBtn", host, ">", 15f,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(ctrlX + ctrlW - 44f, y), new Vector2(44f, rowH),
+                    out _, out _);
+                nextBtn.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+                nextBtn.onClick.AddListener(() => { PrimordiaAudio.Instance?.PlayUiClick(); onNext?.Invoke(); });
+            }
+
+            void AddToggleRow(Transform host, string baseName, string caption, float y,
+                out Button btn, out Image border, out TextMeshProUGUI label,
+                UnityEngine.Events.UnityAction onClick)
+            {
+                AddRowLabel(host, baseName + "Label", caption, y);
+                btn = CreateSciFiButton(baseName + "Btn", host, "ACTIVADO", 13.5f,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(ctrlX, y), new Vector2(ctrlW, rowH),
+                    out border, out label);
+                btn.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+                btn.onClick.AddListener(() => { PrimordiaAudio.Instance?.PlayUiClick(); onClick?.Invoke(); });
+            }
+
+            // ---- PESTANA GRAFICOS ----
+            // 1. Preset de Calidad
+            AddRowLabel(_optionsGfxGroup.transform, "GfxPresetLabel", "PRESET DE CALIDAD", rowY);
+            string[] presetNames = { "BAJO", "MEDIO", "ALTO" };
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = i;
+                float bw = 131f;
+                float bx = ctrlX + i * (bw + 8.5f);
+                _gfxPresetBtns[i] = CreateSciFiButton($"GfxPresetBtn_{presetNames[i]}", _optionsGfxGroup.transform, presetNames[i], 13.5f,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(bx, rowY), new Vector2(bw, rowH),
+                    out _gfxPresetBorders[i], out _);
+                _gfxPresetBtns[i].GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+                _gfxPresetBtns[i].onClick.AddListener(() =>
+                {
+                    PrimordiaAudio.Instance?.PlayUiClick();
+                    GraphicsSettingsManager.Instance?.SetQualityPreset((QualityPreset)idx);
+                });
+            }
+            rowY -= stepY;
+
+            // 2. Modo de Pantalla
+            AddStepperRow(_optionsGfxGroup.transform, "GfxScreenMode", "MODO DE PANTALLA", rowY,
+                out _gfxScreenModePrevBtn, out _gfxScreenModeNextBtn, out _gfxScreenModeValueText,
+                () => StepDisplayScreenMode(-1), () => StepDisplayScreenMode(1));
+            rowY -= stepY;
+
+            // 3. Resolucion
+            AddStepperRow(_optionsGfxGroup.transform, "GfxResolution", "RESOLUCIÓN", rowY,
+                out _gfxResPrevBtn, out _gfxResNextBtn, out _gfxResValueText,
+                () => StepResolution(-1), () => StepResolution(1));
+            rowY -= stepY;
+
+            // 4. VSync
+            AddToggleRow(_optionsGfxGroup.transform, "GfxVsync", "VSYNC (SINCRONÍA VERTICAL)", rowY,
+                out _gfxVsyncBtn, out _gfxVsyncBorder, out _gfxVsyncText,
+                () =>
+                {
+                    GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+                    if (gsm != null) gsm.SetVSync(!gsm.VSyncEnabled);
+                });
+            rowY -= stepY;
+
+            // 5. Limite de FPS directo (6 botones siempre activos; clic en limite apaga VSync automaticamente)
+            AddRowLabel(_optionsGfxGroup.transform, "GfxFpsLabel", "LÍMITE DE FPS", rowY);
+            string[] fpsLabels = { "30", "60", "90", "120", "144", "ILIM." };
+            int[] fpsOpts = GraphicsSettingsManager.FpsOptions;
+            for (int i = 0; i < fpsOpts.Length; i++)
+            {
+                int val = fpsOpts[i];
+                string tag = val < 0 ? "UNLIM" : val.ToString(CultureInfo.InvariantCulture);
+                float fw = i == 1 ? 66f : 63f;
+                float fx = ctrlX + i * 69f;
+                _gfxFpsBtns[i] = CreateSciFiButton($"GfxFpsBtn_{tag}", _optionsGfxGroup.transform, fpsLabels[i], 12.5f,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(fx, rowY), new Vector2(fw, rowH),
+                    out _gfxFpsBorders[i], out _gfxFpsBtnTexts[i]);
+                _gfxFpsBtns[i].GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+                _gfxFpsBtns[i].onClick.AddListener(() =>
+                {
+                    PrimordiaAudio.Instance?.PlayUiClick();
+                    GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+                    if (gsm != null)
+                    {
+                        if (gsm.VSyncEnabled && val < 0)
+                            gsm.SetVSync(false, save: false);
+                        gsm.SetFpsLimit(val);
+                    }
+                });
+            }
+            rowY -= stepY;
+
+            // 6. Escala de Render
+            AddRowLabel(_optionsGfxGroup.transform, "GfxRenderScaleLabel", "ESCALA DE RENDER", rowY);
+            string[] scaleLabels = { "70%", "80%", "90%", "100%" };
+            for (int i = 0; i < 4; i++)
+            {
+                int idx = i;
+                float sw = 97f;
+                float sx = ctrlX + i * (sw + 7.3f);
+                _gfxScaleBtns[i] = CreateSciFiButton($"GfxScaleBtn_{scaleLabels[i]}", _optionsGfxGroup.transform, scaleLabels[i], 13f,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(sx, rowY), new Vector2(sw, rowH),
+                    out _gfxScaleBorders[i], out _);
+                _gfxScaleBtns[i].GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+                _gfxScaleBtns[i].onClick.AddListener(() =>
+                {
+                    PrimordiaAudio.Instance?.PlayUiClick();
+                    float val = GraphicsSettingsManager.RenderScaleOptions[idx];
+                    GraphicsSettingsManager.Instance?.SetRenderScale(val);
+                });
+            }
+            rowY -= stepY;
+
+            // 7. Bloom
+            AddToggleRow(_optionsGfxGroup.transform, "GfxBloom", "BLOOM BIOLUMINISCENTE", rowY,
+                out _gfxBloomBtn, out _gfxBloomBorder, out _gfxBloomText,
+                () =>
+                {
+                    GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+                    if (gsm != null) gsm.SetBloomEnabled(!gsm.BloomEnabled);
+                });
+            rowY -= stepY;
+
+            // 8. Fauna/Particulas Ambientales
+            AddToggleRow(_optionsGfxGroup.transform, "GfxAmbientFx", "FAUNA Y PARTÍCULAS AMBIENTALES", rowY,
+                out _gfxAmbientBtn, out _gfxAmbientBorder, out _gfxAmbientText,
+                () =>
+                {
+                    GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+                    if (gsm != null) gsm.SetAmbientFxHigh(!gsm.AmbientFxHigh);
+                });
+            rowY -= stepY;
+
+            // 9. Mostrar FPS
+            AddToggleRow(_optionsGfxGroup.transform, "GfxShowFps", "MOSTRAR CONTADOR FPS", rowY,
+                out _gfxShowFpsBtn, out _gfxShowFpsBorder, out _gfxShowFpsText,
+                () =>
+                {
+                    GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+                    if (gsm != null) gsm.SetShowFpsCounter(!gsm.ShowFpsCounter);
+                });
+
+            // ---- PESTANA AUDIO ----
+            void AddAudioSliderRow(string baseName, string caption, float y, float initVal,
+                out Slider slider, out TextMeshProUGUI pctText, UnityEngine.Events.UnityAction<float> onVal)
+            {
+                AddRowLabel(_optionsAudioGroup.transform, baseName + "Label", caption, y);
+                slider = CreateSciFiSlider(baseName + "Slider", _optionsAudioGroup.transform,
+                    new Vector2(ctrlX, y - 7f), new Vector2(ctrlW - 74f, 24f), initVal,
+                    v =>
+                    {
+                        if (_optionsSuppressSliderCb) return;
+                        onVal?.Invoke(v);
+                    });
+                pctText = CreateText(baseName + "Pct", _optionsAudioGroup.transform, $"{Mathf.RoundToInt(initVal * 100f)}%",
+                    13.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                    new Vector2(ctrlX + ctrlW - 64f, y), new Vector2(64f, rowH), TextAlignmentOptions.Right,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f));
+                pctText.rectTransform.pivot = new Vector2(0f, 1f);
+            }
+
+            float audioY = -138f;
+            float masterInit = GraphicsSettingsManager.Instance != null ? GraphicsSettingsManager.Instance.MasterVolume : 1f;
+            float ambInit = GraphicsSettingsManager.Instance != null ? GraphicsSettingsManager.Instance.AmbientVolume : 0.58f;
+            float sfxInit = GraphicsSettingsManager.Instance != null ? GraphicsSettingsManager.Instance.SfxVolume : 0.80f;
+
+            AddAudioSliderRow("AudioMaster", "VOLUMEN GENERAL (MASTER)", audioY, masterInit,
+                out _audioMasterSlider, out _audioMasterValText,
+                v => GraphicsSettingsManager.Instance?.SetMasterVolume(v));
+            audioY -= 66f;
+
+            AddAudioSliderRow("AudioAmbient", "VOLUMEN AMBIENTE / MÚSICA", audioY, ambInit,
+                out _audioAmbientSlider, out _audioAmbientValText,
+                v => GraphicsSettingsManager.Instance?.SetAmbientVolume(v));
+            audioY -= 66f;
+
+            AddAudioSliderRow("AudioSfx", "VOLUMEN EFECTOS (SFX)", audioY, sfxInit,
+                out _audioSfxSlider, out _audioSfxValText,
+                v => GraphicsSettingsManager.Instance?.SetSfxVolume(v));
+            audioY -= 72f;
+
+            AddToggleRow(_optionsAudioGroup.transform, "AudioMuteAll", "SILENCIAR TODO", audioY,
+                out _audioMuteBtn, out _audioMuteBorder, out _audioMuteText,
+                () =>
+                {
+                    GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+                    if (gsm != null) gsm.SetAudioMuted(!gsm.AudioMuted);
+                });
+
+            var resetGfxBtn = CreateSciFiButton("GfxResetDefaultsBtn", modal.transform, "RESTAURAR DEFECTO", 14f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-150f, 22f), new Vector2(246f, 44f),
+                out Image rstGfxBorder, out _);
+            rstGfxBorder.color = PrimordiaPalette.UiAccentAmber;
+            resetGfxBtn.onClick.AddListener(() =>
+            {
+                PrimordiaAudio.Instance?.PlayUiClick();
+                GraphicsSettingsManager.Instance?.ResetToDefaults();
+            });
+
+            var closeGfxBtn = CreateSciFiButton("GfxCloseBtn", modal.transform, "VOLVER", 14.5f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(150f, 22f), new Vector2(246f, 44f),
+                out Image closeGfxBorder, out _);
+            closeGfxBorder.color = PrimordiaPalette.UiAccentCyan;
+            closeGfxBtn.onClick.AddListener(CloseGraphicsPanel);
+
+            SelectOptionsTab(false, playAudio: false);
+            _graphicsScreen.SetActive(false);
+        }
+
+        private void StepDisplayScreenMode(int delta)
+        {
+            GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+            if (gsm == null) return;
+            int next = (((int)gsm.ScreenMode + delta) % 3 + 3) % 3;
+            gsm.SetDisplayScreenMode((DisplayScreenMode)next);
+        }
+
+        private void StepResolution(int delta)
+        {
+            GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+            if (gsm == null || gsm.AvailableResolutions.Count == 0) return;
+            int idx = gsm.GetCurrentResolutionIndex();
+            gsm.SetResolutionByIndex(idx + delta);
+        }
+
+        private void RefreshGraphicsUI()
+        {
+            GraphicsSettingsManager gsm = GraphicsSettingsManager.Instance;
+            if (gsm == null) return;
+
+            for (int i = 0; i < 3; i++)
+            {
+                bool sel = (int)gsm.Preset == i;
+                if (_gfxPresetBtns[i] != null)
+                    _gfxPresetBtns[i].GetComponent<Image>().color = sel ? PrimordiaPalette.UiPanelBgStrong : PrimordiaPalette.UiButtonNormal;
+                if (_gfxPresetBorders[i] != null)
+                    _gfxPresetBorders[i].color = sel ? PrimordiaPalette.UiAccentEmerald : new Color(0.24f, 0.36f, 0.42f, 0.45f);
+            }
+
+            if (_gfxScreenModeValueText != null)
+            {
+                _gfxScreenModeValueText.text = gsm.ScreenMode switch
+                {
+                    DisplayScreenMode.ExclusiveFullScreen => "PANTALLA COMPLETA",
+                    DisplayScreenMode.Windowed => "VENTANA",
+                    _ => "SIN BORDES"
+                };
+            }
+
+            if (_gfxResValueText != null)
+            {
+                var list = gsm.AvailableResolutions;
+                if (list.Count > 0)
+                {
+                    var r = list[gsm.GetCurrentResolutionIndex()];
+                    _gfxResValueText.text = $"{r.width} × {r.height}";
+                }
+                else
+                {
+                    _gfxResValueText.text = $"{gsm.Current.resolutionWidth} × {gsm.Current.resolutionHeight}";
+                }
+            }
+
+            bool vsync = gsm.VSyncEnabled;
+            if (_gfxVsyncText != null) _gfxVsyncText.text = vsync ? "ACTIVADO" : "DESACTIVADO";
+            if (_gfxVsyncBorder != null) _gfxVsyncBorder.color = vsync ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiAccentAmber;
+
+            int[] fpsOpts = GraphicsSettingsManager.FpsOptions;
+            for (int i = 0; i < fpsOpts.Length; i++)
+            {
+                if (_gfxFpsBtns[i] == null) continue;
+                _gfxFpsBtns[i].interactable = true;
+                bool sel = !vsync && gsm.FpsLimit == fpsOpts[i];
+                _gfxFpsBtns[i].GetComponent<Image>().color = sel ? PrimordiaPalette.UiPanelBgStrong : PrimordiaPalette.UiButtonNormal;
+                if (_gfxFpsBorders[i] != null)
+                {
+                    _gfxFpsBorders[i].color = sel
+                        ? PrimordiaPalette.UiAccentEmerald
+                        : (fpsOpts[i] == 60 ? new Color(0.28f, 0.65f, 0.72f, 0.75f) : new Color(0.24f, 0.36f, 0.42f, 0.45f));
+                }
+                if (_gfxFpsBtnTexts[i] != null)
+                    _gfxFpsBtnTexts[i].color = vsync && !sel ? PrimordiaPalette.UiTextSecondary : PrimordiaPalette.UiTextPrimary;
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                bool sel = Mathf.Abs(gsm.RenderScale - GraphicsSettingsManager.RenderScaleOptions[i]) < 0.03f;
+                if (_gfxScaleBtns[i] != null)
+                    _gfxScaleBtns[i].GetComponent<Image>().color = sel ? PrimordiaPalette.UiPanelBgStrong : PrimordiaPalette.UiButtonNormal;
+                if (_gfxScaleBorders[i] != null)
+                    _gfxScaleBorders[i].color = sel ? PrimordiaPalette.UiAccentCyan : new Color(0.24f, 0.36f, 0.42f, 0.45f);
+            }
+
+            if (_gfxBloomText != null) _gfxBloomText.text = gsm.BloomEnabled ? "ACTIVADO" : "DESACTIVADO";
+            if (_gfxBloomBorder != null) _gfxBloomBorder.color = gsm.BloomEnabled ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiAccentAmber;
+
+            if (_gfxAmbientText != null) _gfxAmbientText.text = gsm.AmbientFxHigh ? "ALTO" : "BAJO";
+            if (_gfxAmbientBorder != null) _gfxAmbientBorder.color = gsm.AmbientFxHigh ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiAccentAmber;
+
+            if (_gfxShowFpsText != null) _gfxShowFpsText.text = gsm.ShowFpsCounter ? "ACTIVADO" : "DESACTIVADO";
+            if (_gfxShowFpsBorder != null) _gfxShowFpsBorder.color = gsm.ShowFpsCounter ? PrimordiaPalette.UiAccentCyan : new Color(0.24f, 0.36f, 0.42f, 0.45f);
+            if (_fpsCounterText != null) _fpsCounterText.gameObject.SetActive(gsm.ShowFpsCounter);
+
+            _optionsSuppressSliderCb = true;
+            if (_audioMasterSlider != null) _audioMasterSlider.value = gsm.MasterVolume;
+            if (_audioAmbientSlider != null) _audioAmbientSlider.value = gsm.AmbientVolume;
+            if (_audioSfxSlider != null) _audioSfxSlider.value = gsm.SfxVolume;
+            if (_ambientSlider != null) _ambientSlider.value = gsm.AmbientVolume;
+            if (_sfxSlider != null) _sfxSlider.value = gsm.SfxVolume;
+            _optionsSuppressSliderCb = false;
+
+            if (_audioMasterValText != null) _audioMasterValText.text = $"{Mathf.RoundToInt(gsm.MasterVolume * 100f)}%";
+            if (_audioAmbientValText != null) _audioAmbientValText.text = $"{Mathf.RoundToInt(gsm.AmbientVolume * 100f)}%";
+            if (_audioSfxValText != null) _audioSfxValText.text = $"{Mathf.RoundToInt(gsm.SfxVolume * 100f)}%";
+            if (_audioMuteText != null) _audioMuteText.text = gsm.AudioMuted ? "ACTIVADO" : "DESACTIVADO";
+            if (_audioMuteBorder != null) _audioMuteBorder.color = gsm.AudioMuted ? PrimordiaPalette.PredatorCrimson : PrimordiaPalette.UiAccentEmerald;
         }
 
         private void RefreshAllData()
@@ -3567,22 +4280,11 @@ namespace Primordia.UI
         {
             if (entry == null) return;
             PrimordiaAudio.Instance?.PlayBichopediaRegister();
-            if (entry.CategoryEnum != BichopediaCategory.Evolutions && entry.CategoryEnum != BichopediaCategory.Leviathans)
-            {
-                ShowCelebrationToast(
-                    $"BICHOPEDIA ACTUALIZADA · {entry.Title.ToUpperInvariant()}",
-                    entry.ScientificFact,
-                    PrimordiaPalette.Hex(entry.EmblemHex));
-            }
             RefreshCodexUI();
         }
 
         private void OnLeviathanEntered(string headline, string leviathanName)
         {
-            ShowCelebrationToast(
-                headline,
-                $"{leviathanName} ha ingresado a la arena · Organismo colosal de siguiente Era (esquivar al contacto).",
-                PrimordiaPalette.Leviathan1Rib);
             RefreshCodexUI();
         }
 
@@ -4394,6 +5096,162 @@ namespace Primordia.UI
                     }
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ Tutorial Interactivo y Discovery Spotlight (Vidrio Organico)
+
+        private void BuildTutorialOverlay(Transform parent)
+        {
+            _tutorialPanelObj = CreateSciFiPanel("TutorialDialoguePanel", parent,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(680f, 130f),
+                out _tutorialAccentBar, pivot: new Vector2(0.5f, 1f));
+            _tutorialPanelObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.90f);
+            _tutorialAccentBar.color = PrimordiaPalette.UiAccentCyan;
+
+            _tutorialStepTagText = CreateText("TutorialStepTag", _tutorialPanelObj.transform, "CALIBRACIÓN 1 / 5",
+                12f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(22f, -12f), new Vector2(260f, 20f), TextAlignmentOptions.Left);
+
+            _tutorialTitleText = CreateText("TutorialTitle", _tutorialPanelObj.transform, "COACERVADO PRIMIGENIO",
+                17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(22f, -32f), new Vector2(490f, 24f), TextAlignmentOptions.Left);
+            _tutorialTitleText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            _tutorialBodyText = CreateText("TutorialBody", _tutorialPanelObj.transform, string.Empty,
+                13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                new Vector2(22f, -56f), new Vector2(636f, 38f), TextAlignmentOptions.TopLeft);
+
+            var objBg = CreateRectImage("TutorialObjectiveBg", _tutorialPanelObj.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, Vector2.zero,
+                new Color(0.03f, 0.11f, 0.15f, 0.85f), _glassPanelSprite);
+            objBg.type = Image.Type.Sliced;
+            objBg.rectTransform.offsetMin = new Vector2(18f, 10f);
+            objBg.rectTransform.offsetMax = new Vector2(-18f, 36f);
+
+            _tutorialObjectiveText = CreateText("TutorialObjectiveText", objBg.transform, string.Empty,
+                13f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+
+            _tutorialSkipBtn = CreateSciFiButton("TutorialSkipBtn", _tutorialPanelObj.transform, "Omitir tutorial",
+                11.5f, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-16f, -10f), new Vector2(142f, 30f),
+                out Image skipBorder, out TextMeshProUGUI skipLbl);
+            _tutorialSkipBtn.GetComponent<RectTransform>().pivot = new Vector2(1f, 1f);
+            _tutorialSkipBtn.GetComponent<Image>().color = new Color(0.04f, 0.09f, 0.12f, 0.72f);
+            skipBorder.color = new Color(0.45f, 0.65f, 0.75f, 0.45f);
+            skipLbl.color = PrimordiaPalette.UiTextSecondary;
+            _tutorialSkipBtn.onClick.AddListener(() => _tutorialSkipCallback?.Invoke());
+
+            _tutorialPanelObj.SetActive(false);
+        }
+
+        public void ShowTutorialDialogue(int step, int totalSteps, string title, string body, string objective, bool canSkip, System.Action onSkip)
+        {
+            if (_tutorialPanelObj == null) return;
+            _tutorialSkipCallback = onSkip;
+            if (_tutorialStepTagText != null) _tutorialStepTagText.text = $"CALIBRACIÓN {step} / {totalSteps}";
+            if (_tutorialTitleText != null) _tutorialTitleText.text = title;
+            if (_tutorialBodyText != null) _tutorialBodyText.text = body;
+            if (_tutorialObjectiveText != null) _tutorialObjectiveText.text = objective;
+            if (_tutorialSkipBtn != null) _tutorialSkipBtn.interactable = canSkip;
+            _tutorialPanelObj.SetActive(true);
+        }
+
+        public void UpdateTutorialObjective(string objective)
+        {
+            if (_tutorialObjectiveText != null)
+                _tutorialObjectiveText.text = objective;
+        }
+
+        public void SetTutorialSkipInteractable(bool interactable)
+        {
+            if (_tutorialSkipBtn != null)
+                _tutorialSkipBtn.interactable = interactable;
+        }
+
+        public void HideTutorialDialogue()
+        {
+            if (_tutorialPanelObj != null)
+                _tutorialPanelObj.SetActive(false);
+            _tutorialSkipCallback = null;
+        }
+
+        private void BuildDiscoverySpotlightOverlay(Transform parent)
+        {
+            _spotlightScreenObj = CreateFullscreenLayer("DiscoverySpotlightScreen", parent);
+            var dimImg = _spotlightScreenObj.AddComponent<Image>();
+            dimImg.sprite = _solidSprite;
+            dimImg.color = new Color(0.01f, 0.03f, 0.05f, 0.14f);
+
+            _spotlightBackdropBtn = _spotlightScreenObj.AddComponent<Button>();
+            _spotlightBackdropBtn.transition = Selectable.Transition.None;
+            _spotlightBackdropBtn.onClick.AddListener(() => _spotlightContinueCallback?.Invoke());
+
+            var card = CreateSciFiPanel("DiscoverySpotlightCard", _spotlightScreenObj.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(680f, 188f),
+                out _spotlightAccentBar, pivot: new Vector2(0.5f, 0f));
+            card.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.94f);
+            _spotlightAccentBar.color = PrimordiaPalette.UiAccentCyan;
+
+            CreateText("SpotlightTag", card.transform, "NUEVO ELEMENTO DETECTADO",
+                12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(24f, -14f), new Vector2(400f, 20f), TextAlignmentOptions.Left);
+
+            _spotlightTitleText = CreateText("SpotlightTitle", card.transform, "ELEMENTO",
+                21f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(24f, -36f), new Vector2(632f, 28f), TextAlignmentOptions.Left);
+            _spotlightTitleText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            _spotlightWhatItIsText = CreateText("SpotlightWhatItIs", card.transform, string.Empty,
+                14.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(24f, -68f), new Vector2(632f, 32f), TextAlignmentOptions.TopLeft);
+
+            _spotlightWhatToDoText = CreateText("SpotlightWhatToDo", card.transform, string.Empty,
+                14f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                new Vector2(24f, -100f), new Vector2(632f, 32f), TextAlignmentOptions.TopLeft);
+
+            _spotlightContinueBtn = CreateSciFiButton("SpotlightContinueBtn", card.transform, "CONTINUAR [ESPACIO / CLIC]",
+                14f, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(310f, 38f),
+                out Image contBorder, out _spotlightContinueLabel);
+            _spotlightContinueBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
+            contBorder.color = PrimordiaPalette.UiAccentCyan;
+            _spotlightContinueBtn.onClick.AddListener(() => _spotlightContinueCallback?.Invoke());
+
+            _spotlightScreenObj.SetActive(false);
+        }
+
+        public void ShowDiscoverySpotlightCard(string title, string whatItIs, string whatToDo, Color accent, System.Action onContinue)
+        {
+            if (_spotlightScreenObj == null) return;
+            _spotlightContinueCallback = onContinue;
+            if (_spotlightAccentBar != null) _spotlightAccentBar.color = accent;
+            if (_spotlightTitleText != null)
+            {
+                _spotlightTitleText.text = title;
+                _spotlightTitleText.color = accent;
+            }
+            if (_spotlightWhatItIsText != null) _spotlightWhatItIsText.text = whatItIs;
+            if (_spotlightWhatToDoText != null) _spotlightWhatToDoText.text = whatToDo;
+            SetDiscoverySpotlightContinueInteractable(false);
+            _spotlightScreenObj.SetActive(true);
+        }
+
+        public void SetDiscoverySpotlightContinueInteractable(bool interactable)
+        {
+            if (_spotlightContinueBtn != null) _spotlightContinueBtn.interactable = interactable;
+            if (_spotlightBackdropBtn != null) _spotlightBackdropBtn.interactable = interactable;
+            if (_spotlightContinueLabel != null)
+            {
+                _spotlightContinueLabel.color = interactable
+                    ? PrimordiaPalette.UiTextPrimary
+                    : new Color(0.55f, 0.65f, 0.72f, 0.45f);
+            }
+        }
+
+        public void HideDiscoverySpotlightCard()
+        {
+            if (_spotlightScreenObj != null)
+                _spotlightScreenObj.SetActive(false);
+            _spotlightContinueCallback = null;
         }
 
         private static void SetLayerRecursive(GameObject go, int layer)

@@ -62,6 +62,17 @@ namespace Primordia.Gameplay
         private ScaleConfig _cfg;
         private int _scaleIndex = 1;
         private bool _initialized;
+        private bool _ambientFxHigh = true;
+
+        public void SetAmbientDensity(bool high)
+        {
+            _ambientFxHigh = high;
+            for (int i = 0; i < _flora.Count; i++)
+            {
+                if (_flora[i].tf != null)
+                    _flora[i].tf.gameObject.SetActive(high || (i % 2 == 0));
+            }
+        }
 
         private void Awake()
         {
@@ -178,6 +189,8 @@ namespace Primordia.Gameplay
                     phase = i * 0.63f
                 });
             }
+
+            SetAmbientDensity(_ambientFxHigh);
         }
 
         private void InitPlanktonSchools()
@@ -328,7 +341,8 @@ namespace Primordia.Gameplay
                 _planktonMatrices[i] = Matrix4x4.TRS(p.pos, rot, new Vector3(p.scale, p.scale, p.scale * 1.45f));
             }
 
-            Graphics.DrawMeshInstanced(planktonMesh, 0, planktonMaterial, _planktonMatrices, PlanktonCount, _planktonMpb);
+            int drawCount = _ambientFxHigh ? PlanktonCount : (PlanktonCount / 2);
+            Graphics.DrawMeshInstanced(planktonMesh, 0, planktonMaterial, _planktonMatrices, drawCount, _planktonMpb);
         }
     }
 }

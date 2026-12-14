@@ -12,7 +12,9 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 12;
+        public int saveVersion = 13;
+        public bool tutorialCompleted;
+        public List<string> seenDiscoveries = new List<string>();
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
@@ -99,8 +101,13 @@ namespace Primordia.Persistence
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null) return;
 
+            bool tutorialDone = TutorialDirector.Instance != null && TutorialDirector.Instance.TutorialCompleted;
+            List<string> seenDisc = DiscoverySpotlightManager.Instance != null
+                ? DiscoverySpotlightManager.Instance.ExportSeenIds()
+                : new List<string>();
+
             // Solo guarda si hay progreso significativo o sesion activa para no pisar un borrado recien hecho
-            if (eco.TotalBiomass <= 0.0 && eco.EraLevel <= 1 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile())
+            if (eco.TotalBiomass <= 0.0 && eco.EraLevel <= 1 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile() && !tutorialDone && seenDisc.Count == 0)
                 return;
 
             eco.ExportSaveLevels(
@@ -116,7 +123,9 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 12,
+                saveVersion = 13,
+                tutorialCompleted = tutorialDone,
+                seenDiscoveries = seenDisc,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
@@ -174,6 +183,17 @@ namespace Primordia.Persistence
                     return null;
                 if (data.saveVersion < 11)
                     MigrateLegacySaveToV11(data);
+                if (data.saveVersion < 13)
+                {
+                    data.tutorialCompleted = true;
+                    if (data.seenDiscoveries == null)
+                        data.seenDiscoveries = new List<string>();
+                    data.saveVersion = 13;
+                }
+                else if (data.seenDiscoveries == null)
+                {
+                    data.seenDiscoveries = new List<string>();
+                }
                 return data;
             }
             catch (Exception ex)

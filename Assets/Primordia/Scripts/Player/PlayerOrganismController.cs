@@ -166,6 +166,10 @@ namespace Primordia.Player
         private Vector2 _rightPressStartPos;
         private bool _rightPressPending;
         private Vector3? _debugMoveTarget;
+        private float _silentProtectionTimer;
+        private float _tutorialBoundsRadius;
+
+        public event System.Action DashTriggered;
 
         public bool IsInToxicZone { get; private set; }
         public bool IsInLethalZone { get; private set; }
@@ -177,8 +181,11 @@ namespace Primordia.Player
         public float DashKnockbackStrength => IsDashKnockbackActive ? Mathf.Lerp(14f, 22f, (DashLevel - 7) / 3f) : 0f;
         public int DashAbilityLevel => DashLevel;
         public bool IsSlipstreaming => _slipstreamTimer > 0f || _dashActiveTimer > 0f;
-        public bool IsInvulnerable => _invulnTimer > 0f;
+        public bool IsInvulnerable => _invulnTimer > 0f || _silentProtectionTimer > 0f;
         public int ActiveScale => _activeScale;
+
+        public void GrantSilentProtection(float seconds) => _silentProtectionTimer = Mathf.Max(_silentProtectionTimer, seconds);
+        public void SetTutorialBoundsRadius(float radius) => _tutorialBoundsRadius = Mathf.Max(0f, radius);
 
         public float DashHintAlpha => Mathf.Clamp01(_dashHintTimer * 0.45f) * 0.68f;
         public float VortexHintAlpha => IsVortexUnlocked ? Mathf.Clamp01(_vortexHintTimer * 0.45f) * 0.68f : 0f;
@@ -425,6 +432,7 @@ namespace Primordia.Player
             _smoothedForwardSurge = 0f;
             _slipstreamTimer = 0f;
             _invulnTimer = 0f;
+            _silentProtectionTimer = 0f;
             _knockbackVelocity = Vector3.zero;
             _debugMoveTarget = null;
             IsInLethalZone = false;
@@ -526,6 +534,8 @@ namespace Primordia.Player
                 _slipstreamTimer = Mathf.Max(0f, _slipstreamTimer - dt);
             if (_invulnTimer > 0f)
                 _invulnTimer = Mathf.Max(0f, _invulnTimer - dt);
+            if (_silentProtectionTimer > 0f)
+                _silentProtectionTimer = Mathf.Max(0f, _silentProtectionTimer - dt);
             if (_skidCooldown > 0f)
                 _skidCooldown = Mathf.Max(0f, _skidCooldown - dt);
             if (_dashGlintTimer > 0f)
@@ -538,7 +548,8 @@ namespace Primordia.Player
                 _vortexHintTimer = Mathf.Max(0f, _vortexHintTimer - dt);
 
             UpdateMovement(dt);
-            UpdateLethalOuterZone(dt);
+            if (_tutorialBoundsRadius <= 0.01f)
+                UpdateLethalOuterZone(dt);
             UpdateSovereignMossFootprints(dt);
             if (IsRespawning) return;
             HandleDashInput();
@@ -772,7 +783,7 @@ namespace Primordia.Player
                 ResolveSolidObstacles(ref nextPos, playerRadius);
 
             // Sin muros invisibles: el jugador cruza libremente a la Zona Letal Exterior (solo tope lejano de seguridad)
-            float hardHorizon = lethalRadius + 18.0f;
+            float hardHorizon = _tutorialBoundsRadius > 0.01f ? _tutorialBoundsRadius : (lethalRadius + 18.0f);
             Vector2 xz = new Vector2(nextPos.x, nextPos.z);
             if (xz.magnitude > hardHorizon)
             {
@@ -1276,6 +1287,7 @@ namespace Primordia.Player
                 ShockwavePulseEffect.Instance?.SpawnDashFlash(transform.position, _dashDirection, primary, accent, dashLvl);
                 PrimordiaAudio.Instance?.PlayDashWhoosh(dashLvl);
             }
+            DashTriggered?.Invoke();
             return true;
         }
 

@@ -22,6 +22,30 @@ namespace Primordia.Scales
 
         private MaterialPropertyBlock _floorMpb;
         private MaterialPropertyBlock _meniscusMpb;
+        private float _tutorialIsolation01;
+
+        public void SetTutorialIsolation(float isolation01)
+        {
+            _tutorialIsolation01 = Mathf.Clamp01(isolation01);
+            ApplyTutorialIsolationVisuals();
+        }
+
+        private void ApplyTutorialIsolationVisuals()
+        {
+            bool hidePerimeter = _tutorialIsolation01 > 0.35f;
+            if (dropletMeniscusRenderer != null && dropletMeniscusRenderer.gameObject.activeSelf == hidePerimeter)
+                dropletMeniscusRenderer.gameObject.SetActive(!hidePerimeter);
+            if (parallaxLayerRoot != null && parallaxLayerRoot.gameObject.activeSelf == hidePerimeter)
+                parallaxLayerRoot.gameObject.SetActive(!hidePerimeter);
+            if (hidePerimeter)
+            {
+                for (int i = 0; i < rimMicroColonies.Count; i++)
+                {
+                    if (rimMicroColonies[i] != null && rimMicroColonies[i].gameObject.activeSelf)
+                        rimMicroColonies[i].gameObject.SetActive(false);
+                }
+            }
+        }
 
         public void BindRuntimeAssets(
             MeshRenderer floorMr,
@@ -53,6 +77,9 @@ namespace Primordia.Scales
         {
             if (!gameObject.activeInHierarchy) return;
 
+            if (_tutorialIsolation01 > 0.001f)
+                ApplyTutorialIsolationVisuals();
+
             EconomyManager eco = EconomyManager.Instance;
             float resist = eco != null ? eco.ResistanceFactor : 0f;
             float metab = eco != null ? Mathf.Clamp01(eco.MetabolismLevel / (float)EconomyManager.MaxPassiveBranchLevel) : 0f;
@@ -72,28 +99,32 @@ namespace Primordia.Scales
                 dropletMeniscusRenderer.SetPropertyBlock(_meniscusMpb);
             }
 
-            if (parallaxLayerRoot != null)
+            if (parallaxLayerRoot != null && parallaxLayerRoot.gameObject.activeSelf)
             {
                 parallaxLayerRoot.Rotate(Vector3.up, Time.deltaTime * 0.65f, Space.World);
             }
 
+            float particleVisibility = 1f - _tutorialIsolation01;
             if (amberToxinParticles != null)
             {
                 var em = amberToxinParticles.emission;
-                em.rateOverTime = Mathf.Lerp(26f, 6f, resist);
+                em.rateOverTime = Mathf.Lerp(26f, 6f, resist) * particleVisibility;
             }
 
             if (bioMoteParticles != null)
             {
                 var em = bioMoteParticles.emission;
-                em.rateOverTime = Mathf.Lerp(10f, 26f, Mathf.Clamp01(metab * 0.5f + mastery * 0.5f));
+                em.rateOverTime = Mathf.Lerp(10f, 26f, Mathf.Clamp01(metab * 0.5f + mastery * 0.5f)) * Mathf.Lerp(1f, 0.35f, _tutorialIsolation01);
             }
 
             if (deepParallaxParticles != null)
             {
                 var em = deepParallaxParticles.emission;
-                em.rateOverTime = Mathf.Lerp(10f, 34f, mastery);
+                em.rateOverTime = Mathf.Lerp(10f, 34f, mastery) * particleVisibility;
             }
+
+            if (_tutorialIsolation01 > 0.35f)
+                return;
 
             int colonyCount = rimMicroColonies.Count;
             for (int i = 0; i < colonyCount; i++)

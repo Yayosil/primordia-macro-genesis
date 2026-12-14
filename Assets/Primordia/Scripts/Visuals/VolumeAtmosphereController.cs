@@ -27,6 +27,20 @@ namespace Primordia.Visuals
         private ScaleConfig _toConfig;
         private float _blend = 1f;
         private float _transitionFogSurge;
+        private float _tutorialIsolation01;
+        private bool _bloomUserEnabled = true;
+        private float _bloomIntensityScale = 1f;
+
+        public void SetBloomQualityOverride(bool enabled, float intensityScale)
+        {
+            _bloomUserEnabled = enabled;
+            _bloomIntensityScale = Mathf.Clamp01(intensityScale);
+            if (_toConfig != null)
+            {
+                float focusDist = OrbitalCameraRig.Instance != null ? OrbitalCameraRig.Instance.CurrentFocusDistance : 12.5f;
+                ApplyAtmosphere(focusDist);
+            }
+        }
 
         private void Awake()
         {
@@ -87,6 +101,16 @@ namespace Primordia.Visuals
             _transitionFogSurge = Mathf.Max(0f, fogBridgeSurge);
         }
 
+        public void SetTutorialIsolation(float isolation01)
+        {
+            _tutorialIsolation01 = Mathf.Clamp01(isolation01);
+            if (_toConfig != null)
+            {
+                float focusDist = OrbitalCameraRig.Instance != null ? OrbitalCameraRig.Instance.CurrentFocusDistance : 12.5f;
+                ApplyAtmosphere(focusDist);
+            }
+        }
+
         private void LateUpdate()
         {
             float focusDist = OrbitalCameraRig.Instance != null ? OrbitalCameraRig.Instance.CurrentFocusDistance : 12.5f;
@@ -106,7 +130,8 @@ namespace Primordia.Visuals
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = fogCol;
-            RenderSettings.fogDensity = baseFogDensity + _transitionFogSurge;
+            float tutorialFog = _tutorialIsolation01 * 0.068f;
+            RenderSettings.fogDensity = baseFogDensity + _transitionFogSurge + tutorialFog;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = Color.Lerp(a.ambientSky, b.ambientSky, _blend);
@@ -122,12 +147,21 @@ namespace Primordia.Visuals
             float masteryRatio = EconomyManager.Instance != null ? EconomyManager.Instance.MasteryProgressNormalized : 0f;
             if (_bloom != null)
             {
-                _bloom.active = true;
-                _bloom.threshold.Override(1.25f);
-                _bloom.clamp.Override(3.2f);
-                _bloom.scatter.Override(0.55f);
-                float baseBloom = Mathf.Lerp(a.baseBloomIntensity, b.baseBloomIntensity, _blend);
-                _bloom.intensity.Override(Mathf.Clamp(baseBloom + masteryRatio * 0.08f, 0.35f, 0.52f));
+                bool activeBloom = _bloomUserEnabled && _bloomIntensityScale > 0.01f;
+                _bloom.active = activeBloom;
+                if (activeBloom)
+                {
+                    _bloom.threshold.Override(1.25f);
+                    _bloom.clamp.Override(3.2f);
+                    _bloom.scatter.Override(0.55f);
+                    float baseBloom = Mathf.Lerp(a.baseBloomIntensity, b.baseBloomIntensity, _blend);
+                    float scaled = Mathf.Clamp(baseBloom + masteryRatio * 0.08f, 0.35f, 0.52f) * _bloomIntensityScale;
+                    _bloom.intensity.Override(scaled);
+                }
+                else
+                {
+                    _bloom.intensity.Override(0f);
+                }
             }
 
             if (_dof != null)
@@ -144,7 +178,7 @@ namespace Primordia.Visuals
             if (_vignette != null)
             {
                 _vignette.active = true;
-                _vignette.intensity.Override(0.28f + _transitionFogSurge * 0.4f);
+                _vignette.intensity.Override(0.28f + _transitionFogSurge * 0.4f + _tutorialIsolation01 * 0.18f);
             }
 
             if (keyLight != null)

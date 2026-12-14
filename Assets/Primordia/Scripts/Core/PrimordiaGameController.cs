@@ -18,7 +18,8 @@ namespace Primordia.Core
         Bichopedia = 3,
         LevelUpChoice = 4,
         MutagenicChoice = 5,
-        DemoEnd = 6
+        DemoEnd = 6,
+        DiscoverySpotlight = 7
     }
 
     /// <summary>
@@ -42,6 +43,11 @@ namespace Primordia.Core
         {
             Instance = this;
             Time.timeScale = 1f;
+            GraphicsSettingsManager.EnsureInitialized(gameObject);
+            if (GetComponent<TutorialDirector>() == null)
+                gameObject.AddComponent<TutorialDirector>();
+            if (GetComponent<DiscoverySpotlightManager>() == null)
+                gameObject.AddComponent<DiscoverySpotlightManager>();
         }
 
         private void OnDestroy()
@@ -88,7 +94,13 @@ namespace Primordia.Core
                 EconomyManager.Instance.LevelUpTriggered += OnLevelUpTriggered;
             }
 
+            TutorialDirector.Instance?.InitializeFromSave(save != null && save.tutorialCompleted, startScale);
+            DiscoverySpotlightManager.Instance?.LoadSeenIds(save != null ? save.seenDiscoveries : null);
+
             ScaleSpaceManager.Instance?.InitializeScaleState(startScale);
+            if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldRunTutorial)
+                TutorialDirector.Instance.PrepareIsolatedArenaOnStart();
+            GraphicsSettingsManager.Instance?.ApplyAllToSceneControllers();
         }
 
         private void OnLevelUpTriggered(int newLevel)
@@ -100,6 +112,11 @@ namespace Primordia.Core
                 EconomyManager.Instance.MarkDemoEndShown();
                 SaveSystem.Instance?.SaveNow();
                 _demoEndPending = true;
+            }
+            if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldDeferLevelUpModal && Mode == PrimordiaMode.Playing)
+            {
+                IsLevelUpDeferred = true;
+                return;
             }
             if (IsLevelUpDeferred && Mode == PrimordiaMode.Playing)
             {
@@ -128,6 +145,16 @@ namespace Primordia.Core
         {
             if (Mode != PrimordiaMode.Playing) return;
             if (EconomyManager.Instance == null || !EconomyManager.Instance.HasPendingSkillPoints) return;
+            IsLevelUpDeferred = false;
+            Mode = PrimordiaMode.LevelUpChoice;
+            Time.timeScale = 0f;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void ForceOpenLevelUpModalForTutorial()
+        {
+            if (Mode != PrimordiaMode.Playing && Mode != PrimordiaMode.LevelUpChoice) return;
             IsLevelUpDeferred = false;
             Mode = PrimordiaMode.LevelUpChoice;
             Time.timeScale = 0f;
@@ -260,6 +287,28 @@ namespace Primordia.Core
             Mode = PrimordiaMode.Playing;
             PrimordiaAudio.Instance?.PlayMutationChord();
             ModeChanged?.Invoke(Mode);
+            TutorialDirector.Instance?.OnGenesisStarted();
+        }
+
+        public bool CanStartDiscoverySpotlight =>
+            Mode == PrimordiaMode.Playing
+            && (TutorialDirector.Instance == null || !TutorialDirector.Instance.IsTutorialActive)
+            && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
+
+        public void EnterDiscoverySpotlight()
+        {
+            if (Mode != PrimordiaMode.Playing) return;
+            Mode = PrimordiaMode.DiscoverySpotlight;
+            Time.timeScale = 0f;
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void ExitDiscoverySpotlight()
+        {
+            if (Mode != PrimordiaMode.DiscoverySpotlight) return;
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            ModeChanged?.Invoke(Mode);
         }
 
         private bool _bichopediaFromPause;
@@ -325,11 +374,24 @@ namespace Primordia.Core
             EconomyManager.Instance?.ResetRun();
             PredatorManager.Instance?.ResetRunStats();
             EcosystemEventManager.Instance?.RestoreMutagenicStep(0);
+            TutorialDirector.Instance?.ResetForNewGame();
+            DiscoverySpotlightManager.Instance?.ResetSeenDiscoveries();
             _demoEndPending = false;
             Time.timeScale = 1f;
             Scene active = SceneManager.GetActiveScene();
             SceneManager.LoadScene(active.buildIndex);
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public void ResetTutorialAndDiscoveriesDebug()
+        {
+            TutorialDirector.Instance?.ResetTutorialFlagForQA();
+            DiscoverySpotlightManager.Instance?.ResetSeenDiscoveries();
+            SaveSystem.Instance?.SaveNow();
+            PrimordiaAudio.Instance?.PlayUiClick();
+            Debug.Log("[PRIMORDIA][QA] tutorialCompleted y seenDiscoveries reiniciados.");
+        }
+#endif
 
         public void TriggerScaleExpansion()
         {
@@ -378,6 +440,11 @@ namespace Primordia.Core
 
             if (kb.escapeKey.wasPressedThisFrame)
             {
+                if (UI.PrimordiaHUD.Instance != null && UI.PrimordiaHUD.Instance.IsGraphicsModalOpen)
+                {
+                    UI.PrimordiaHUD.Instance.CloseGraphicsPanel();
+                    return;
+                }
                 if (Mode == PrimordiaMode.DemoEnd)
                 {
                     ContinueExploringAfterDemoEnd();
@@ -442,6 +509,11 @@ namespace Primordia.Core
 
                 if (DevModeEnabled || Application.isEditor)
                 {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    if (kb.f1Key.wasPressedThisFrame)
+                        ResetTutorialAndDiscoveriesDebug();
+                    else
+#endif
                     if (kb.f2Key.wasPressedThisFrame)
                     {
                         EcosystemEventManager.Instance?.SpawnCatalyticEnzymeDebug();

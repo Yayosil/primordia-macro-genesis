@@ -126,6 +126,7 @@ namespace Primordia.Gameplay
         private float _canopyRespawnTimer = 4f;
         private float _canopySporeTimer;
 
+        public bool AutoSpawnsPaused { get; private set; }
         public int TotalCanopyTrufflesCollectedDebug { get; private set; }
         public event Action<double, Vector3, int> ResourcePopupRequested;
         public event Action<string, Vector3, Color> SpecialPopupRequested;
@@ -416,6 +417,78 @@ namespace Primordia.Gameplay
             return hGo;
         }
 
+        public void SetAutoSpawnsPaused(bool paused, bool clearExisting = false)
+        {
+            AutoSpawnsPaused = paused;
+            if (!clearExisting) return;
+
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                _nodes[i].active = false;
+                _nodes[i].pulled = false;
+                _nodes[i].isStreaming = false;
+                _nodes[i].isElevatedCanopy = false;
+                _nodes[i].canopyCapIndex = -1;
+                if (_nodes[i].go != null) _nodes[i].go.SetActive(false);
+            }
+            for (int f = 0; f < _suctionFilaments.Count; f++)
+            {
+                if (_suctionFilaments[f] != null && _suctionFilaments[f].gameObject.activeSelf)
+                    _suctionFilaments[f].gameObject.SetActive(false);
+            }
+        }
+
+        public void PopulateInitialNodesIfNeeded()
+        {
+            if (_cfg == null && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+                _cfg = ScaleSpaceManager.Instance.ActiveRig.Config;
+            if (_cfg == null) return;
+            EnsureInitializedFallback();
+
+            int desired = EconomyManager.Instance != null ? EconomyManager.Instance.MaxActiveNodes : 48;
+            desired = Mathf.Clamp(desired, 30, PoolSize);
+            int cur = CountAmbientNodes();
+            for (int i = cur; i < desired; i++)
+                TrySpawnOneNode();
+        }
+
+        public int SpawnTutorialAtpRing(Vector3 center, int count = 5, float radius = 3.6f)
+        {
+            if (_cfg == null && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+                _cfg = ScaleSpaceManager.Instance.ActiveRig.Config;
+            if (_cfg == null) return 0;
+            EnsureInitializedFallback();
+
+            int spawned = 0;
+            float clampedR = Mathf.Clamp(radius, 2.0f, 7.5f);
+            for (int i = 0; i < count; i++)
+            {
+                PooledNode free = AcquireFreeNode();
+                if (free == null) break;
+                float ang = (i / (float)Mathf.Max(1, count)) * Mathf.PI * 2f + 0.35f;
+                Vector3 pos = new Vector3(center.x + Mathf.Cos(ang) * clampedR, _cfg.playPlaneHeight, center.z + Mathf.Sin(ang) * clampedR);
+                Vector2 xz = new Vector2(pos.x, pos.z);
+                if (xz.magnitude > 9.0f)
+                {
+                    xz = xz.normalized * 9.0f;
+                    pos.x = xz.x;
+                    pos.z = xz.y;
+                }
+                pos.y = GroundYAt(pos.x, pos.z);
+                ConfigureNodeAppearance(free, 1, pos);
+                spawned++;
+            }
+            return spawned;
+        }
+
+        public int CountActiveNodesByTier(int tier)
+        {
+            int c = 0;
+            for (int i = 0; i < _nodes.Count; i++)
+                if (_nodes[i].active && _nodes[i].tier == tier) c++;
+            return c;
+        }
+
         public void ConfigureForScale(int scaleIndex, ScaleConfig cfg)
         {
             _scaleIndex = Mathf.Clamp(scaleIndex, 1, 3);
@@ -636,26 +709,29 @@ namespace Primordia.Gameplay
                 ? EconomyManager.ComputeNodeRespawnInterval(_scaleIndex, eco.FecundityLevel, eco.EraLevel, eco.MutagenicFrenzyDensityMultiplier, support)
                 : (_scaleIndex >= 2 ? 0.68f : 0.85f);
 
-            _respawnTimer += dt;
-            if (_respawnTimer >= respawnInterval)
+            if (!AutoSpawnsPaused)
             {
-                _respawnTimer = 0f;
-                int curAmbient = CountAmbientNodes();
-                if (curAmbient < maxNodes)
+                _respawnTimer += dt;
+                if (_respawnTimer >= respawnInterval)
                 {
-                    TrySpawnOneNode();
-                    if (curAmbient < maxNodes * 0.50f && CountAmbientNodes() < maxNodes)
+                    _respawnTimer = 0f;
+                    int curAmbient = CountAmbientNodes();
+                    if (curAmbient < maxNodes)
+                    {
                         TrySpawnOneNode();
+                        if (curAmbient < maxNodes * 0.50f && CountAmbientNodes() < maxNodes)
+                            TrySpawnOneNode();
+                    }
                 }
-            }
 
-            if (_scaleIndex >= 3)
-            {
-                _canopyRespawnTimer -= dt;
-                if (_canopyRespawnTimer <= 0f)
+                if (_scaleIndex >= 3)
                 {
-                    _canopyRespawnTimer = 8.0f;
-                    EnsureCanopyTruffles(maxActive: 5);
+                    _canopyRespawnTimer -= dt;
+                    if (_canopyRespawnTimer <= 0f)
+                    {
+                        _canopyRespawnTimer = 8.0f;
+                        EnsureCanopyTruffles(maxActive: 5);
+                    }
                 }
             }
 
@@ -783,6 +859,15 @@ namespace Primordia.Gameplay
                     if (playerTf != null)
                     {
                         float d = Vector2.Distance(new Vector2(tf.position.x, tf.position.z), new Vector2(playerPos.x, playerPos.z));
+                        if (!AutoSpawnsPaused && _scaleIndex <= 2 && !n.isStreaming && (n.tier == 2 || n.tier == 3))
+                        {
+                            float spotRange = n.tier == 2 ? 12.5f : 14.5f;
+                            if (d <= spotRange)
+                            {
+                                string discId = n.tier == 2 ? "Node_Tier2_ARN" : "Node_Tier3_Plasmid";
+                                DiscoverySpotlightManager.Instance?.RequestDiscovery(discId, tf);
+                            }
+                        }
                         bool reachY = CanPlayerReachNodeVertically(n, tf.position, playerPos);
                         if (d <= absRadius && reachY)
                         {

@@ -98,6 +98,9 @@ namespace Primordia.Gameplay
         private float _streamSpawnTimer;
         private readonly LineRenderer[] _streamRibbons = new LineRenderer[3];
         private Material _streamRibbonMat;
+        private Transform _sporeSpotlightAnchor;
+
+        public bool AutoSpawnsPaused { get; private set; }
 
         // 3) Caida de Detrito / Sedimento Rico
         private GameObject _detritusRoot;
@@ -176,6 +179,21 @@ namespace Primordia.Gameplay
         public event Action DualEventStarted;
         public event Action<string, string, Color> MutagenicBannerRequested;
         public event Action<int, Vector3> CatalyticEnzymePickedUp;
+
+        public static string GetDiscoveryIdForEvent(EcosystemEventType type) => type switch
+        {
+            EcosystemEventType.NutrientCyst => "Event_NutrientCyst",
+            EcosystemEventType.SporeCurrent => "Event_SporeCurrent",
+            EcosystemEventType.DetritusFall => "Event_DetritusFall",
+            _ => null
+        };
+
+        public void SetAutoSpawnsPaused(bool paused, bool clearActive = false)
+        {
+            AutoSpawnsPaused = paused;
+            if (clearActive)
+                ResetForScale();
+        }
 
         public void GetActiveEventSlots(List<ActiveEventSlotInfo> buffer)
         {
@@ -445,6 +463,14 @@ namespace Primordia.Gameplay
                 }
             }
 
+            if (_sporeSpotlightAnchor == null)
+            {
+                var sa = new GameObject("SporeCurrentSpotlightAnchor");
+                sa.transform.SetParent(transform, false);
+                sa.SetActive(false);
+                _sporeSpotlightAnchor = sa.transform;
+            }
+
             if (_detritusRoot == null)
             {
                 _detritusRoot = new GameObject("ActiveDetritusFall");
@@ -637,6 +663,7 @@ namespace Primordia.Gameplay
             _sporeActive = false;
             for (int r = 0; r < _streamRibbons.Length; r++)
                 if (_streamRibbons[r] != null) _streamRibbons[r].gameObject.SetActive(false);
+            if (_sporeSpotlightAnchor != null) _sporeSpotlightAnchor.gameObject.SetActive(false);
             _detritusActive = false;
             if (_cystGo != null) _cystGo.SetActive(false);
             if (_detritusRoot != null) _detritusRoot.SetActive(false);
@@ -655,6 +682,8 @@ namespace Primordia.Gameplay
 
         private void Update()
         {
+            if (AutoSpawnsPaused)
+                return;
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode != PrimordiaMode.Playing)
                 return;
 
@@ -871,6 +900,7 @@ namespace Primordia.Gameplay
             _catalyticGo.transform.position = _catalyticPos;
             _catalyticGo.SetActive(true);
             PrimordiaAudio.Instance?.PlayEventAlert();
+            DiscoverySpotlightManager.Instance?.RequestDiscovery("Pickup_CatalyticEnzyme", _catalyticGo.transform);
         }
 
         private void CollectCatalyticEnzyme(EconomyManager eco)
@@ -1021,6 +1051,7 @@ namespace Primordia.Gameplay
             _mutagenicGo.transform.position = _mutagenicPos;
             _mutagenicGo.SetActive(true);
             PrimordiaAudio.Instance?.PlayMutagenicSpawn();
+            DiscoverySpotlightManager.Instance?.RequestDiscovery("Pickup_MutagenicCore", _mutagenicGo.transform);
         }
 
         private void CollectMutagenicByPlayer(EconomyManager eco)
@@ -1150,6 +1181,7 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayEventAlert();
             BiologicalCodex.Discover("f_cyst");
             EventStarted?.Invoke(EcosystemEventType.NutrientCyst);
+            DiscoverySpotlightManager.Instance?.RequestDiscovery("Event_NutrientCyst", _cystGo.transform);
             return _cystPos;
         }
 
@@ -1179,11 +1211,17 @@ namespace Primordia.Gameplay
             _sporeOrder = ++_eventOrderCounter;
             for (int rb = 0; rb < _streamRibbons.Length; rb++)
                 if (_streamRibbons[rb] != null) _streamRibbons[rb].gameObject.SetActive(true);
+            if (_sporeSpotlightAnchor != null)
+            {
+                _sporeSpotlightAnchor.position = EvaluateQuadratic(_streamStart, _streamControl, _streamEnd, 0.25f);
+                _sporeSpotlightAnchor.gameObject.SetActive(true);
+            }
             UpdateSporeCurrentRibbons();
 
             PrimordiaAudio.Instance?.PlayEventAlert();
             BiologicalCodex.Discover("f_spore_current");
             EventStarted?.Invoke(EcosystemEventType.SporeCurrent);
+            DiscoverySpotlightManager.Instance?.RequestDiscovery("Event_SporeCurrent", _sporeSpotlightAnchor);
             return _streamStart;
         }
 
@@ -1211,6 +1249,7 @@ namespace Primordia.Gameplay
 
             PrimordiaAudio.Instance?.PlayEventAlert();
             EventStarted?.Invoke(EcosystemEventType.DetritusFall);
+            DiscoverySpotlightManager.Instance?.RequestDiscovery("Event_DetritusFall", _detritusRoot.transform);
             return _detritusPos;
         }
 
@@ -1302,7 +1341,14 @@ namespace Primordia.Gameplay
                 _sporeActive = false;
                 for (int r = 0; r < _streamRibbons.Length; r++)
                     if (_streamRibbons[r] != null) _streamRibbons[r].gameObject.SetActive(false);
+                if (_sporeSpotlightAnchor != null) _sporeSpotlightAnchor.gameObject.SetActive(false);
                 return;
+            }
+
+            if (_sporeSpotlightAnchor != null)
+            {
+                float anchorU = Mathf.Clamp01((_streamElapsed / SporeCurrentDuration) * 0.35f + 0.12f);
+                _sporeSpotlightAnchor.position = EvaluateQuadratic(_streamStart, _streamControl, _streamEnd, anchorU);
             }
 
             UpdateSporeCurrentRibbons();

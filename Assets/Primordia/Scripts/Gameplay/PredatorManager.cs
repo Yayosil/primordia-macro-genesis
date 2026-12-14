@@ -417,6 +417,11 @@ namespace Primordia.Gameplay
         private bool _initialized;
         private bool _leviathanNotifiedThisEra;
         private int _targetActiveFromTimer = 2;
+        private RegularPredator _tutorialPhage;
+
+        public bool AutoSpawnsPaused { get; private set; }
+        public bool TutorialHarmlessMode { get; private set; }
+        public event Action TutorialPhageTouchedPlayer;
 
         // Duelo territorial 3D de Leviatanes
         private const float DuelAutoWaitAfterTwoAlive = 60f;
@@ -575,6 +580,121 @@ namespace Primordia.Gameplay
             TotalLeviathansDefeated = 0;
             TotalHitsTaken = 0;
             ResetLeviathanDuelState();
+        }
+
+        public void SetTutorialIsolation(bool paused, bool clearActive = false)
+        {
+            AutoSpawnsPaused = paused;
+            if (!paused)
+            {
+                TutorialHarmlessMode = false;
+                _tutorialPhage = null;
+            }
+            if (!clearActive) return;
+
+            EnsureInitialized();
+            EraElapsedSeconds = 0f;
+            _targetActiveFromTimer = 2;
+            _tutorialPhage = null;
+            TutorialHarmlessMode = false;
+            ResetLeviathanDuelState();
+
+            for (int i = 0; i < _orbs.Count; i++)
+                DeactivateOrb(_orbs[i]);
+            for (int i = 0; i < _stickyWebs.Count; i++)
+            {
+                _stickyWebs[i].active = false;
+                if (_stickyWebs[i].go != null) _stickyWebs[i].go.SetActive(false);
+            }
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                _leviathans[i].active = false;
+                _leviathans[i].respawnTimer = 0f;
+                if (_leviathans[i].root != null) _leviathans[i].root.SetActive(false);
+                if (_leviathans[i].areaFieldGo != null) _leviathans[i].areaFieldGo.SetActive(false);
+                if (_leviathans[i].quakeCrackTf != null) _leviathans[i].quakeCrackTf.gameObject.SetActive(false);
+                if (_leviathans[i].hpBarRoot != null) _leviathans[i].hpBarRoot.SetActive(false);
+            }
+            for (int i = 0; i < _predators.Count; i++)
+            {
+                RegularPredator rp = _predators[i];
+                rp.state = PredState.Dead;
+                rp.timer = float.MaxValue;
+                if (rp.warnLine != null) rp.warnLine.gameObject.SetActive(false);
+                if (rp.root != null) rp.root.SetActive(false);
+            }
+        }
+
+        public Transform SpawnTutorialPhage(Vector3 playerPos, float distance = 6.2f)
+        {
+            EnsureInitialized();
+            if (_cfg == null && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+                ConfigureForScale(1, ScaleSpaceManager.Instance.ActiveRig.Config);
+
+            SetTutorialIsolation(true, clearActive: true);
+            if (_predators.Count == 0) return null;
+
+            TutorialHarmlessMode = true;
+            RegularPredator rp = _predators[0];
+            AssignSpeciesRig(rp, 0);
+
+            Vector2 away = new Vector2(-playerPos.x, -playerPos.z);
+            Vector2 dir2 = away.sqrMagnitude > 0.25f ? away.normalized : new Vector2(0.86f, 0.51f).normalized;
+            Vector3 spawnPos = new Vector3(playerPos.x + dir2.x * distance, PlaneY, playerPos.z + dir2.y * distance);
+            Vector2 xz = new Vector2(spawnPos.x, spawnPos.z);
+            if (xz.magnitude > 9.0f)
+            {
+                xz = xz.normalized * 9.0f;
+                spawnPos.x = xz.x;
+                spawnPos.z = xz.y;
+            }
+
+            rp.state = PredState.Patrol;
+            rp.timer = 0f;
+            rp.attackCooldown = 0.75f;
+            rp.vulnerableTimer = 0f;
+            rp.stunTimer = 0f;
+            rp.wakeTimer = 0f;
+            rp.velocity = Vector3.zero;
+            rp.vortexPull = Vector3.zero;
+            rp.patrolTarget = playerPos;
+            rp.tf.position = spawnPos;
+            rp.tf.localScale = Vector3.one * PredatorScale;
+            rp.root.SetActive(true);
+            ApplyPredatorVisual(rp, 0f);
+            _tutorialPhage = rp;
+            return rp.tf;
+        }
+
+        public void ClearTutorialPhage()
+        {
+            if (_tutorialPhage != null)
+            {
+                _tutorialPhage.state = PredState.Dead;
+                _tutorialPhage.timer = float.MaxValue;
+                if (_tutorialPhage.warnLine != null) _tutorialPhage.warnLine.gameObject.SetActive(false);
+                if (_tutorialPhage.root != null) _tutorialPhage.root.SetActive(false);
+                _tutorialPhage = null;
+            }
+            TutorialHarmlessMode = false;
+        }
+
+        public void ResumeNormalSpawnsAfterTutorial()
+        {
+            ClearTutorialPhage();
+            AutoSpawnsPaused = false;
+            EraElapsedSeconds = 0f;
+            _targetActiveFromTimer = 2;
+
+            int eraMax = MaxPredatorsForScale;
+            for (int i = 0; i < _targetActiveFromTimer && i < eraMax && i < _predators.Count; i++)
+            {
+                if (_predators[i].state == PredState.Dead)
+                {
+                    AssignSpeciesRig(_predators[i], i);
+                    SpawnPredator(_predators[i], RandomPointInHuntBand());
+                }
+            }
         }
 
         private void ResetLeviathanDuelState()
@@ -1786,6 +1906,10 @@ namespace Primordia.Gameplay
             BiologicalCodex.Discover(prof.codexId);
             PrimordiaAudio.Instance?.PlayLeviathanCall();
 
+            string levDiscId = _scaleIndex == 1 ? "Leviathan_Era1" : (_scaleIndex == 2 ? "Leviathan_Era2" : null);
+            if (!string.IsNullOrEmpty(levDiscId))
+                DiscoverySpotlightManager.Instance?.RequestDiscovery(levDiscId, act.tf);
+
             if (!_leviathanNotifiedThisEra)
             {
                 _leviathanNotifiedThisEra = true;
@@ -1952,8 +2076,11 @@ namespace Primordia.Gameplay
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
-            EraElapsedSeconds += dt;
-            UpdateProgressiveSpawns();
+            if (!AutoSpawnsPaused)
+            {
+                EraElapsedSeconds += dt;
+                UpdateProgressiveSpawns();
+            }
 
             PlayerOrganismController player = PlayerOrganismController.Instance;
             EconomyManager eco = EconomyManager.Instance;
@@ -1968,7 +2095,8 @@ namespace Primordia.Gameplay
             ApplySoftPredatorSeparation(dt);
             UpdateStickyWebs(dt);
 
-            UpdateLeviathanDuelLifecycle(dt, player, playerPos, playerInSanctuary);
+            if (!AutoSpawnsPaused)
+                UpdateLeviathanDuelLifecycle(dt, player, playerPos, playerInSanctuary);
             EnsurePlayerEventSubscription();
             UpdateDuelDebrisPool(dt, player, playerPos, playerInSanctuary);
 
@@ -2035,11 +2163,22 @@ namespace Primordia.Gameplay
                 ActivateLeviathan(_leviathans[1], 3.9f);
         }
 
+        private static string GetDiscoveryId(RegularSpecies sp)
+        {
+            return sp switch
+            {
+                RegularSpecies.Amoeba => "Predator_Amoeba",
+                RegularSpecies.Chaetognath => "Predator_Chaetognath",
+                RegularSpecies.Hydra => "Predator_Hydra",
+                _ => null
+            };
+        }
+
         private void UpdateRegularPredator(RegularPredator p, float dt, PlayerOrganismController player, Vector3 playerPos, bool playerInSanctuary, bool apex)
         {
             if (p.state == PredState.Dead)
             {
-                if (p.timer == float.MaxValue) return;
+                if (AutoSpawnsPaused || p.timer == float.MaxValue) return;
                 p.timer -= dt;
                 if (p.timer <= 0f)
                 {
@@ -2054,13 +2193,15 @@ namespace Primordia.Gameplay
             if (p.vulnerableTimer > 0f) p.vulnerableTimer = Mathf.Max(0f, p.vulnerableTimer - dt);
             if (p.attackCooldown > 0f) p.attackCooldown = Mathf.Max(0f, p.attackCooldown - dt);
             if (p.stunTimer > 0f) p.stunTimer = Mathf.Max(0f, p.stunTimer - dt);
-            bool vulnerable = apex || p.vulnerableTimer > 0f;
+            bool isTutorialPred = TutorialHarmlessMode && p == _tutorialPhage;
+            bool effectiveSanctuary = isTutorialPred ? false : playerInSanctuary;
+            bool vulnerable = !isTutorialPred && (apex || p.vulnerableTimer > 0f);
 
             Vector3 toPlayer = playerPos - p.tf.position;
             toPlayer.y = 0f;
             float distPlayer = toPlayer.magnitude;
 
-            if (distPlayer < DetectRadius + 2.5f)
+            if (!isTutorialPred && !AutoSpawnsPaused && distPlayer < DetectRadius + 2.5f)
             {
                 string cid = GetCodexId(p.species);
                 if (!BiologicalCodex.IsDiscovered(cid))
@@ -2070,6 +2211,10 @@ namespace Primordia.Gameplay
                     if (entry != null)
                         PredatorDiscovered?.Invoke(entry.Title, entry.ScientificFact);
                 }
+
+                string predDiscId = GetDiscoveryId(p.species);
+                if (!string.IsNullOrEmpty(predDiscId))
+                    DiscoverySpotlightManager.Instance?.RequestDiscovery(predDiscId, p.tf);
             }
 
             bool hitRegular = EvaluateRegularHit(p, playerPos, playerRadius: _scaleIndex >= 2 ? 0.55f : 0.42f, out float bodyDist, out float bodyHitRadius, out Vector3 hitCenter);
@@ -2097,18 +2242,30 @@ namespace Primordia.Gameplay
                 }
             }
             // Dano real por contacto directo con depredador regular no-vulnerable (nunca durante Dash Knockback ni Salto Anfibio en el aire)
-            else if (!vulnerable && p.stunTimer <= 0f && player != null && !player.IsInvulnerable && !player.IsLeaping && !player.IsDashKnockbackActive && !playerInSanctuary && hitRegular)
+            else if (!vulnerable && p.stunTimer <= 0f && player != null && !player.IsInvulnerable && !player.IsLeaping && !player.IsDashKnockbackActive && !effectiveSanctuary && hitRegular)
             {
                 p.lungeDir = bodyDist > 0.01f ? (playerPos - hitCenter).normalized : p.tf.forward;
-                ApplyHitToPlayer(hitCenter, p.lungeDir, player, playerPos, isLeviathan: false);
-                p.state = PredState.Recover;
-                p.timer = RecoverSeconds;
-                p.warnLine.gameObject.SetActive(false);
-                p.velocity = -p.lungeDir * 3.0f;
+                if (isTutorialPred)
+                {
+                    player.GrantSilentProtection(1.0f);
+                    p.state = PredState.Recover;
+                    p.timer = 1.8f;
+                    p.warnLine.gameObject.SetActive(false);
+                    p.velocity = -p.lungeDir * 4.5f;
+                    TutorialPhageTouchedPlayer?.Invoke();
+                }
+                else
+                {
+                    ApplyHitToPlayer(hitCenter, p.lungeDir, player, playerPos, isLeviathan: false);
+                    p.state = PredState.Recover;
+                    p.timer = RecoverSeconds;
+                    p.warnLine.gameObject.SetActive(false);
+                    p.velocity = -p.lungeDir * 3.0f;
+                }
             }
 
             Vector3 desiredVel = Vector3.zero;
-            float speed = PatrolSpeed;
+            float speed = isTutorialPred ? PatrolSpeed * 0.82f : PatrolSpeed;
 
             if (vulnerable)
             {
@@ -2143,13 +2300,19 @@ namespace Primordia.Gameplay
                             }
                         }
 
+                        if (isTutorialPred)
+                        {
+                            float orbitAng = p.phase + Time.time * 0.65f;
+                            p.patrolTarget = playerPos + new Vector3(Mathf.Cos(orbitAng) * 5.2f, 0f, Mathf.Sin(orbitAng) * 5.2f);
+                        }
+
                         Vector3 toTarget = p.patrolTarget - p.tf.position;
                         toTarget.y = 0f;
-                        if (toTarget.magnitude < 1.0f)
+                        if (!isTutorialPred && toTarget.magnitude < 1.0f)
                             p.patrolTarget = RandomPointInHuntBand();
-                        desiredVel = toTarget.normalized * speed;
+                        desiredVel = toTarget.sqrMagnitude > 0.001f ? toTarget.normalized * speed : Vector3.zero;
 
-                        bool canAttack = player != null && !player.IsInvulnerable && !playerInSanctuary && p.attackCooldown <= 0f;
+                        bool canAttack = player != null && !player.IsInvulnerable && !effectiveSanctuary && p.attackCooldown <= 0f;
                         if (canAttack && distPlayer < DetectRadius)
                         {
                             p.state = PredState.Telegraph;
@@ -2167,7 +2330,7 @@ namespace Primordia.Gameplay
                             p.lungeDir = Vector3.Slerp(p.lungeDir, toPlayer / distPlayer, 1f - Mathf.Exp(-4.5f * dt)).normalized;
                         desiredVel = -p.lungeDir * 0.45f; // ligero retroceso tenso antes de embestir
 
-                        if (playerInSanctuary)
+                        if (effectiveSanctuary)
                         {
                             p.state = PredState.Recover;
                             p.timer = 1.0f;
@@ -2206,8 +2369,8 @@ namespace Primordia.Gameplay
                         if (p.timer <= 0f)
                         {
                             p.state = PredState.Patrol;
-                            p.attackCooldown = UnityEngine.Random.Range(0.9f, 2.0f);
-                            p.patrolTarget = RandomPointInHuntBand();
+                            p.attackCooldown = isTutorialPred ? 1.8f : UnityEngine.Random.Range(0.9f, 2.0f);
+                            p.patrolTarget = isTutorialPred ? playerPos : RandomPointInHuntBand();
                         }
                         break;
                     }
@@ -2223,7 +2386,20 @@ namespace Primordia.Gameplay
 
             Vector3 next = p.tf.position + (p.velocity + p.vortexPull) * dt;
             p.vortexPull *= Mathf.Exp(-2.2f * dt);
-            next = ClampToHuntBand(next);
+            if (isTutorialPred)
+            {
+                Vector2 txz = new Vector2(next.x, next.z);
+                if (txz.magnitude > 9.4f)
+                {
+                    txz = txz.normalized * 9.4f;
+                    next.x = txz.x;
+                    next.z = txz.y;
+                }
+            }
+            else
+            {
+                next = ClampToHuntBand(next);
+            }
             if (_scaleIndex >= 2 && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
             {
                 IReadOnlyList<Vector3> obsList = ScaleSpaceManager.Instance.ActiveRig.Obstacles;
