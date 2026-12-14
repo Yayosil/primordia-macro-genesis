@@ -222,8 +222,52 @@ namespace Primordia.Economy
         public double CurrentLevelXpRequired => GetXpRequiredForNextLevel(CurrentScaleIndex, EraLevel);
         public float CurrentLevelXpNormalized => Mathf.Clamp01((float)(CurrentLevelXp / Math.Max(1.0, CurrentLevelXpRequired)));
         public int PendingSkillPoints => ActiveState.skillPoints;
-        public bool HasPendingSkillPoints => PendingSkillPoints > 0;
+        public int UpgradeablePassiveBranchCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < branches.Count; i++)
+                {
+                    UpgradeBranchDefinition def = branches[i];
+                    if (def != null && GetLevel(def.id) < def.maxLevel)
+                        count++;
+                }
+                return count;
+            }
+        }
+        public bool HasAnyUpgradeablePassiveBranch => UpgradeablePassiveBranchCount > 0;
+        public bool HasPendingSkillPoints => PendingSkillPoints > 0 && HasAnyUpgradeablePassiveBranch;
         public IReadOnlyList<string> LockedPendingOfferKeys => ActiveState.pendingOfferKeys;
+
+        private int GetRemainingPassiveLevelsForScale(int scaleIndex)
+        {
+            int remaining = 0;
+            for (int i = 0; i < branches.Count; i++)
+            {
+                UpgradeBranchDefinition def = branches[i];
+                if (def == null) continue;
+                int lvl = GetLevelForScale(scaleIndex, def.id);
+                if (lvl < def.maxLevel)
+                    remaining += def.maxLevel - lvl;
+            }
+            return remaining;
+        }
+
+        public void SanitizePendingSkillPointsForScale(int scaleIndex)
+        {
+            EraRuntimeState st = GetEraState(scaleIndex);
+            int remaining = GetRemainingPassiveLevelsForScale(scaleIndex);
+            if (remaining <= 0)
+            {
+                st.skillPoints = 0;
+                st.pendingOfferKeys?.Clear();
+            }
+            else if (st.skillPoints > remaining)
+            {
+                st.skillPoints = remaining;
+            }
+        }
 
         public int GetOverflowStacks(OverflowBonusId id)
         {
@@ -800,7 +844,7 @@ namespace Primordia.Economy
             {
                 CheckTaxonomicUnlock();
                 CheckMilestoneUnlock();
-                if (triggerModal)
+                if (triggerModal && HasPendingSkillPoints)
                     LevelUpTriggered?.Invoke(curLvl);
             }
         }
@@ -810,7 +854,11 @@ namespace Primordia.Economy
             EraRuntimeState st = GetEraState(scaleIndex);
             st.eraLevel = Mathf.Max(1, level);
             st.levelXp = Math.Max(0.0, levelXp);
-            st.skillPoints = Math.Max(0, st.skillPoints + addSkillPoints);
+            int remaining = GetRemainingPassiveLevelsForScale(scaleIndex);
+            if (remaining > 0 && addSkillPoints > 0)
+                st.skillPoints = Mathf.Min(remaining, Math.Max(0, st.skillPoints + addSkillPoints));
+            else
+                SanitizePendingSkillPointsForScale(scaleIndex);
         }
 
         public static double GetTargetSecondsForLevel(int currentLevel) => GetTargetSecondsForLevel(1, currentLevel);
@@ -1018,11 +1066,6 @@ namespace Primordia.Economy
                     return BuildBranchOffer(def);
                 return null;
             }
-            if (key.StartsWith("O:") && int.TryParse(key.Substring(2), out int overIdx))
-            {
-                var oid = (OverflowBonusId)Mathf.Clamp(overIdx, 0, TotalOverflowBonuses - 1);
-                return BuildOverflowOffer(oid);
-            }
             return null;
         }
 
@@ -1050,80 +1093,13 @@ namespace Primordia.Economy
             for (int i = 0; i < passives.Count; i++)
                 offers.Add(BuildBranchOffer(passives[i]));
 
-            if (offers.Count < maxCount)
-            {
-                var overflowIds = new List<OverflowBonusId>
-                {
-                    OverflowBonusId.MetabolicOverdrive,
-                    OverflowBonusId.CellularAgility,
-                    OverflowBonusId.ChemotacticResonance
-                };
-                for (int i = overflowIds.Count - 1; i > 0; i--)
-                {
-                    int j = UnityEngine.Random.Range(0, i + 1);
-                    (overflowIds[i], overflowIds[j]) = (overflowIds[j], overflowIds[i]);
-                }
-
-                for (int i = 0; i < overflowIds.Count && offers.Count < maxCount; i++)
-                    offers.Add(BuildOverflowOffer(overflowIds[i]));
-            }
-
             return offers;
-        }
-
-        private LevelUpOffer BuildOverflowOffer(OverflowBonusId oid)
-        {
-            int cur = GetOverflowStacks(oid);
-            return oid switch
-            {
-                OverflowBonusId.MetabolicOverdrive => new LevelUpOffer
-                {
-                    IsOverflow = true,
-                    OverflowId = oid,
-                    OfferKey = $"O:{(int)oid}",
-                    Title = Primordia.Core.LocalizationManager.Get("overflow.metabolic.title"),
-                    Description = Primordia.Core.LocalizationManager.Get("overflow.metabolic.desc"),
-                    LevelTag = Primordia.Core.LocalizationManager.Format("common.bonus_progress", cur, cur + 1),
-                    EffectSummary = Primordia.Core.LocalizationManager.Format("overflow.metabolic.effect", (cur + 1) * 4),
-                    AccentColor = PrimordiaPalette.Hex("#FFD166")
-                },
-                OverflowBonusId.CellularAgility => new LevelUpOffer
-                {
-                    IsOverflow = true,
-                    OverflowId = oid,
-                    OfferKey = $"O:{(int)oid}",
-                    Title = Primordia.Core.LocalizationManager.Get("overflow.agility.title"),
-                    Description = Primordia.Core.LocalizationManager.Get("overflow.agility.desc"),
-                    LevelTag = Primordia.Core.LocalizationManager.Format("common.bonus_progress", cur, cur + 1),
-                    EffectSummary = Primordia.Core.LocalizationManager.Format("overflow.agility.effect", (cur + 1) * 4),
-                    AccentColor = PrimordiaPalette.UiAccentCyan
-                },
-                _ => new LevelUpOffer
-                {
-                    IsOverflow = true,
-                    OverflowId = oid,
-                    OfferKey = $"O:{(int)oid}",
-                    Title = Primordia.Core.LocalizationManager.Get("overflow.chemotactic.title"),
-                    Description = Primordia.Core.LocalizationManager.Get("overflow.chemotactic.desc"),
-                    LevelTag = Primordia.Core.LocalizationManager.Format("common.bonus_progress", cur, cur + 1),
-                    EffectSummary = Primordia.Core.LocalizationManager.Format("overflow.chemotactic.effect", (cur + 1) * 5),
-                    AccentColor = PrimordiaPalette.Hex("#C084FC")
-                }
-            };
         }
 
         public bool TrySpendSkillPointOnOffer(LevelUpOffer offer)
         {
-            if (offer == null || PendingSkillPoints <= 0) return false;
-            if (!offer.IsOverflow)
-                return offer.Branch != null && TrySpendSkillPointOnPassive(offer.Branch.id);
-
-            ConsumeSkillPoint();
-            ClearPendingOfferLock();
-            int idx = Mathf.Clamp((int)offer.OverflowId, 0, TotalOverflowBonuses - 1);
-            ActiveState.overflowStacks[idx]++;
-            EconomyUpdated?.Invoke();
-            return true;
+            if (offer == null || offer.IsOverflow || PendingSkillPoints <= 0) return false;
+            return offer.Branch != null && TrySpendSkillPointOnPassive(offer.Branch.id);
         }
 
         public void ResetFlowOnly()
@@ -1148,6 +1124,7 @@ namespace Primordia.Economy
             int next = cur + 1;
             int idx = (int)id;
             ActiveState.branchLevels[idx] = next;
+            SanitizePendingSkillPointsForScale(CurrentScaleIndex);
             bool justMastered = cur < def.maxLevel && next >= def.maxLevel;
 
             UpgradePurchased?.Invoke(id, next);
@@ -1461,7 +1438,7 @@ namespace Primordia.Economy
             CheckMilestoneUnlock();
             EconomyUpdated?.Invoke();
 
-            if (openCardModal)
+            if (openCardModal && HasPendingSkillPoints)
                 LevelUpTriggered?.Invoke(target);
         }
 
@@ -1749,6 +1726,7 @@ namespace Primordia.Economy
             {
                 SyncHighestMilestoneSilent(kv.Key);
                 SyncHighestTaxonSilent(kv.Key);
+                SanitizePendingSkillPointsForScale(kv.Key);
             }
             EconomyUpdated?.Invoke();
         }

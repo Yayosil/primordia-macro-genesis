@@ -109,6 +109,11 @@ namespace Primordia.UI
         private Sprite _softOrbSprite;
         private Sprite _softVeilSprite;
         private Sprite _vignetteSprite;
+        private Sprite _circleDiscSprite;
+        private Sprite _circleGlowRingSprite;
+        private Sprite _iconDashSprite;
+        private Sprite _iconVortexSprite;
+        private Sprite _iconLeapSprite;
         private Material _popupFontMat;
         private RectTransform _hudScreenRt;
         private Canvas _canvas;
@@ -355,6 +360,31 @@ namespace Primordia.UI
         private GameObject _pendingPointsPillObj;
         private Image _pendingPointsPillBorder;
         private TextMeshProUGUI _pendingPointsPillText;
+
+        // Racimo Circular de Habilidades Activas (Esquina Inferior Derecha)
+        private sealed class AbilitySlotUI
+        {
+            public int index; // 0=Dash, 1=Vortex, 2=Leap
+            public GameObject rootObj;
+            public RectTransform rootRt;
+            public Button button;
+            public Image haloImage;
+            public Image discImage;
+            public Image iconImage;
+            public Image cooldownFillImage;
+            public Image readyFlashImage;
+            public TextMeshProUGUI cooldownText;
+            public TextMeshProUGUI keyText;
+            public TextMeshProUGUI levelText;
+            public Color accentColor;
+            public float baseScale = 1f;
+            public float flashTimer;
+            public float prevReady = 1f;
+        }
+        private GameObject _abilityClusterRootObj;
+        private RectTransform _abilityClusterRt;
+        private readonly List<AbilitySlotUI> _abilitySlots = new List<AbilitySlotUI>(3);
+        private CanvasGroup _tutorialCanvasGroup;
         private GameObject _devOverlayObj;
         private Button _muteButton;
         private TextMeshProUGUI _muteLabelText;
@@ -704,6 +734,8 @@ namespace Primordia.UI
 
             UpdateModalSwapTransition();
             UpdateAbilityAndToxicIndicators();
+            UpdateActiveAbilitiesCluster();
+            EnforceTutorialPersistence();
             UpdateMicroEventUI();
             UpdateMutagenicNucleusUI();
             UpdateMutagenicFrenzyUI();
@@ -843,10 +875,11 @@ namespace Primordia.UI
             bool eraOne = player.ActiveScale < 2;
             bool eraThree = player.ActiveScale >= 3;
             bool playing = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+            bool showWorldGlyphs = playing && player.ShowWorldDiegeticAbilityArcs && !player.IsRespawning;
 
-            UpdateDiegeticGlyph(_diegeticDashGlyph, playing && !player.IsRespawning, player.DashHintWorldPos, player.DashHintAlpha, PrimordiaPalette.UiAccentEmerald);
-            UpdateDiegeticGlyph(_diegeticVortexGlyph, playing && !eraOne && !player.IsRespawning, player.VortexHintWorldPos, player.VortexHintAlpha, PrimordiaPalette.MedusaMagenta);
-            UpdateDiegeticGlyph(_diegeticLeapGlyph, playing && eraThree && !player.IsRespawning, player.LeapHintWorldPos, player.LeapHintAlpha, PrimordiaPalette.Hex("#A3E635"));
+            UpdateDiegeticGlyph(_diegeticDashGlyph, showWorldGlyphs, player.DashHintWorldPos, player.DashHintAlpha, PrimordiaPalette.UiAccentEmerald);
+            UpdateDiegeticGlyph(_diegeticVortexGlyph, showWorldGlyphs && !eraOne, player.VortexHintWorldPos, player.VortexHintAlpha, PrimordiaPalette.MedusaMagenta);
+            UpdateDiegeticGlyph(_diegeticLeapGlyph, showWorldGlyphs && eraThree, player.LeapHintWorldPos, player.LeapHintAlpha, PrimordiaPalette.Hex("#A3E635"));
 
             if (_lethalVignetteImg != null)
             {
@@ -1042,6 +1075,7 @@ namespace Primordia.UI
                 float shift = edgePos.y < Screen.height * 0.5f ? 76f : -76f;
                 edgePos.y = Mathf.Clamp(edgePos.y + shift, minY, maxY);
             }
+            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
 
             var indRt = compassObj.GetComponent<RectTransform>();
             indRt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1159,6 +1193,7 @@ namespace Primordia.UI
                 if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 70f)
                     edgePos.y = Mathf.Clamp(edgePos.y + 72f, minY, maxY);
             }
+            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
 
             var rt = _catalyticCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1246,6 +1281,7 @@ namespace Primordia.UI
                 if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 68f)
                     edgePos.y = Mathf.Clamp(edgePos.y - 68f, minY, maxY);
             }
+            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
 
             var rt = _duelCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1378,6 +1414,7 @@ namespace Primordia.UI
                 if (Vector2.Distance(edgePos, new Vector2(otherPos.x, otherPos.y)) < 68f)
                     edgePos.y = Mathf.Clamp(edgePos.y + 66f, minY, maxY);
             }
+            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
 
             var rt = _mutagenicCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1889,6 +1926,130 @@ namespace Primordia.UI
             texVig.SetPixels(vigCols);
             texVig.Apply();
             _vignetteSprite = Sprite.Create(texVig, new Rect(0, 0, os, os), new Vector2(0.5f, 0.5f));
+
+            CreateAbilityClusterSprites();
+        }
+
+        private static void AvoidAbilityClusterCorner(ref Vector2 edgePos, float minY, float maxY)
+        {
+            if (edgePos.x > Screen.width * 0.74f && edgePos.y < Screen.height * 0.30f)
+                edgePos.y = Mathf.Clamp(Screen.height * 0.32f, minY, maxY);
+        }
+
+        private void CreateAbilityClusterSprites()
+        {
+            const int cs = 128;
+            var texDisc = new Texture2D(cs, cs, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var dCols = new Color[cs * cs];
+            for (int y = 0; y < cs; y++)
+            {
+                float ny = (y / (float)(cs - 1)) * 2f - 1f;
+                float grad = Mathf.Lerp(0.86f, 1.12f, (ny + 1f) * 0.5f);
+                for (int x = 0; x < cs; x++)
+                {
+                    float nx = (x / (float)(cs - 1)) * 2f - 1f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    float mask = Mathf.SmoothStep(0.95f, 0.89f, r);
+                    float rimSheen = Mathf.Exp(-((r - 0.81f) * (r - 0.81f)) / 0.008f) * (ny > 0f ? 0.16f : 0.05f);
+                    float lum = grad + rimSheen;
+                    dCols[y * cs + x] = new Color(lum, lum, lum * 1.05f, mask);
+                }
+            }
+            texDisc.SetPixels(dCols);
+            texDisc.Apply();
+            _circleDiscSprite = Sprite.Create(texDisc, new Rect(0, 0, cs, cs), new Vector2(0.5f, 0.5f));
+
+            var texHalo = new Texture2D(cs, cs, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var hCols = new Color[cs * cs];
+            for (int y = 0; y < cs; y++)
+            {
+                float ny = (y / (float)(cs - 1)) * 2f - 1f;
+                for (int x = 0; x < cs; x++)
+                {
+                    float nx = (x / (float)(cs - 1)) * 2f - 1f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    float ring = Mathf.Exp(-((r - 0.78f) * (r - 0.78f)) / 0.018f);
+                    float outerCut = Mathf.SmoothStep(1.0f, 0.88f, r);
+                    hCols[y * cs + x] = new Color(1f, 1f, 1f, ring * outerCut * 0.88f);
+                }
+            }
+            texHalo.SetPixels(hCols);
+            texHalo.Apply();
+            _circleGlowRingSprite = Sprite.Create(texHalo, new Rect(0, 0, cs, cs), new Vector2(0.5f, 0.5f));
+
+            const int ic = 96;
+            _iconDashSprite = CreateSdfIconSprite(ic, (nx, ny) =>
+            {
+                float u = (nx + ny) * 0.7071f;
+                float v = (-nx + ny) * 0.7071f;
+                float av = Mathf.Abs(v);
+                float a1 = av <= 0.44f ? Mathf.Clamp01((0.085f - Mathf.Abs(u - (0.40f - av * 0.92f))) / 0.042f) : 0f;
+                float a2 = av <= 0.36f ? Mathf.Clamp01((0.080f - Mathf.Abs(u - (0.04f - av * 0.92f))) / 0.042f) : 0f;
+                return Mathf.Max(a1, a2);
+            });
+
+            _iconVortexSprite = CreateSdfIconSprite(ic, (nx, ny) =>
+            {
+                float r = Mathf.Sqrt(nx * nx + ny * ny);
+                float ang = Mathf.Atan2(ny, nx);
+                float coreMask = Mathf.SmoothStep(0.14f, 0.24f, r) * Mathf.SmoothStep(0.84f, 0.66f, r);
+                float wave = Mathf.Cos(3f * (ang - r * 3.4f));
+                float arm = Mathf.Clamp01((wave - 0.20f) / 0.32f);
+                float innerHalo = Mathf.Clamp01((0.055f - Mathf.Abs(r - 0.16f)) / 0.035f) * 0.70f;
+                return Mathf.Max(arm * coreMask, innerHalo);
+            });
+
+            _iconLeapSprite = CreateSdfIconSprite(ic, (nx, ny) =>
+            {
+                float arcDist = 99f;
+                for (int s = 0; s <= 18; s++)
+                {
+                    float t = s / 18f;
+                    float ax = Mathf.Lerp(-0.48f, 0.38f, t);
+                    float ay = -0.10f + 0.54f * Mathf.Sin(t * Mathf.PI * 0.85f);
+                    float d = Vector2.Distance(new Vector2(nx, ny), new Vector2(ax, ay));
+                    if (d < arcDist) arcDist = d;
+                }
+                float arc = Mathf.Clamp01((0.070f - arcDist) / 0.036f);
+
+                Vector2 tip = new Vector2(0.42f, 0.12f);
+                float h1 = DistanceToSegment(new Vector2(nx, ny), tip, new Vector2(0.18f, 0.24f));
+                float h2 = DistanceToSegment(new Vector2(nx, ny), tip, new Vector2(0.30f, -0.10f));
+                float head = Mathf.Clamp01((0.062f - Mathf.Min(h1, h2)) / 0.034f);
+
+                float rippleX = Mathf.Abs(nx);
+                float ry = -0.46f + rippleX * rippleX * 0.42f;
+                float ripple = rippleX <= 0.56f ? Mathf.Clamp01((0.060f - Mathf.Abs(ny - ry)) / 0.034f) * Mathf.SmoothStep(0.58f, 0.40f, rippleX) : 0f;
+                return Mathf.Max(arc, Mathf.Max(head, ripple));
+            });
+        }
+
+        private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float lenSq = Vector2.Dot(ab, ab);
+            if (lenSq < 1e-6f) return Vector2.Distance(p, a);
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / lenSq);
+            return Vector2.Distance(p, a + ab * t);
+        }
+
+        private static Sprite CreateSdfIconSprite(int size, System.Func<float, float, float> evaluator)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var cols = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y / (float)(size - 1)) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x / (float)(size - 1)) * 2f - 1f;
+                    float a = Mathf.Clamp01(evaluator(nx, ny));
+                    cols[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            tex.SetPixels(cols);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
         }
 
         private void EnsureEventSystem()
@@ -2491,6 +2652,288 @@ namespace Primordia.UI
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("hud.transition_banner"));
             _transitionBannerText.rectTransform.pivot = new Vector2(0.5f, 1f);
             _transitionBannerText.gameObject.SetActive(false);
+
+            BuildActiveAbilitiesCluster(_hudScreen.transform);
+        }
+
+        private void BuildActiveAbilitiesCluster(Transform hudParent)
+        {
+            var root = new GameObject("ActiveAbilitiesCluster");
+            root.transform.SetParent(hudParent, false);
+            _abilityClusterRt = root.AddComponent<RectTransform>();
+            _abilityClusterRt.anchorMin = new Vector2(1f, 0f);
+            _abilityClusterRt.anchorMax = new Vector2(1f, 0f);
+            _abilityClusterRt.pivot = new Vector2(1f, 0f);
+            _abilityClusterRt.anchoredPosition = new Vector2(-34f, 34f);
+            _abilityClusterRt.sizeDelta = new Vector2(360f, 220f);
+            _abilityClusterRootObj = root;
+
+            _abilitySlots.Clear();
+            Color dashCol = Color.Lerp(PrimordiaPalette.Hex("#1FFFD5"), PrimordiaPalette.Hex("#6BFFB8"), 0.45f);
+            Color vortexCol = Color.Lerp(PrimordiaPalette.Hex("#B06BFF"), PrimordiaPalette.Hex("#3CF2FF"), 0.42f);
+            Color leapCol = Color.Lerp(PrimordiaPalette.Hex("#FFD166"), PrimordiaPalette.Hex("#34F5B2"), 0.42f);
+
+            // Disposicion en arco ergonomico (espacio libre a la izquierda para Eras IV-V)
+            _abilitySlots.Add(CreateCircularAbilitySlot(
+                "AbilityBtn_Dash", 0, new Vector2(-56f, 64f), 84f, dashCol, _iconDashSprite, "hud.glyph_dash",
+                () => PlayerOrganismController.Instance?.TriggerDash()));
+
+            _abilitySlots.Add(CreateCircularAbilitySlot(
+                "AbilityBtn_Vortex", 1, new Vector2(-164f, 110f), 104f, vortexCol, _iconVortexSprite, "hud.glyph_vortex",
+                () => PlayerOrganismController.Instance?.TriggerAbsorptionPulse()));
+
+            _abilitySlots.Add(CreateCircularAbilitySlot(
+                "AbilityBtn_Leap", 2, new Vector2(-56f, 168f), 84f, leapCol, _iconLeapSprite, "hud.glyph_leap",
+                () => PlayerOrganismController.Instance?.TriggerAmphibiousLeap()));
+
+            _abilityClusterRootObj.SetActive(false);
+        }
+
+        private AbilitySlotUI CreateCircularAbilitySlot(
+            string goName,
+            int index,
+            Vector2 anchoredPos,
+            float diameter,
+            Color accent,
+            Sprite iconSprite,
+            string keyLocId,
+            UnityEngine.Events.UnityAction onClick)
+        {
+            var go = new GameObject(goName);
+            go.transform.SetParent(_abilityClusterRt, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = new Vector2(diameter, diameter);
+
+            var halo = CreateRectImage("Halo", go.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(diameter + 22f, diameter + 22f),
+                new Color(accent.r, accent.g, accent.b, 0.50f), _circleGlowRingSprite);
+            halo.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            halo.raycastTarget = false;
+
+            var disc = go.AddComponent<Image>();
+            disc.sprite = _circleDiscSprite;
+            disc.color = new Color(0.043f, 0.071f, 0.094f, 0.72f); // #0B1218 ~72%
+            disc.raycastTarget = true;
+
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = disc;
+            var colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.22f, 1.28f, 1.30f, 1f);
+            colors.pressedColor = new Color(0.84f, 0.94f, 0.96f, 1f);
+            btn.colors = colors;
+            btn.onClick.AddListener(() => onClick?.Invoke());
+
+            float iconSz = diameter * 0.54f;
+            var icon = CreateRectImage("Icon", go.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 2f), new Vector2(iconSz, iconSz),
+                PrimordiaPalette.Hex("#E8FFFF", 0.94f), iconSprite);
+            icon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            icon.raycastTarget = false;
+
+            var cdOverlay = CreateRectImage("CooldownRadial", go.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                new Color(0.015f, 0.03f, 0.05f, 0.78f), _circleDiscSprite);
+            cdOverlay.type = Image.Type.Filled;
+            cdOverlay.fillMethod = Image.FillMethod.Radial360;
+            cdOverlay.fillOrigin = (int)Image.Origin360.Top;
+            cdOverlay.fillClockwise = true;
+            cdOverlay.fillAmount = 0f;
+            cdOverlay.raycastTarget = false;
+            cdOverlay.gameObject.SetActive(false);
+
+            var flash = CreateRectImage("ReadyFlash", go.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(diameter + 26f, diameter + 26f),
+                new Color(accent.r, accent.g, accent.b, 0f), _circleGlowRingSprite);
+            flash.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            flash.raycastTarget = false;
+            flash.gameObject.SetActive(false);
+
+            var cdTxt = CreateText("CooldownText", go.transform, "",
+                diameter >= 100f ? 20f : 17.5f, FontStyles.Bold, PrimordiaPalette.Hex("#E8FFFF"),
+                Vector2.zero, new Vector2(diameter - 10f, 32f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            cdTxt.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            cdTxt.raycastTarget = false;
+            cdTxt.gameObject.SetActive(false);
+
+            // Pildora superior discreta de nivel (Nv.X)
+            var lvlPill = CreateRectImage("LevelPill", go.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, 6f), new Vector2(46f, 18f),
+                new Color(0.03f, 0.06f, 0.09f, 0.86f), _glassPanelSprite);
+            lvlPill.type = Image.Type.Sliced;
+            lvlPill.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            lvlPill.raycastTarget = false;
+            var lvlTxt = CreateText("LevelTxt", lvlPill.transform, LocalizationManager.Format("hud.ability_lvl", 1),
+                10.5f, FontStyles.Bold, Color.Lerp(accent, Color.white, 0.35f),
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            lvlTxt.raycastTarget = false;
+
+            // Pildora inferior compacta de tecla localizada
+            float keyPillW = keyLocId == "hud.glyph_vortex" ? 76f : (keyLocId == "hud.glyph_dash" ? 56f : 34f);
+            var keyPill = CreateRectImage("KeyPill", go.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, -6f), new Vector2(keyPillW, 20f),
+                new Color(0.03f, 0.06f, 0.09f, 0.90f), _glassPanelSprite);
+            keyPill.type = Image.Type.Sliced;
+            keyPill.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            keyPill.raycastTarget = false;
+            var keyTxt = BindLoc(CreateText("KeyTxt", keyPill.transform, "",
+                10.5f, FontStyles.Bold, Color.Lerp(accent, Color.white, 0.45f),
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
+                () => LocalizationManager.Get(keyLocId));
+            keyTxt.raycastTarget = false;
+
+            return new AbilitySlotUI
+            {
+                index = index,
+                rootObj = go,
+                rootRt = rt,
+                button = btn,
+                haloImage = halo,
+                discImage = disc,
+                iconImage = icon,
+                cooldownFillImage = cdOverlay,
+                readyFlashImage = flash,
+                cooldownText = cdTxt,
+                keyText = keyTxt,
+                levelText = lvlTxt,
+                accentColor = accent,
+                baseScale = 1f,
+                flashTimer = 0f,
+                prevReady = 1f
+            };
+        }
+
+        private void UpdateActiveAbilitiesCluster()
+        {
+            if (_abilityClusterRootObj == null) return;
+
+            PrimordiaGameController ctrl = PrimordiaGameController.Instance;
+            PlayerOrganismController player = PlayerOrganismController.Instance;
+            TutorialDirector tut = TutorialDirector.Instance;
+            bool playing = ctrl == null || ctrl.Mode == PrimordiaMode.Playing;
+            bool allowTutorial = tut == null || !tut.IsTutorialActive || tut.AllowDashAbilityInHud;
+            bool clusterVisible = playing && allowTutorial && player != null && !player.IsRespawning;
+
+            if (_abilityClusterRootObj.activeSelf != clusterVisible)
+                _abilityClusterRootObj.SetActive(clusterVisible);
+            if (!clusterVisible) return;
+
+            bool tutActive = tut != null && tut.IsTutorialActive;
+            float uDt = Time.unscaledDeltaTime;
+
+            for (int i = 0; i < _abilitySlots.Count; i++)
+            {
+                AbilitySlotUI slot = _abilitySlots[i];
+                bool showSlot = slot.index switch
+                {
+                    0 => true,
+                    1 => !tutActive && player.IsVortexUnlocked,
+                    2 => !tutActive && player.IsLeapUnlocked,
+                    _ => false
+                };
+
+                if (slot.rootObj.activeSelf != showSlot)
+                    slot.rootObj.SetActive(showSlot);
+                if (!showSlot) continue;
+
+                float cdRem;
+                float ready01;
+                int abilityLvl;
+                if (slot.index == 0)
+                {
+                    cdRem = player.DashCooldownRemaining;
+                    ready01 = player.DashReadyNormalized;
+                    abilityLvl = player.DashAbilityLevel;
+                }
+                else if (slot.index == 1)
+                {
+                    cdRem = player.PulseCooldownRemaining;
+                    ready01 = player.PulseReadyNormalized;
+                    abilityLvl = player.VortexAbilityLevel;
+                }
+                else
+                {
+                    cdRem = player.LeapCooldownRemaining;
+                    ready01 = player.LeapReadyNormalized;
+                    abilityLvl = player.LeapAbilityLevel;
+                }
+
+                if (slot.levelText != null)
+                    slot.levelText.text = LocalizationManager.Format("hud.ability_lvl", abilityLvl);
+
+                if (slot.prevReady < 0.99f && ready01 >= 0.99f)
+                    slot.flashTimer = 0.35f;
+                slot.prevReady = ready01;
+
+                bool onCooldown = cdRem > 0.05f && ready01 < 0.99f;
+                if (slot.cooldownFillImage != null)
+                {
+                    if (slot.cooldownFillImage.gameObject.activeSelf != onCooldown)
+                        slot.cooldownFillImage.gameObject.SetActive(onCooldown);
+                    if (onCooldown)
+                        slot.cooldownFillImage.fillAmount = 1f - ready01;
+                }
+
+                if (slot.cooldownText != null)
+                {
+                    if (slot.cooldownText.gameObject.activeSelf != onCooldown)
+                        slot.cooldownText.gameObject.SetActive(onCooldown);
+                    if (onCooldown)
+                        slot.cooldownText.text = string.Format(CultureInfo.InvariantCulture, "{0:0.0}s", cdRem);
+                }
+
+                if (slot.iconImage != null)
+                    slot.iconImage.color = onCooldown
+                        ? PrimordiaPalette.Hex("#E8FFFF", 0.38f)
+                        : PrimordiaPalette.Hex("#E8FFFF", 0.95f);
+
+                if (slot.haloImage != null)
+                {
+                    float idlePulse = 0.44f + 0.14f * Mathf.Sin(Time.unscaledTime * 3.0f + slot.index * 1.3f);
+                    slot.haloImage.color = new Color(slot.accentColor.r, slot.accentColor.g, slot.accentColor.b,
+                        onCooldown ? 0.14f : idlePulse);
+                }
+
+                if (slot.flashTimer > 0f)
+                {
+                    slot.flashTimer = Mathf.Max(0f, slot.flashTimer - uDt);
+                    float u = slot.flashTimer / 0.35f;
+                    float wave = Mathf.Sin(u * Mathf.PI);
+                    if (slot.readyFlashImage != null)
+                    {
+                        if (!slot.readyFlashImage.gameObject.activeSelf)
+                            slot.readyFlashImage.gameObject.SetActive(true);
+                        slot.readyFlashImage.color = new Color(slot.accentColor.r, slot.accentColor.g, slot.accentColor.b, wave * 0.78f);
+                    }
+                    if (slot.rootRt != null)
+                        slot.rootRt.localScale = Vector3.one * (1f + 0.09f * wave);
+                }
+                else
+                {
+                    if (slot.readyFlashImage != null && slot.readyFlashImage.gameObject.activeSelf)
+                        slot.readyFlashImage.gameObject.SetActive(false);
+                    if (slot.rootRt != null)
+                        slot.rootRt.localScale = Vector3.one;
+                }
+            }
+        }
+
+        private void EnforceTutorialPersistence()
+        {
+            if (_tutorialPanelObj == null) return;
+            TutorialDirector tut = TutorialDirector.Instance;
+            PrimordiaMode mode = PrimordiaGameController.Instance != null ? PrimordiaGameController.Instance.Mode : PrimordiaMode.Playing;
+            bool shouldShow = tut != null && tut.IsTutorialActive
+                && (mode == PrimordiaMode.Playing || mode == PrimordiaMode.LevelUpChoice);
+            if (_tutorialPanelObj.activeSelf != shouldShow)
+                _tutorialPanelObj.SetActive(shouldShow);
+            if (shouldShow && _tutorialCanvasGroup != null)
+                _tutorialCanvasGroup.alpha = 1f;
         }
 
         private void BuildLevelUpScreen(Transform parent)
@@ -2622,13 +3065,27 @@ namespace Primordia.UI
             _currentCardOffers.Clear();
             _currentCardOffers.AddRange(offers);
 
+            if (_currentCardOffers.Count == 0)
+            {
+                for (int i = 0; i < _levelUpCards.Count; i++)
+                    _levelUpCards[i].go.SetActive(false);
+                PrimordiaGameController.Instance?.CompleteLevelUpChoice();
+                return;
+            }
+
+            int count = Mathf.Min(_currentCardOffers.Count, _levelUpCards.Count);
+            float[] xLayout = count == 1
+                ? new[] { 0f }
+                : (count == 2 ? new[] { -164f, 164f } : new[] { -312f, 0f, 312f });
+
             for (int i = 0; i < _levelUpCards.Count; i++)
             {
                 LevelUpCardUI card = _levelUpCards[i];
-                bool hasChoice = i < _currentCardOffers.Count;
+                bool hasChoice = i < count;
                 card.go.SetActive(hasChoice);
                 if (!hasChoice) continue;
 
+                card.rectTransform.anchoredPosition = new Vector2(xLayout[i], -114f);
                 LevelUpOffer offer = _currentCardOffers[i];
                 Color accent = offer.AccentColor;
                 card.borderImage.color = accent;
@@ -2636,7 +3093,7 @@ namespace Primordia.UI
                 card.titleText.text = offer.Title.ToUpperInvariant();
                 card.titleText.color = Color.Lerp(accent, Color.white, 0.35f);
                 card.levelText.text = offer.LevelTag;
-                card.levelText.color = offer.IsOverflow ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiAccentEmerald;
+                card.levelText.color = PrimordiaPalette.UiAccentEmerald;
                 card.descText.text = offer.Description;
                 card.effectText.text = offer.EffectSummary;
                 card.effectText.color = Color.Lerp(accent, Color.white, 0.55f);
@@ -3764,9 +4221,12 @@ namespace Primordia.UI
             {
                 bool showTut = TutorialDirector.Instance != null && TutorialDirector.Instance.IsTutorialActive
                     && (mode == PrimordiaMode.Playing || mode == PrimordiaMode.LevelUpChoice);
-                if (_tutorialPanelObj.activeSelf != showTut && !showTut)
-                    _tutorialPanelObj.SetActive(false);
+                if (_tutorialPanelObj.activeSelf != showTut)
+                    _tutorialPanelObj.SetActive(showTut);
+                if (showTut && _tutorialCanvasGroup != null)
+                    _tutorialCanvasGroup.alpha = 1f;
             }
+            UpdateActiveAbilitiesCluster();
 
             if (_startBtnText != null && mode == PrimordiaMode.Title)
                 _startBtnText.text = LocalizationManager.Get(SaveSystem.HasSaveFile() ? "title.play_continue" : "title.play_new");
@@ -4354,7 +4814,7 @@ namespace Primordia.UI
 
             if (_masteryText != null)
             {
-                int totalAdaptations = eco.TotalPurchasedLevelsInScale + eco.TotalOverflowStacksInScale;
+                int totalAdaptations = eco.TotalPurchasedLevelsInScale;
                 _masteryText.text = eco.HasPendingSkillPoints
                     ? LocalizationManager.Format("hud.pending_points", eco.PendingSkillPoints)
                     : LocalizationManager.Format("hud.adaptations_count", totalAdaptations);
@@ -4395,7 +4855,7 @@ namespace Primordia.UI
         {
             if (_pendingPointsPillObj == null || _pendingPointsPillText == null) return;
             EconomyManager eco = EconomyManager.Instance;
-            bool showPill = playingMode && eco != null && eco.HasPendingSkillPoints;
+            bool showPill = playingMode && eco != null && eco.HasPendingSkillPoints && eco.HasAnyUpgradeablePassiveBranch;
             if (_pendingPointsPillObj.activeSelf != showPill)
                 _pendingPointsPillObj.SetActive(showPill);
             if (showPill)
@@ -4826,11 +5286,15 @@ namespace Primordia.UI
                 cardGo.GetComponent<Image>().color = new Color(0.03f, 0.075f, 0.11f, 0.94f);
 
                 var bTitle = CreateText("BranchName", cardGo.transform, "RAMA", 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(12f, -8f), new Vector2(210f, 22f), TextAlignmentOptions.Left);
+                    new Vector2(12f, -8f), new Vector2(204f, 24f), TextAlignmentOptions.Left);
                 bTitle.textWrappingMode = TextWrappingModes.NoWrap;
+                bTitle.enableAutoSizing = true;
+                bTitle.fontSizeMin = 9.5f;
+                bTitle.fontSizeMax = 13.5f;
+                bTitle.overflowMode = TextOverflowModes.Ellipsis;
 
                 var bLvlTag = CreateText("BranchLvlTag", cardGo.transform, "0 / 5", 13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                    new Vector2(-12f, -8f), new Vector2(64f, 22f), TextAlignmentOptions.Right,
+                    new Vector2(-12f, -8f), new Vector2(48f, 24f), TextAlignmentOptions.Right,
                     new Vector2(1f, 1f), new Vector2(1f, 1f));
                 bLvlTag.rectTransform.pivot = new Vector2(1f, 1f);
 
@@ -5254,6 +5718,10 @@ namespace Primordia.UI
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(680f, 130f),
                 out _tutorialAccentBar, pivot: new Vector2(0.5f, 1f));
             _tutorialPanelObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.90f);
+            _tutorialCanvasGroup = _tutorialPanelObj.AddComponent<CanvasGroup>();
+            _tutorialCanvasGroup.alpha = 1f;
+            _tutorialCanvasGroup.interactable = true;
+            _tutorialCanvasGroup.blocksRaycasts = true;
             _tutorialAccentBar.color = PrimordiaPalette.UiAccentCyan;
 
             _tutorialStepTagText = CreateText("TutorialStepTag", _tutorialPanelObj.transform, "CALIBRACIÓN 1 / 5",
@@ -5302,6 +5770,7 @@ namespace Primordia.UI
             if (_tutorialBodyText != null) _tutorialBodyText.text = body;
             if (_tutorialObjectiveText != null) _tutorialObjectiveText.text = objective;
             if (_tutorialSkipBtn != null) _tutorialSkipBtn.interactable = canSkip;
+            if (_tutorialCanvasGroup != null) _tutorialCanvasGroup.alpha = 1f;
             _tutorialPanelObj.SetActive(true);
         }
 

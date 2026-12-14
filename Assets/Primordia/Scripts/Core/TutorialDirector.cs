@@ -66,6 +66,7 @@ namespace Primordia.Core
         public TutorialStep CurrentStep => _step;
         public bool ShouldRunTutorial => !TutorialCompleted && _startScaleIndex == 1;
         public bool ShouldDeferLevelUpModal => IsTutorialActive && _step >= TutorialStep.Move && _step <= TutorialStep.DashEvade;
+        public bool AllowDashAbilityInHud => !IsTutorialActive || _step >= TutorialStep.DashEvade;
 
         private void Awake()
         {
@@ -158,10 +159,13 @@ namespace Primordia.Core
                 PlayerOrganismController.Instance.DashTriggered += OnPlayerDashed;
             if (PredatorManager.Instance != null)
                 PredatorManager.Instance.TutorialPhageTouchedPlayer += OnTutorialPhageTouchedPlayer;
+            LocalizationManager.OnLanguageChanged -= OnLanguageChanged;
+            LocalizationManager.OnLanguageChanged += OnLanguageChanged;
         }
 
         private void UnsubscribeGameplayEvents()
         {
+            LocalizationManager.OnLanguageChanged -= OnLanguageChanged;
             if (EconomyManager.Instance != null)
                 EconomyManager.Instance.ResourceCollected -= OnResourceCollected;
             if (PlayerOrganismController.Instance != null)
@@ -434,6 +438,37 @@ namespace Primordia.Core
         private void OnTutorialPhageTouchedPlayer()
         {
             // No reiniciar el temporizador al roce dentro del recinto acotado del tutorial
+        }
+
+        private void OnLanguageChanged(string _)
+        {
+            if (!IsTutorialActive) return;
+            switch (_step)
+            {
+                case TutorialStep.Move:
+                    PushDialogue(1, LocalizationManager.Get("tutorial.1.title"), LocalizationManager.Get("tutorial.1.body"),
+                        LocalizationManager.Format("tutorial.1.obj", Mathf.Min(RequiredMoveMeters, _movedMeters), RequiredMoveMeters), _skipWasInteractable);
+                    break;
+                case TutorialStep.Feed:
+                    int activeTier1 = ResourceNodeManager.Instance != null ? ResourceNodeManager.Instance.CountActiveNodesByTier(1) : 0;
+                    int shownCount = Mathf.Clamp(Mathf.Max(_step2AbsorbedCount, RequiredAtpNodes - activeTier1), 0, RequiredAtpNodes);
+                    PushDialogue(2, LocalizationManager.Get("tutorial.2.title"), LocalizationManager.Get("tutorial.2.body"),
+                        LocalizationManager.Format("tutorial.2.obj", shownCount, RequiredAtpNodes), _skipWasInteractable);
+                    break;
+                case TutorialStep.DashEvade:
+                    string objKey = _step3Dashed ? "tutorial.3.obj_dashed" : "tutorial.3.obj_waiting";
+                    PushDialogue(3, LocalizationManager.Get("tutorial.3.title"), LocalizationManager.Get("tutorial.3.body"),
+                        LocalizationManager.Format(objKey, Mathf.Min(Step3SurviveSeconds, _step3SafeTimer), Step3SurviveSeconds), _skipWasInteractable);
+                    break;
+                case TutorialStep.PassiveEvolution:
+                    PushDialogue(4, LocalizationManager.Get("tutorial.4.title"), LocalizationManager.Get("tutorial.4.body"),
+                        LocalizationManager.Get("tutorial.4.obj"), _skipWasInteractable);
+                    break;
+                case TutorialStep.WorldOpen:
+                    PushDialogue(5, LocalizationManager.Get("tutorial.5.title"), LocalizationManager.Get("tutorial.5.body"),
+                        LocalizationManager.Get("tutorial.5.obj"), false);
+                    break;
+            }
         }
 
         private void PushDialogue(int stepNumber, string title, string body, string objective, bool canSkip)

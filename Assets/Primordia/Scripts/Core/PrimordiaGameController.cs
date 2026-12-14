@@ -116,6 +116,14 @@ namespace Primordia.Core
                 SaveSystem.Instance?.SaveNow();
                 _demoEndPending = true;
             }
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null || !eco.HasAnyUpgradeablePassiveBranch || !eco.HasPendingSkillPoints)
+            {
+                IsLevelUpDeferred = false;
+                if (_demoEndPending && Mode == PrimordiaMode.Playing)
+                    OpenDemoEndScreen();
+                return;
+            }
             if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldDeferLevelUpModal && Mode == PrimordiaMode.Playing)
             {
                 IsLevelUpDeferred = true;
@@ -147,7 +155,7 @@ namespace Primordia.Core
         public void OpenDeferredLevelUpModal()
         {
             if (Mode != PrimordiaMode.Playing) return;
-            if (EconomyManager.Instance == null || !EconomyManager.Instance.HasPendingSkillPoints) return;
+            if (EconomyManager.Instance == null || !EconomyManager.Instance.HasPendingSkillPoints || !EconomyManager.Instance.HasAnyUpgradeablePassiveBranch) return;
             IsLevelUpDeferred = false;
             Mode = PrimordiaMode.LevelUpChoice;
             Time.timeScale = 0f;
@@ -158,6 +166,7 @@ namespace Primordia.Core
         public void ForceOpenLevelUpModalForTutorial()
         {
             if (Mode != PrimordiaMode.Playing && Mode != PrimordiaMode.LevelUpChoice) return;
+            if (EconomyManager.Instance == null || !EconomyManager.Instance.HasPendingSkillPoints || !EconomyManager.Instance.HasAnyUpgradeablePassiveBranch) return;
             IsLevelUpDeferred = false;
             Mode = PrimordiaMode.LevelUpChoice;
             Time.timeScale = 0f;
@@ -246,7 +255,7 @@ namespace Primordia.Core
 
         public void CompleteLevelUpChoice()
         {
-            if (EconomyManager.Instance != null && EconomyManager.Instance.HasPendingSkillPoints)
+            if (EconomyManager.Instance != null && EconomyManager.Instance.HasPendingSkillPoints && EconomyManager.Instance.HasAnyUpgradeablePassiveBranch)
             {
                 IsLevelUpDeferred = false;
                 Mode = PrimordiaMode.LevelUpChoice;

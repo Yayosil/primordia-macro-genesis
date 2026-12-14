@@ -57,6 +57,7 @@ namespace Primordia.Player
         [SerializeField] private ParticleSystem flowOverchargeParticles;
         [SerializeField] private ParticleSystem dashBurstParticles;
         [Header("Proa del Impulso (Dash Prow) e Indicadores Diegeticos")]
+        [SerializeField] private bool showWorldDiegeticAbilityArcs = false;
         [SerializeField] private Transform dashProwCrest;
         [SerializeField] private MeshRenderer dashProwRenderer;
         [SerializeField] private Transform dashDiegeticArcTf;
@@ -212,7 +213,9 @@ namespace Primordia.Player
         /// <summary>Era I solo dispone del Impulso Flagelar [Shift]; el Vortice [Espacio] se desbloquea en Era II; el Salto Anfibio [E] en Era III.</summary>
         public bool IsVortexUnlocked => _activeScale >= 2;
         public bool IsLeapUnlocked => _activeScale >= 3;
+        public bool ShowWorldDiegeticAbilityArcs => showWorldDiegeticAbilityArcs;
         public bool IsLeaping => _leapActiveTimer > 0f;
+        public int VortexAbilityLevel => VortexLevel;
         public int LeapAbilityLevel => LeapLevel;
         public float LeapCooldownRemaining => _leapCooldownRemaining;
         public float LeapCooldownDuration => (EconomyManager.Instance != null ? EconomyManager.Instance.LeapBaseCooldown : 9.5f) * CooldownScale;
@@ -963,6 +966,35 @@ namespace Primordia.Player
             }
             _prevDashReady = dashReady;
 
+            float vortexReady = PulseReadyNormalized;
+            if (IsVortexUnlocked && _prevVortexReady < 0.99f && vortexReady >= 0.99f)
+            {
+                _vortexGlintTimer = 0.70f;
+                _vortexHintTimer = 2.6f;
+                PrimordiaAudio.Instance?.PlayAbilityReadyGlint();
+            }
+            _prevVortexReady = vortexReady;
+
+            float leapReady = LeapReadyNormalized;
+            if (IsLeapUnlocked && _prevLeapReady < 0.99f && leapReady >= 0.99f)
+            {
+                _leapGlintTimer = 0.70f;
+                _leapHintTimer = 2.6f;
+                PrimordiaAudio.Instance?.PlayAbilityReadyGlint();
+            }
+            _prevLeapReady = leapReady;
+
+            if (!showWorldDiegeticAbilityArcs)
+            {
+                if (dashDiegeticArcTf != null && dashDiegeticArcTf.gameObject.activeSelf)
+                    dashDiegeticArcTf.gameObject.SetActive(false);
+                if (vortexDiegeticArcTf != null && vortexDiegeticArcTf.gameObject.activeSelf)
+                    vortexDiegeticArcTf.gameObject.SetActive(false);
+                if (leapDiegeticArcTf != null && leapDiegeticArcTf.gameObject.activeSelf)
+                    leapDiegeticArcTf.gameObject.SetActive(false);
+                return;
+            }
+
             if (dashDiegeticArcTf != null)
             {
                 bool showDash = !IsRespawning && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode != PrimordiaMode.Title);
@@ -999,15 +1031,6 @@ namespace Primordia.Player
                     }
                 }
             }
-
-            float vortexReady = PulseReadyNormalized;
-            if (IsVortexUnlocked && _prevVortexReady < 0.99f && vortexReady >= 0.99f)
-            {
-                _vortexGlintTimer = 0.70f;
-                _vortexHintTimer = 2.6f;
-                PrimordiaAudio.Instance?.PlayAbilityReadyGlint();
-            }
-            _prevVortexReady = vortexReady;
 
             if (vortexDiegeticArcTf != null)
             {
@@ -1056,15 +1079,6 @@ namespace Primordia.Player
                     }
                 }
             }
-
-            float leapReady = LeapReadyNormalized;
-            if (IsLeapUnlocked && _prevLeapReady < 0.99f && leapReady >= 0.99f)
-            {
-                _leapGlintTimer = 0.70f;
-                _leapHintTimer = 2.6f;
-                PrimordiaAudio.Instance?.PlayAbilityReadyGlint();
-            }
-            _prevLeapReady = leapReady;
 
             if (leapDiegeticArcTf != null)
             {
