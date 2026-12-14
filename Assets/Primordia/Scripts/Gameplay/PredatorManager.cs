@@ -521,14 +521,22 @@ namespace Primordia.Gameplay
             {
                 return _duelPhase switch
                 {
-                    LeviathanDuelPhase.Converging => "¡DUELO DE LEVIATANES EN EL ECOSISTEMA! · CONVERGENCIA TERRITORIAL",
-                    LeviathanDuelPhase.ApproachAndOrbit => "¡DUELO DE LEVIATANES EN EL ECOSISTEMA! · CAREO TERRITORIAL",
-                    LeviathanDuelPhase.CombatExchange => "¡DUELO DE LEVIATANES EN EL ECOSISTEMA! · COMBATE COLOSAL",
-                    LeviathanDuelPhase.DeathSequence => "¡LEVIATÁN DERROTADO EN DUELO! · DESPLOME ABISAL",
-                    LeviathanDuelPhase.CorpseDissolve => $"CADÁVER COLOSAL · RECOGE LOS RESTOS ({Mathf.CeilToInt(Mathf.Max(0f, _duelPhaseTimer))}s)",
+                    LeviathanDuelPhase.Converging => Primordia.Core.LocalizationManager.Get("duel.banner.converging"),
+                    LeviathanDuelPhase.ApproachAndOrbit => Primordia.Core.LocalizationManager.Get("duel.banner.orbit"),
+                    LeviathanDuelPhase.CombatExchange => Primordia.Core.LocalizationManager.Get("duel.banner.combat"),
+                    LeviathanDuelPhase.DeathSequence => Primordia.Core.LocalizationManager.Get("duel.banner.death"),
+                    LeviathanDuelPhase.CorpseDissolve => Primordia.Core.LocalizationManager.Format("duel.banner.corpse", Mathf.CeilToInt(Mathf.Max(0f, _duelPhaseTimer))),
                     _ => string.Empty
                 };
             }
+        }
+
+        private static string GetLocalizedLeviathanName(LeviathanActor act)
+        {
+            if (act?.profile == null)
+                return Primordia.Core.LocalizationManager.Get("leviathan.1.name");
+            int s = Mathf.Clamp(act.profile.forScaleIndex, 1, 3);
+            return Primordia.Core.LocalizationManager.GetOrFallback($"leviathan.{s}.name", act.profile.displayName);
         }
 
         public int ActivePredatorCount
@@ -1937,7 +1945,7 @@ namespace Primordia.Gameplay
                 p.timer = RecoverSeconds;
                 p.warnLine.gameObject.SetActive(false);
                 p.vortexPull = d > 0.01f ? to / d * Mathf.Lerp(9f, 4f, d / Mathf.Max(0.1f, reach)) : Vector3.zero;
-                PopupRequested?.Invoke("VULNERABLE", p.tf.position + Vector3.up * 1.2f, PrimordiaPalette.PredatorVulnerable);
+                PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.vulnerable"), p.tf.position + Vector3.up * 1.2f, PrimordiaPalette.PredatorVulnerable);
             }
 
             if (IsLeviathanDamageableNow)
@@ -1978,7 +1986,7 @@ namespace Primordia.Gameplay
                 p.timer = 1.8f;
                 p.warnLine.gameObject.SetActive(false);
                 p.velocity = (d > 0.01f ? to / d : UnityEngine.Random.insideUnitSphere) * 8.5f;
-                PopupRequested?.Invoke("¡ATURDIDO!", p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#84CC16"));
+                PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.stunned"), p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#84CC16"));
             }
 
             // Destruir telaranas pegajosas dentro del impacto sismico
@@ -2238,7 +2246,7 @@ namespace Primordia.Gameplay
                     p.warnLine.gameObject.SetActive(false);
                     ShockwavePulseEffect.Instance?.SpawnDashImpactWave(p.tf.position, pushDir, PrimordiaPalette.Hex("#FFD166"));
                     PrimordiaAudio.Instance?.PlayDashKnockbackImpact();
-                    PopupRequested?.Invoke("¡EMPUJE!", p.tf.position + Vector3.up * 1.45f, PrimordiaPalette.Hex("#FFD166"));
+                    PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.knockback"), p.tf.position + Vector3.up * 1.45f, PrimordiaPalette.Hex("#FFD166"));
                 }
             }
             // Dano real por contacto directo con depredador regular no-vulnerable (nunca durante Dash Knockback ni Salto Anfibio en el aire)
@@ -2871,7 +2879,7 @@ namespace Primordia.Gameplay
                         act.telegraphTimer = 0.85f;
                         act.attackCooldown = UnityEngine.Random.Range(5.5f, 7.0f);
                         act.lungeDir = dirPl;
-                        PopupRequested?.Invoke("¡EMBESTIDA COLOSAL!", act.tf.position + Vector3.up * 2.5f, PrimordiaPalette.PredatorCrimson);
+                        PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.colossal_charge"), act.tf.position + Vector3.up * 2.5f, PrimordiaPalette.PredatorCrimson);
                     }
                 }
                 act.angle = Mathf.Atan2(act.tf.position.z, act.tf.position.x);
@@ -3353,7 +3361,7 @@ namespace Primordia.Gameplay
 
             PrimordiaAudio.Instance?.PlayLeviathanDuelRoar();
             LeviathanDuelAnnouncement?.Invoke("¡DUELO DE LEVIATANES EN EL ECOSISTEMA!", "Dos colosos convergen para disputar el territorio. ¡Esquiva los escombros y aprovecha la biomasa!");
-            ToastRequested?.Invoke("¡DUELO DE LEVIATANES! · LOS COLOSOS CONVERGEN", PrimordiaPalette.PredatorCrimson);
+            ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.duel_start"), PrimordiaPalette.PredatorCrimson);
             return true;
         }
 
@@ -3858,7 +3866,7 @@ namespace Primordia.Gameplay
                 EconomyManager eco = EconomyManager.Instance;
                 double chunkVal = eco != null ? Math.Max(45.0, eco.CurrentLevelXpRequired * 0.14) : 90.0;
                 ScatterOrbs(hitPos, chunkVal, 6);
-                PopupRequested?.Invoke("¡CHOQUE COLOSAL!", hitPos + Vector3.up * 2.2f, PrimordiaPalette.AnomalocarisGold);
+                PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.colossal_clash"), hitPos + Vector3.up * 2.2f, PrimordiaPalette.AnomalocarisGold);
             }
         }
 
@@ -3878,7 +3886,7 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayLeviathanDuelImpact();
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(crashPos, PrimordiaPalette.AnomalocarisGold);
             ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(crashPos, 7.5f, PrimordiaPalette.PredatorCrimson, PrimordiaPalette.MedusaMagenta, 54, 4f, 12f);
-            ToastRequested?.Invoke("¡UN LEVIATÁN HA CAÍDO EN DUELO! · SAQUEA SU CADÁVER", PrimordiaPalette.AnomalocarisGold);
+            ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.duel_fall"), PrimordiaPalette.AnomalocarisGold);
         }
 
         private void UpdateDuelDeathSequence(float dt, LeviathanActor victor, LeviathanActor loser)
@@ -3971,7 +3979,7 @@ namespace Primordia.Gameplay
             double orbTotal = eco != null ? Math.Max(180.0, eco.CurrentLevelXpRequired * 0.65) : 450.0;
             ScatterOrbs(corpsePos, orbTotal, 7);
             ShockwavePulseEffect.Instance?.SpawnCollectPop(corpsePos, PrimordiaPalette.AnomalocarisGold);
-            PopupRequested?.Invoke("¡BIOMASA COLOSAL!", corpsePos + Vector3.up * 2.1f, PrimordiaPalette.AnomalocarisGold);
+            PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.colossal_biomass"), corpsePos + Vector3.up * 2.1f, PrimordiaPalette.AnomalocarisGold);
         }
 
         private void MoveDuelPairInOrbit(float dt, LeviathanActor a, LeviathanActor b, float orbitR, float rollAmp, float animRate, float spineArch)
@@ -4072,7 +4080,7 @@ namespace Primordia.Gameplay
                 act.calmRetreatTimer = 0f;
                 act.attackCooldown = Mathf.Min(act.attackCooldown, 2.8f);
                 act.areaCooldown = Mathf.Min(act.areaCooldown, 6.5f);
-                ToastRequested?.Invoke($"¡{act.profile.displayName.ToUpperInvariant()} SE VUELVE HOSTIL! · ESQUIVA SUS EMBESTIDAS", PrimordiaPalette.PredatorCrimson);
+                ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Format("toast.leviathan_hostile", GetLocalizedLeviathanName(act).ToUpperInvariant()), PrimordiaPalette.PredatorCrimson);
             }
 
             if (!silent)
@@ -4109,8 +4117,8 @@ namespace Primordia.Gameplay
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(wp, PrimordiaPalette.AnomalocarisGold);
             ShockwavePulseEffect.Instance?.SpawnLethalLysisBurst(wp, PrimordiaPalette.MedusaMagenta);
             ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(wp, 9.5f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.S1BioCyan, 75, 4f, 13f);
-            PopupRequested?.Invoke($"¡LEVIATÁN ABATIDO! +{NumberFormatter.Format(totalLoot)} XP", wp + Vector3.up * 2.4f, PrimordiaPalette.AnomalocarisGold);
-            ToastRequested?.Invoke("¡LEVIATÁN ABATIDO! · LLUVIA MASIVA DE ORBES DORADOS", PrimordiaPalette.AnomalocarisGold);
+            PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.leviathan_slain", NumberFormatter.Format(totalLoot)), wp + Vector3.up * 2.4f, PrimordiaPalette.AnomalocarisGold);
+            ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.leviathan_slain"), PrimordiaPalette.AnomalocarisGold);
         }
 
         public bool CheckLeviathanBodyCollision(int leviathanIdx, Vector3 worldPos, float probeRadius = 0.65f)
@@ -4254,7 +4262,7 @@ namespace Primordia.Gameplay
                         ShockwavePulseEffect.Instance?.SpawnCollectPop(wPos, PrimordiaPalette.Hex("#FBBF24"));
                         ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(wPos, 2.4f,
                             PrimordiaPalette.Hex("#FDE047"), PrimordiaPalette.MycelialVein, 26, 2.5f, 7.5f);
-                        PopupRequested?.Invoke($"+TRUFA COLOSAL! +{NumberFormatter.Format(reward)}", wPos + Vector3.up * 1.1f, PrimordiaPalette.Hex("#FDE047"));
+                        PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.colossal_truffle", NumberFormatter.Format(reward)), wPos + Vector3.up * 1.1f, PrimordiaPalette.Hex("#FDE047"));
 
                         Vector3 away = playerPos - act.tf.position;
                         away.y = 0f;
@@ -4293,7 +4301,7 @@ namespace Primordia.Gameplay
                     act.areaChargeTimer = 1.15f;
                     act.areaDamageApplied = false;
                     PrimordiaAudio.Instance?.PlayColossusQuakeTelegraph();
-                    ToastRequested?.Invoke("¡TERREMOTO SÍSMICO DE COLOSO MUSGOSO! · ¡SALTA [E] Y ESQUIVA LAS ROCAS!", PrimordiaPalette.AnomalocarisGold);
+                    ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.leviathan_quake"), PrimordiaPalette.AnomalocarisGold);
                 }
                 else
                 {
@@ -4417,7 +4425,7 @@ namespace Primordia.Gameplay
                     act.areaChargeTimer = 2.6f;
                     act.areaDamageApplied = false;
                     PrimordiaAudio.Instance?.PlayLeviathanCharge();
-                    ToastRequested?.Invoke($"¡CAMPO ORGÁNICO DE {act.profile.displayName.ToUpperInvariant()}!", cCore);
+                    ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Format("toast.leviathan_area", GetLocalizedLeviathanName(act).ToUpperInvariant()), cCore);
                 }
                 else
                 {
@@ -4585,9 +4593,7 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayPredatorHit();
             ShockwavePulseEffect.Instance?.SpawnCollectPop(playerPos, PrimordiaPalette.PredatorCrimson);
             PopupRequested?.Invoke($"-{NumberFormatter.Format(lost)}", playerPos + Vector3.up * 1.4f, PrimordiaPalette.PredatorCrimson);
-            ToastRequested?.Invoke(isLeviathan
-                ? "¡IMPACTO DE LEVIATÁN! Esquiva al coloso y recupera los orbes"
-                : "¡GOLPE DE DEPREDADOR! Recupera los orbes dorados",
+            ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get(isLeviathan ? "toast.hit_leviathan" : "toast.hit_predator"),
                 PrimordiaPalette.PredatorCrimson);
         }
 
@@ -4724,16 +4730,18 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayPredatorDevour();
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(pos, PrimordiaPalette.PredatorVulnerable);
             PlayerOrganismController.Instance?.NotifyNodeAbsorbed(3);
-            PopupRequested?.Invoke($"+{NumberFormatter.Format(reward)} DEVORADO", pos + Vector3.up * 1.6f, PrimordiaPalette.PredatorVulnerable);
+            PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.devoured", NumberFormatter.Format(reward)), pos + Vector3.up * 1.6f, PrimordiaPalette.PredatorVulnerable);
 
             string spName = p.species switch
             {
-                RegularSpecies.Amoeba => "AMEBA FAGOCÍTICA",
-                RegularSpecies.Chaetognath => "QUETOGNATO",
-                RegularSpecies.Hydra => "HIDRA CAZADORA",
-                _ => "BACTERIÓFAGO"
+                RegularSpecies.Amoeba => Primordia.Core.LocalizationManager.Get("codex.entry.p1_amoeba.title").ToUpperInvariant(),
+                RegularSpecies.Chaetognath => Primordia.Core.LocalizationManager.Get("spotlight.Predator_Chaetognath.title"),
+                RegularSpecies.Hydra => Primordia.Core.LocalizationManager.Get("codex.entry.p2_hydra.title").ToUpperInvariant(),
+                RegularSpecies.Scolopendra => Primordia.Core.LocalizationManager.Get("codex.entry.p3_scolopendra.title").ToUpperInvariant(),
+                RegularSpecies.AshArachnid => Primordia.Core.LocalizationManager.Get("codex.entry.p3_arachnid.title").ToUpperInvariant(),
+                _ => Primordia.Core.LocalizationManager.Get("codex.entry.p1_phage.title").ToUpperInvariant()
             };
-            ToastRequested?.Invoke($"{spName} DEVORADO · BONUS DE FLUJO", PrimordiaPalette.PredatorVulnerable);
+            ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Format("toast.devoured", spName), PrimordiaPalette.PredatorVulnerable);
         }
     }
 }

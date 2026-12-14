@@ -1036,7 +1036,7 @@ namespace Primordia.Economy
                 OfferKey = $"B:{(int)def.id}",
                 Title = def.GetDisplayName(CurrentScaleIndex).ToUpperInvariant(),
                 Description = def.GetDescription(CurrentScaleIndex),
-                LevelTag = $"NVL {curLvl} → {curLvl + 1} / {def.maxLevel}",
+                LevelTag = Primordia.Core.LocalizationManager.Format("common.level_ability", curLvl, curLvl + 1, def.maxLevel),
                 EffectSummary = GetUpgradeEffectSummary(def.id),
                 AccentColor = def.GetAccentColor(CurrentScaleIndex)
             };
@@ -1081,10 +1081,10 @@ namespace Primordia.Economy
                     IsOverflow = true,
                     OverflowId = oid,
                     OfferKey = $"O:{(int)oid}",
-                    Title = "SOBRECARGA METABÓLICA",
-                    Description = "Bono acumulable infinito: amplifica la asimilación energética de cada nutriente.",
-                    LevelTag = $"BONO +{cur} → +{cur + 1}",
-                    EffectSummary = $"Rendimiento global +{(cur + 1) * 4}%",
+                    Title = Primordia.Core.LocalizationManager.Get("overflow.metabolic.title"),
+                    Description = Primordia.Core.LocalizationManager.Get("overflow.metabolic.desc"),
+                    LevelTag = Primordia.Core.LocalizationManager.Format("common.bonus_progress", cur, cur + 1),
+                    EffectSummary = Primordia.Core.LocalizationManager.Format("overflow.metabolic.effect", (cur + 1) * 4),
                     AccentColor = PrimordiaPalette.Hex("#FFD166")
                 },
                 OverflowBonusId.CellularAgility => new LevelUpOffer
@@ -1092,10 +1092,10 @@ namespace Primordia.Economy
                     IsOverflow = true,
                     OverflowId = oid,
                     OfferKey = $"O:{(int)oid}",
-                    Title = "AGILIDAD CELULAR",
-                    Description = "Bono acumulable infinito: optimiza el empuje hidrodinámico y la agilidad de desplazamiento.",
-                    LevelTag = $"BONO +{cur} → +{cur + 1}",
-                    EffectSummary = $"Velocidad base +{(cur + 1) * 4}%",
+                    Title = Primordia.Core.LocalizationManager.Get("overflow.agility.title"),
+                    Description = Primordia.Core.LocalizationManager.Get("overflow.agility.desc"),
+                    LevelTag = Primordia.Core.LocalizationManager.Format("common.bonus_progress", cur, cur + 1),
+                    EffectSummary = Primordia.Core.LocalizationManager.Format("overflow.agility.effect", (cur + 1) * 4),
                     AccentColor = PrimordiaPalette.UiAccentCyan
                 },
                 _ => new LevelUpOffer
@@ -1103,10 +1103,10 @@ namespace Primordia.Economy
                     IsOverflow = true,
                     OverflowId = oid,
                     OfferKey = $"O:{(int)oid}",
-                    Title = "RESONANCIA QUIMIOTÁCTICA",
-                    Description = "Bono acumulable infinito: intensifica el campo de atracción sensorial hacia recursos.",
-                    LevelTag = $"BONO +{cur} → +{cur + 1}",
-                    EffectSummary = $"Radio de absorción +{(cur + 1) * 5}%",
+                    Title = Primordia.Core.LocalizationManager.Get("overflow.chemotactic.title"),
+                    Description = Primordia.Core.LocalizationManager.Get("overflow.chemotactic.desc"),
+                    LevelTag = Primordia.Core.LocalizationManager.Format("common.bonus_progress", cur, cur + 1),
+                    EffectSummary = Primordia.Core.LocalizationManager.Format("overflow.chemotactic.effect", (cur + 1) * 5),
                     AccentColor = PrimordiaPalette.Hex("#C084FC")
                 }
             };
@@ -1232,28 +1232,28 @@ namespace Primordia.Economy
             {
                 return stage switch
                 {
-                    1 => "Isópodo Acorazado",
-                    2 => "Salamandra Primordial",
-                    3 => "Soberano Micorrízico",
-                    _ => "Anfípodo Saltador"
+                    1 => Primordia.Core.LocalizationManager.Get("species.s3_f2"),
+                    2 => Primordia.Core.LocalizationManager.Get("species.s3_f3"),
+                    3 => Primordia.Core.LocalizationManager.Get("species.s3_f4"),
+                    _ => Primordia.Core.LocalizationManager.Get("species.s3_f1")
                 };
             }
             if (scaleIndex == 2)
             {
                 return stage switch
                 {
-                    1 => "Medusa Cnidaria",
-                    2 => "Nudibranquio Abisal",
-                    3 => "Anomalocaris Primordial",
-                    _ => "Colonia Volvox"
+                    1 => Primordia.Core.LocalizationManager.Get("species.s2_f2"),
+                    2 => Primordia.Core.LocalizationManager.Get("species.s2_f3"),
+                    3 => Primordia.Core.LocalizationManager.Get("species.s2_f4"),
+                    _ => Primordia.Core.LocalizationManager.Get("species.s2_f1")
                 };
             }
             return stage switch
             {
-                1 => "Arquea Flagelada",
-                2 => "Eucariota Endosimbiótico",
-                3 => "Diatomea Cristalina",
-                _ => "Coacervado"
+                1 => Primordia.Core.LocalizationManager.Get("species.s1_f2"),
+                2 => Primordia.Core.LocalizationManager.Get("species.s1_f3"),
+                3 => Primordia.Core.LocalizationManager.Get("species.s1_f4"),
+                _ => Primordia.Core.LocalizationManager.Get("species.s1_f1")
             };
         }
 
@@ -1314,8 +1314,8 @@ namespace Primordia.Economy
                 string codexId = GetSpeciesCodexId(CurrentScaleIndex, stIdx);
                 BiologicalCodex.Discover(codexId);
                 CodexEntry entry = BiologicalCodex.GetEntry(codexId);
-                string speciesName = entry != null ? entry.Title : GetSpeciesName(CurrentScaleIndex, stIdx);
-                string fact = entry != null ? entry.ScientificFact : string.Empty;
+                string speciesName = entry != null ? entry.LocalizedTitle : GetSpeciesName(CurrentScaleIndex, stIdx);
+                string fact = entry != null ? entry.LocalizedFact : string.Empty;
                 TaxonomicFormUnlocked?.Invoke(CurrentScaleIndex, stIdx, speciesName, fact);
             }
         }
@@ -1358,10 +1358,10 @@ namespace Primordia.Economy
         {
             return milestoneIdx switch
             {
-                1 => ("ÓSMOSIS ACELERADA", "-25% enfriamiento, más velocidad y duración en Impulso [Shift] (y Vórtice en Era II)."),
-                2 => ("CATÁLISIS EN CADENA", "Absorber un Catalizador Tier 3 libera una onda de atracción extra."),
-                3 => ("VÓRTICE DE FLUJO", "Mantener Flujo x2.0+ expande tu Radio de Absorción en +20%."),
-                4 => ("RESONANCIA PRIMORDIAL", "Duplica la eficiencia simbiótica colonial y despierta el aura superior."),
+                1 => (Primordia.Core.LocalizationManager.Get("milestone.1.title"), Primordia.Core.LocalizationManager.Get("milestone.1.desc")),
+                2 => (Primordia.Core.LocalizationManager.Get("milestone.2.title"), Primordia.Core.LocalizationManager.Get("milestone.2.desc")),
+                3 => (Primordia.Core.LocalizationManager.Get("milestone.3.title"), Primordia.Core.LocalizationManager.Get("milestone.3.desc")),
+                4 => (Primordia.Core.LocalizationManager.Get("milestone.4.title"), Primordia.Core.LocalizationManager.Get("milestone.4.desc")),
                 _ => (string.Empty, string.Empty)
             };
         }
@@ -1510,8 +1510,8 @@ namespace Primordia.Economy
                     float baseSp = CurrentScaleIndex >= 2 ? 7.8f : 6.0f;
                     float spNext = baseSp * (1f + (cur + 1) * 0.14f) * agiMult;
                     return atMax
-                        ? string.Format(CultureInfo.InvariantCulture, "Velocidad: {0:0.00} m/s (MAX)", spCur)
-                        : string.Format(CultureInfo.InvariantCulture, "Velocidad: {0:0.00} → {1:0.00} m/s", spCur, spNext);
+                        ? Primordia.Core.LocalizationManager.Format("stat.motility.max", spCur)
+                        : Primordia.Core.LocalizationManager.Format("stat.motility.next", spCur, spNext);
 
                 case UpgradeBranchId.Chemotaxis:
                     float resMult = 1f + GetOverflowStacks(OverflowBonusId.ChemotacticResonance) * 0.05f;
@@ -1521,33 +1521,36 @@ namespace Primordia.Economy
                     if (HasMilestoneFlowVortex && IsHighFlow) rNextBase *= 1.20f;
                     float rNext = rNextBase * resMult;
                     return atMax
-                        ? string.Format(CultureInfo.InvariantCulture, "Radio imán: {0:0.00} m (MAX)", rCur)
-                        : string.Format(CultureInfo.InvariantCulture, "Radio imán: {0:0.00} → {1:0.00} m", rCur, rNext);
+                        ? Primordia.Core.LocalizationManager.Format("stat.chemotaxis.max", rCur)
+                        : Primordia.Core.LocalizationManager.Format("stat.chemotaxis.next", rCur, rNext);
 
                 case UpgradeBranchId.Metabolism:
                     double mCur = NodeYieldMultiplier;
                     double mNext = ComputeYieldMultiplier(cur + 1, GetOverflowStacks(OverflowBonusId.MetabolicOverdrive));
                     return atMax
-                        ? string.Format(CultureInfo.InvariantCulture, "Rendimiento: {0:0.00}x (MAX)", mCur)
-                        : string.Format(CultureInfo.InvariantCulture, "Rendimiento: {0:0.00}x → {1:0.00}x", mCur, mNext);
+                        ? Primordia.Core.LocalizationManager.Format("stat.metabolism.max", mCur)
+                        : Primordia.Core.LocalizationManager.Format("stat.metabolism.next", mCur, mNext);
 
                 case UpgradeBranchId.Resistance:
                     int pctCur = Mathf.RoundToInt(Mathf.Clamp01(cur / (float)MaxPassiveBranchLevel) * 100f);
                     int pctNext = Mathf.RoundToInt(Mathf.Clamp01((cur + 1) / (float)MaxPassiveBranchLevel) * 100f);
-                    string rLbl = CurrentScaleIndex >= 2 ? "Anticorrosión" : "Resistencia tóxica";
-                    return atMax ? $"{rLbl}: {pctCur}% (MAX)" : $"{rLbl}: {pctCur}% → {pctNext}%";
+                    return atMax
+                        ? Primordia.Core.LocalizationManager.Format("stat.resistance.max", pctCur)
+                        : Primordia.Core.LocalizationManager.Format("stat.resistance.next", pctCur, pctNext);
 
                 case UpgradeBranchId.Fecundity:
                     int nCur = MaxActiveNodes;
                     int nNext = ComputeMaxActiveNodes(CurrentScaleIndex, cur + 1, EraLevel, MutagenicFrenzyDensityMultiplier, 1.0f);
-                    string fLbl = CurrentScaleIndex >= 2 ? "Floración algal" : "Densidad sustrato";
-                    return atMax ? $"{fLbl}: {nCur} (MAX)" : $"{fLbl}: {nCur} → {nNext}";
+                    return atMax
+                        ? Primordia.Core.LocalizationManager.Format("stat.fecundity.max", nCur)
+                        : Primordia.Core.LocalizationManager.Format("stat.fecundity.next", nCur, nNext);
 
                 case UpgradeBranchId.SymbioticColony:
-                    string sLbl = CurrentScaleIndex >= 2 ? "Enjambre colonial" : "Colonia simbiótica";
                     int aCur = Mathf.Min(10, cur * 2);
                     int aNext = Mathf.Min(10, (cur + 1) * 2);
-                    return atMax ? $"{sLbl}: {aCur} aliados (MAX)" : $"{sLbl}: {aCur} → {aNext} aliados";
+                    return atMax
+                        ? Primordia.Core.LocalizationManager.Format("stat.symbiotic.max", aCur)
+                        : Primordia.Core.LocalizationManager.Format("stat.symbiotic.next", aCur, aNext);
 
                 default:
                     return string.Empty;

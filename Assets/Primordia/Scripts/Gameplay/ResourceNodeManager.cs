@@ -1026,7 +1026,7 @@ namespace Primordia.Gameplay
             if (wasCanopy)
             {
                 PrimordiaAudio.Instance?.PlayCanopyTrufflePickup();
-                SpecialPopupRequested?.Invoke($"+TRUFA DE DOSEL! +{NumberFormatter.Format(gained)}", collectWorldPos + Vector3.up * 0.95f, PrimordiaPalette.Hex("#FDE047"));
+                SpecialPopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.canopy_truffle", NumberFormatter.Format(gained)), collectWorldPos + Vector3.up * 0.95f, PrimordiaPalette.Hex("#FDE047"));
             }
             else
             {

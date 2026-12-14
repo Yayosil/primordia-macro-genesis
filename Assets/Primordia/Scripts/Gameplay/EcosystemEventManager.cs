@@ -173,7 +173,7 @@ namespace Primordia.Gameplay
         public Vector3 MutagenicNucleusWorldPos => _mutagenicPos;
         public int MutagenicStepIndex => _mutagenicStepIndex;
         public float CurrentMutagenicProbability => MutagenicProbs[Mathf.Clamp(_mutagenicStepIndex, 0, MutagenicProbs.Length - 1)];
-        public string MutagenicBannerText => "NÚCLEO MUTAGÉNICO DETECTADO · ¡ALCÁNZALO ANTES QUE LOS LEVIATANES!";
+        public string MutagenicBannerText => Primordia.Core.LocalizationManager.Get("event.mutagenic_banner");
 
         public event Action<EcosystemEventType> EventStarted;
         public event Action DualEventStarted;
@@ -202,15 +202,19 @@ namespace Primordia.Gameplay
 
             if (_cystActive)
             {
-                string name = scale >= 3 ? "NÓDULO FÚNGICO" : (scale == 2 ? "NÓDULO ALGAL GIGANTE" : "QUISTE NUTRITIVO");
+                string nameKey = scale >= 3 ? "event.cyst_e3.name" : (scale == 2 ? "event.cyst_e2.name" : "event.cyst_e1.name");
+                string shortKey = scale >= 3 ? "event.cyst_e3.short" : (scale == 2 ? "event.cyst_e2.short" : "event.cyst_e1.short");
+                string name = Primordia.Core.LocalizationManager.Get(nameKey);
                 float prog = Mathf.Clamp01(_cystDrainTimer / CystDrainDuration);
                 int pct = Mathf.RoundToInt(prog * 100f);
                 buffer.Add(new ActiveEventSlotInfo
                 {
                     Type = EcosystemEventType.NutrientCyst,
                     WorldPos = _cystPos,
-                    ShortLabel = scale >= 3 ? "FÚNGICO" : (scale == 2 ? "NÓDULO" : "QUISTE"),
-                    BannerText = pct > 0 ? $"EVENTO: {name} · DRENANDO ({pct}%)" : $"EVENTO: {name} · ACÉRCATE PARA DRENAR",
+                    ShortLabel = Primordia.Core.LocalizationManager.Get(shortKey),
+                    BannerText = pct > 0
+                        ? Primordia.Core.LocalizationManager.Format("event.cyst_draining", name, pct)
+                        : Primordia.Core.LocalizationManager.Format("event.cyst_approach", name),
                     AccentColor = PrimordiaPalette.Hex("#FFD166"),
                     Progress01 = prog,
                     Order = _cystOrder
@@ -226,8 +230,8 @@ namespace Primordia.Gameplay
                 {
                     Type = EcosystemEventType.SporeCurrent,
                     WorldPos = pos,
-                    ShortLabel = scale >= 3 ? "RÁFAGA" : "ESPORAS",
-                    BannerText = scale >= 3 ? $"EVENTO: RÁFAGA DE ESPORAS · {sec}s" : $"EVENTO: CORRIENTE DE ESPORAS · {sec}s",
+                    ShortLabel = Primordia.Core.LocalizationManager.Get(scale >= 3 ? "event.current_e3.short" : "event.current_other.short"),
+                    BannerText = Primordia.Core.LocalizationManager.Format(scale >= 3 ? "event.current_e3.banner" : "event.current_other.banner", sec),
                     AccentColor = PrimordiaPalette.UiAccentCyan,
                     Progress01 = 1f - u,
                     Order = _sporeOrder
@@ -236,19 +240,21 @@ namespace Primordia.Gameplay
 
             if (_detritusActive)
             {
-                string detName = scale >= 3 ? "CAÍDA DE CORTEZA / DETRITO" : (scale == 2 ? "SEDIMENTO RICO / HOJARASCA" : "CAÍDA DE DETRITO ORGÁNICO");
-                string shortLbl = scale >= 3 ? "CORTEZA" : (scale == 2 ? "SEDIMENTO" : "DETRITO");
+                string detNameKey = scale >= 3 ? "event.detritus_e3.name" : (scale == 2 ? "event.detritus_e2.name" : "event.detritus_e1.name");
+                string detShortKey = scale >= 3 ? "event.detritus_e3.short" : (scale == 2 ? "event.detritus_e2.short" : "event.detritus_e1.short");
+                string detName = Primordia.Core.LocalizationManager.Get(detNameKey);
+                string shortLbl = Primordia.Core.LocalizationManager.Get(detShortKey);
                 string text;
                 float prog;
                 if (_detritusFallingTimer > 0f)
                 {
-                    text = $"EVENTO: {detName} · CAYENDO...";
+                    text = Primordia.Core.LocalizationManager.Format("event.detritus_falling", detName);
                     prog = 1f;
                 }
                 else
                 {
                     int sec = Mathf.CeilToInt(Mathf.Max(0f, _detritusRemaining));
-                    text = $"EVENTO: {detName} · {sec}s (CUIDADO CON DEPREDADORES)";
+                    text = Primordia.Core.LocalizationManager.Format("event.detritus_active", detName, sec);
                     prog = Mathf.Clamp01(_detritusRemaining / DetritusActiveDuration);
                 }
 
@@ -302,7 +308,7 @@ namespace Primordia.Gameplay
                 GetActiveEventSlots(_internalSlotCache);
                 if (_internalSlotCache.Count == 0) return string.Empty;
                 if (_internalSlotCache.Count == 1) return _internalSlotCache[0].BannerText;
-                return $"¡DOBLE EVENTO EN EL ECOSISTEMA! · {_internalSlotCache[0].ShortLabel} + {_internalSlotCache[1].ShortLabel}";
+                return Primordia.Core.LocalizationManager.Format("event.double_banner", _internalSlotCache[0].ShortLabel, _internalSlotCache[1].ShortLabel);
             }
         }
 
@@ -916,10 +922,13 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayCatalyticEnzymePickup();
             ShockwavePulseEffect.Instance?.SpawnPulse(_catalyticPos, 6.2f);
             CatalyticEnzymePickedUp?.Invoke(mult, _catalyticPos);
-            MutagenicBannerRequested?.Invoke(
-                $"¡ENZIMA CATALÍTICA x{mult}!",
-                $"Multiplicador x{mult} a toda la biomasa y XP obtenida durante 60 segundos.",
-                PrimordiaPalette.Hex("#34F5B2"));
+            if (!DiscoverySpotlightManager.HasSeen("Pickup_CatalyticEnzyme"))
+            {
+                MutagenicBannerRequested?.Invoke(
+                    Primordia.Core.LocalizationManager.Format("toast.enzyme_title", mult),
+                    Primordia.Core.LocalizationManager.Get("toast.enzyme_desc"),
+                    PrimordiaPalette.Hex("#34F5B2"));
+            }
         }
 
         // ------------------------------------------------------------------ Nucleo Mutagenico
@@ -1073,18 +1082,14 @@ namespace Primordia.Gameplay
                     int prev = eco.DashAbilityLevel;
                     eco.GrantMutagenicDashUpgrade();
                     MutagenicBannerRequested?.Invoke(
-                        $"IMPULSO FLAGELAR MEJORADO · NVL {prev} → {eco.DashAbilityLevel}",
-                        prev == 6 ? "¡Empuje frontal a depredadores desbloqueado! [SHIFT]" : "Mayor impulso, duración y menor enfriamiento.",
+                        Primordia.Core.LocalizationManager.Format("toast.dash_up_title", prev, eco.DashAbilityLevel),
+                        Primordia.Core.LocalizationManager.Get(prev == 6 ? "toast.dash_up_unlock" : "toast.dash_up_desc"),
                         PrimordiaPalette.UiAccentEmerald);
                 }
                 else
                 {
                     eco.ActivateMutagenicFrenzy();
                     PrimordiaAudio.Instance?.PlayMutagenicFrenzyStart();
-                    MutagenicBannerRequested?.Invoke(
-                        "¡FRENESÍ MUTAGÉNICO ACTIVADO! · BIOMASA x5",
-                        "Multiplicador x5 y densidad extrema de nutrientes en el ecosistema durante 1 minuto.",
-                        PrimordiaPalette.AnomalocarisGold);
                 }
                 return;
             }
@@ -1103,8 +1108,8 @@ namespace Primordia.Gameplay
                     int prev = eco.DashAbilityLevel;
                     eco.GrantMutagenicDashUpgrade();
                     MutagenicBannerRequested?.Invoke(
-                        $"IMPULSO FLAGELAR MEJORADO · NVL {prev} → {eco.DashAbilityLevel}",
-                        "Otras habilidades activas al máximo · Impulso potenciado sin pausa.",
+                        Primordia.Core.LocalizationManager.Format("toast.dash_up_title", prev, eco.DashAbilityLevel),
+                        Primordia.Core.LocalizationManager.Get(prev == 6 ? "toast.dash_up_unlock" : "toast.dash_up_desc"),
                         PrimordiaPalette.UiAccentEmerald);
                 }
                 else if (singleIdx == 1 && eco.CanMutagenicUpgradeVortex)
@@ -1112,8 +1117,8 @@ namespace Primordia.Gameplay
                     int prev = eco.VortexAbilityLevel;
                     eco.GrantMutagenicVortexUpgrade();
                     MutagenicBannerRequested?.Invoke(
-                        $"VÓRTICE DE ABSORCIÓN MEJORADO · NVL {prev} → {eco.VortexAbilityLevel}",
-                        "Otras habilidades activas al máximo · Vórtice ampliado sin pausa.",
+                        Primordia.Core.LocalizationManager.Format("toast.vortex_up_title", prev, eco.VortexAbilityLevel),
+                        Primordia.Core.LocalizationManager.Get("toast.vortex_up_desc"),
                         PrimordiaPalette.MedusaMagenta);
                 }
                 else if (singleIdx == 2 && eco.CanMutagenicUpgradeLeap)
@@ -1121,8 +1126,8 @@ namespace Primordia.Gameplay
                     int prev = eco.LeapAbilityLevel;
                     eco.GrantMutagenicLeapUpgrade();
                     MutagenicBannerRequested?.Invoke(
-                        $"SALTO ANFIBIO MEJORADO · NVL {prev} → {eco.LeapAbilityLevel}",
-                        "Impulso y Vórtice al máximo · Salto Sísmico potenciado sin pausa.",
+                        Primordia.Core.LocalizationManager.Format("toast.leap_up_title", prev, eco.LeapAbilityLevel),
+                        Primordia.Core.LocalizationManager.Get("toast.leap_up_desc"),
                         PrimordiaPalette.Hex("#84CC16"));
                 }
             }
@@ -1130,10 +1135,6 @@ namespace Primordia.Gameplay
             {
                 eco.ActivateMutagenicFrenzy();
                 PrimordiaAudio.Instance?.PlayMutagenicFrenzyStart();
-                MutagenicBannerRequested?.Invoke(
-                    "¡FRENESÍ MUTAGÉNICO ACTIVADO! · BIOMASA x5",
-                    "Habilidades al máximo · Multiplicador x5 y densidad extrema durante 1 minuto.",
-                    PrimordiaPalette.AnomalocarisGold);
             }
         }
 
@@ -1148,8 +1149,8 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayLeviathanMutagenicDevour();
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(_mutagenicPos, PrimordiaPalette.Hex("#FF4AD8"));
             MutagenicBannerRequested?.Invoke(
-                "UN LEVIATÁN DEVORÓ EL NÚCLEO MUTAGÉNICO",
-                "El coloso gana sobrecarga temporal mientras otro núcleo se gesta en el ecosistema.",
+                Primordia.Core.LocalizationManager.Get("toast.leviathan_stole_title"),
+                Primordia.Core.LocalizationManager.Get("toast.leviathan_stole_desc"),
                 PrimordiaPalette.PredatorCrimson);
             return true;
         }

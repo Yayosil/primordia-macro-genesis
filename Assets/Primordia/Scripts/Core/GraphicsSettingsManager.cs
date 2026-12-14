@@ -42,6 +42,7 @@ namespace Primordia.Core
         public float ambientVolume = 0.58f;
         public float sfxVolume = 0.80f;
         public bool audioMuted = false;
+        public string languageCode = "es";
     }
 
     /// <summary>
@@ -90,6 +91,7 @@ namespace Primordia.Core
         public float AmbientVolume => _data.ambientVolume;
         public float SfxVolume => _data.sfxVolume;
         public bool AudioMuted => _data.audioMuted;
+        public string LanguageCode => string.IsNullOrEmpty(_data.languageCode) ? "es" : _data.languageCode;
         public IReadOnlyList<ResolutionOption> AvailableResolutions => _resolutions;
 
         public static string SettingsPath => Path.Combine(Application.persistentDataPath, SettingsFileName);
@@ -119,6 +121,8 @@ namespace Primordia.Core
             Instance = this;
             CacheAvailableResolutions();
             LoadOrCreateDefaults();
+            LocalizationManager.Initialize(_data.languageCode);
+            _data.languageCode = LocalizationManager.ActiveLanguageCode;
             ApplyAll(applyDisplayMode: !Application.isEditor);
         }
 
@@ -228,7 +232,8 @@ namespace Primordia.Core
                 masterVolume = 1.0f,
                 ambientVolume = 0.58f,
                 sfxVolume = 0.80f,
-                audioMuted = false
+                audioMuted = false,
+                languageCode = "es"
             };
         }
 
@@ -270,6 +275,8 @@ namespace Primordia.Core
                     d.resolutionHeight = Mathf.Max(720, Screen.height);
                 }
             }
+            if (string.IsNullOrWhiteSpace(d.languageCode))
+                d.languageCode = "es";
             return d;
         }
 
@@ -429,9 +436,43 @@ namespace Primordia.Core
             return _resolutions.Count - 1;
         }
 
+        public void SetLanguage(string code, bool save = true)
+        {
+            LocalizationManager.SetLanguage(code);
+            _data.languageCode = LocalizationManager.ActiveLanguageCode;
+            if (save) SaveSettings();
+            SettingsChanged?.Invoke();
+        }
+
+        public void StepLanguage(int delta, bool save = true)
+        {
+            var langs = LocalizationManager.AvailableLanguages;
+            if (langs == null || langs.Count == 0) return;
+            int idx = 0;
+            for (int i = 0; i < langs.Count; i++)
+            {
+                if (string.Equals(langs[i].Code, _data.languageCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            int next = ((idx + delta) % langs.Count + langs.Count) % langs.Count;
+            SetLanguage(langs[next].Code, save);
+        }
+
+        public void ReloadLanguages(bool save = true)
+        {
+            LocalizationManager.ReloadLanguages(_data.languageCode);
+            _data.languageCode = LocalizationManager.ActiveLanguageCode;
+            if (save) SaveSettings();
+            SettingsChanged?.Invoke();
+        }
+
         public void ResetToDefaults()
         {
             _data = CreateSafeDefaults();
+            LocalizationManager.SetLanguage(_data.languageCode);
             ApplyAll(applyDisplayMode: !Application.isEditor);
             SaveSettings();
             SettingsChanged?.Invoke();

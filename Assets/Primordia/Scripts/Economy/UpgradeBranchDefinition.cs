@@ -48,22 +48,36 @@ namespace Primordia.Economy
         public double scale3BaseCost = 1400.0;
         public double costGrowth = 1.58;
 
+        public static string GetBranchLocalizationKey(UpgradeBranchId id)
+        {
+            return id switch
+            {
+                UpgradeBranchId.Motility => "motility",
+                UpgradeBranchId.Chemotaxis => "chemotaxis",
+                UpgradeBranchId.Metabolism => "metabolism",
+                UpgradeBranchId.Resistance => "resistance",
+                UpgradeBranchId.Fecundity => "fecundity",
+                UpgradeBranchId.SymbioticColony => "symbiotic",
+                _ => "motility"
+            };
+        }
+
         public string GetDisplayName(int scaleIndex)
         {
-            if (scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Name))
-                return scale3Name;
-            if (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Name))
-                return scale2Name;
-            return scale1Name;
+            string key = $"branch.{GetBranchLocalizationKey(id)}.name";
+            string fallback = scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Name)
+                ? scale3Name
+                : (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Name) ? scale2Name : scale1Name);
+            return Primordia.Core.LocalizationManager.GetOrFallback(key, fallback);
         }
 
         public string GetDescription(int scaleIndex)
         {
-            if (scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Description))
-                return scale3Description;
-            if (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Description))
-                return scale2Description;
-            return scale1Description;
+            string key = $"branch.{GetBranchLocalizationKey(id)}.desc";
+            string fallback = scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Description)
+                ? scale3Description
+                : (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Description) ? scale2Description : scale1Description);
+            return Primordia.Core.LocalizationManager.GetOrFallback(key, fallback);
         }
 
         public Color GetAccentColor(int scaleIndex)

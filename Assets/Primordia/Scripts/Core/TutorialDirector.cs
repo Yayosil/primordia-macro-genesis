@@ -186,9 +186,9 @@ namespace Primordia.Core
                     _lastPlayerPos = playerPos;
                     PushDialogue(
                         1,
-                        "COACERVADO PRIMIGENIO",
-                        "Eres una vesícula prebiótica flotando en un micro-entorno abisal aislado. Tu membrana aún no percibe el resto del caldo primordial.",
-                        "Desplázate 3.5 m con WASD / Flechas o mantén Clic Izq",
+                        LocalizationManager.Get("tutorial.1.title"),
+                        LocalizationManager.Get("tutorial.1.body"),
+                        LocalizationManager.Format("tutorial.1.obj", 0f, RequiredMoveMeters),
                         false);
                     break;
 
@@ -197,9 +197,9 @@ namespace Primordia.Core
                     ResourceNodeManager.Instance?.SpawnTutorialAtpRing(playerPos, RequiredAtpNodes, 3.6f);
                     PushDialogue(
                         2,
-                        "NUTRICIÓN MOLECULAR (ATP)",
-                        "Esos corpúsculos cian son moléculas de ATP. Al absorberlas llenas tu barra de XP superior izquierda y alimentas tu Flujo Metabólico.",
-                        $"Absorbe los nodos de ATP cercanos (0 / {RequiredAtpNodes})",
+                        LocalizationManager.Get("tutorial.2.title"),
+                        LocalizationManager.Get("tutorial.2.body"),
+                        LocalizationManager.Format("tutorial.2.obj", 0, RequiredAtpNodes),
                         false);
                     break;
 
@@ -211,9 +211,9 @@ namespace Primordia.Core
                         : null;
                     PushDialogue(
                         3,
-                        "AMENAZA VIRAL E IMPULSO",
-                        "Un Bacteriófago patrulla este sector. Cuando telegrafíe un ataque carmesí, usa Impulso Flagelar [SHIFT] para esquivarlo.",
-                        $"Ejecuta Impulso [SHIFT] para completar la evasión (0.0 / {Step3SurviveSeconds:0.0} s)",
+                        LocalizationManager.Get("tutorial.3.title"),
+                        LocalizationManager.Get("tutorial.3.body"),
+                        LocalizationManager.Format("tutorial.3.obj_waiting", 0f, Step3SurviveSeconds),
                         false);
                     break;
 
@@ -223,9 +223,9 @@ namespace Primordia.Core
                     _step4ModalEntered = false;
                     PushDialogue(
                         4,
-                        "ADAPTACIÓN CELULAR",
-                        "Has acumulado suficiente energía evolutiva. Cada nivel desbloquea 3 mutaciones pasivas para moldear tu organismo.",
-                        "Elige 1 adaptación en el selector (o [TAB] Decidir luego)",
+                        LocalizationManager.Get("tutorial.4.title"),
+                        LocalizationManager.Get("tutorial.4.body"),
+                        LocalizationManager.Get("tutorial.4.obj"),
                         false);
                     OpenLevel2PassiveSelector();
                     break;
@@ -234,9 +234,9 @@ namespace Primordia.Core
                     _worldOpenElapsed = 0f;
                     PushDialogue(
                         5,
-                        "ECOSISTEMA DESBLOQUEADO",
-                        "Tu percepción sensorial se expande más allá de esta cámara inicial. El caldo primordial completo queda abierto ante ti.",
-                        "Abriendo perímetro y ciclo biológico...",
+                        LocalizationManager.Get("tutorial.5.title"),
+                        LocalizationManager.Get("tutorial.5.body"),
+                        LocalizationManager.Get("tutorial.5.obj"),
                         false);
                     break;
             }
@@ -311,7 +311,7 @@ namespace Primordia.Core
             _lastPlayerPos = pos;
 
             float shown = Mathf.Min(RequiredMoveMeters, _movedMeters);
-            PrimordiaHUD.Instance?.UpdateTutorialObjective($"Desplázate {shown:0.0} / {RequiredMoveMeters:0.0} m (WASD / Flechas o Clic Izq)");
+            PrimordiaHUD.Instance?.UpdateTutorialObjective(LocalizationManager.Format("tutorial.1.obj", shown, RequiredMoveMeters));
 
             if (_stepAntiSkipTimer <= 0f && _movedMeters >= RequiredMoveMeters)
             {
@@ -324,7 +324,7 @@ namespace Primordia.Core
         {
             int activeTier1 = ResourceNodeManager.Instance != null ? ResourceNodeManager.Instance.CountActiveNodesByTier(1) : 0;
             int shownCount = Mathf.Clamp(Mathf.Max(_step2AbsorbedCount, RequiredAtpNodes - activeTier1), 0, RequiredAtpNodes);
-            PrimordiaHUD.Instance?.UpdateTutorialObjective($"Nodos ATP absorbidos: {shownCount} / {RequiredAtpNodes}");
+            PrimordiaHUD.Instance?.UpdateTutorialObjective(LocalizationManager.Format("tutorial.2.obj", shownCount, RequiredAtpNodes));
 
             if (_stepAntiSkipTimer <= 0f && (_step2AbsorbedCount >= RequiredAtpNodes || activeTier1 == 0))
             {
@@ -347,8 +347,8 @@ namespace Primordia.Core
             if (_step3Dashed)
                 _step3SafeTimer += Time.deltaTime;
 
-            string dashState = _step3Dashed ? "Impulso OK" : "Pulsa [SHIFT]";
-            PrimordiaHUD.Instance?.UpdateTutorialObjective($"{dashState} · Evasión segura: {Mathf.Min(Step3SurviveSeconds, _step3SafeTimer):0.0} / {Step3SurviveSeconds:0.0} s");
+            string objKey = _step3Dashed ? "tutorial.3.obj_dashed" : "tutorial.3.obj_waiting";
+            PrimordiaHUD.Instance?.UpdateTutorialObjective(LocalizationManager.Format(objKey, Mathf.Min(Step3SurviveSeconds, _step3SafeTimer), Step3SurviveSeconds));
 
             if (_stepAntiSkipTimer <= 0f && _step3Dashed && (_step3SafeTimer >= Step3SurviveSeconds || distToPhage >= Step3EscapeDistance))
             {

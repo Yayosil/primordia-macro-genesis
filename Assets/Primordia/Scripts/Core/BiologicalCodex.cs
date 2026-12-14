@@ -38,6 +38,11 @@ namespace Primordia.Core
         public readonly string LockedPlaceholder;
         public readonly bool IsAlwaysUnlocked;
 
+        public string LocalizedTitle => LocalizationManager.GetOrFallback($"codex.entry.{Id}.title", Title);
+        public string LocalizedFact => LocalizationManager.GetOrFallback($"codex.entry.{Id}.fact", ScientificFact);
+        public string LocalizedLockedPlaceholder => LocalizationManager.GetOrFallback("codex.locked_name", LockedPlaceholder);
+        public string LocalizedEraTag => BiologicalCodex.LocalizeEraTag(EraTag);
+
         public CodexEntry(
             string id,
             string title,
@@ -400,14 +405,30 @@ namespace Primordia.Core
         {
             return cat switch
             {
-                BichopediaCategory.Evolutions => "TUS EVOLUCIONES",
-                BichopediaCategory.Food => "COMIDA Y NUTRIENTES",
-                BichopediaCategory.Symbionts => "SIMBIONTES",
-                BichopediaCategory.Predators => "DEPREDADORES",
-                BichopediaCategory.Leviathans => "LEVIATANES",
-                BichopediaCategory.Guide => "GUÍA Y HABILIDADES",
-                BichopediaCategory.MyOrganism => "MI ORGANISMO",
-                _ => "BICHOPEDIA"
+                BichopediaCategory.Evolutions => LocalizationManager.Get("codex.cat.evolutions"),
+                BichopediaCategory.Food => LocalizationManager.Get("codex.cat.food"),
+                BichopediaCategory.Symbionts => LocalizationManager.Get("codex.cat.symbionts"),
+                BichopediaCategory.Predators => LocalizationManager.Get("codex.cat.predators"),
+                BichopediaCategory.Leviathans => LocalizationManager.Get("codex.cat.leviathans"),
+                BichopediaCategory.Guide => LocalizationManager.Get("codex.cat.guide"),
+                BichopediaCategory.MyOrganism => LocalizationManager.Get("codex.cat.my_organism"),
+                _ => LocalizationManager.Get("codex.cat.default")
+            };
+        }
+
+        public static string LocalizeEraTag(string rawTag)
+        {
+            return rawTag switch
+            {
+                "ERA I" => LocalizationManager.Get("codex.era.e1"),
+                "ERA II" => LocalizationManager.Get("codex.era.e2"),
+                "ERA III" => LocalizationManager.Get("codex.era.e3"),
+                "ERA I–II" => LocalizationManager.Get("codex.era.e12"),
+                "ERA I–III" => LocalizationManager.Get("codex.era.e123"),
+                "GUÍA" => LocalizationManager.Get("codex.era.guide"),
+                "GUÍA · ERA II" => LocalizationManager.Get("codex.era.guide2"),
+                "GUÍA · ERA III" => LocalizationManager.Get("codex.era.guide3"),
+                _ => rawTag
             };
         }
 

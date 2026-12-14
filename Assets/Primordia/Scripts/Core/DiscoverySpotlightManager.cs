@@ -339,10 +339,13 @@ namespace Primordia.Core
             PrimordiaGameController.Instance?.EnterDiscoverySpotlight();
 
             OrbitalCameraRig.Instance?.BeginSpotlightFocus(target, fallbackPos, def.CameraDistance, CameraFocusDuration);
+            string title = LocalizationManager.GetOrFallback($"spotlight.{def.Id}.title", def.Title);
+            string what = LocalizationManager.GetOrFallback($"spotlight.{def.Id}.what", def.WhatItIs);
+            string todo = LocalizationManager.GetOrFallback($"spotlight.{def.Id}.todo", def.WhatToDo);
             PrimordiaHUD.Instance?.ShowDiscoverySpotlightCard(
-                def.Title,
-                def.WhatItIs,
-                def.WhatToDo,
+                title,
+                what,
+                todo,
                 def.AccentColor,
                 () => TryContinueSpotlight());
         }
