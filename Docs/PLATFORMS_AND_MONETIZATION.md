@@ -64,9 +64,9 @@ El jugador elige ver un video voluntariamente para obtener un impulso justo y ac
 ## 4. Controles y Adaptación de Interfaz (PC vs. Móvil)
 
 ### PC (`PRIMORDIA_STEAM`)
-* **Movimiento:** `WASD` / Flechas o Stick Izquierdo (Gamepad).
-* **Habilidades:** `Shift` (Impulso Flagelar), `Espacio` (Vórtice en Era II / Salto Anfibio en Era III / Planeo en Era IV–V), `Tab` (Selección de pasivas / Bichopedia), `Esc` (Pausa).
-* **HUD:** Minimalista en vidrio orgánico, sin controles virtuales en pantalla, escalado para `16:9` y `16:10` (Steam Deck compatible).
+* **Movimiento:** `WASD` / Flechas o Stick Izquierdo (Gamepad), y guiado suave por **Clic Izquierdo**.
+* **Habilidades:** `Shift` (Impulso Flagelar), `Espacio` (Vórtice en Era II / Nube Venenosa en Era III), `E` (Salto Anfibio en Era III / Planeo en Era IV–V), `Tab` (Selección de pasivas / Bichopedia), `Esc` (Pausa).
+* **HUD y Opciones:** Minimalista en vidrio orgánico, sin controles virtuales en pantalla, escalado para `16:9` y `16:10` (Steam Deck compatible). `GraphicsSettingsManager.cs` ya expone presets de calidad, VSync, FPS, Render Scale, Bloom, resolución/modo de pantalla y audio. *(Nota de estado: la capa `Assets/Primordia/Scripts/Platform/` con símbolos exclusivos, controles táctiles y `SafeAreaFitter` queda planificada para Fase 2).*
 
 ### Móvil (`PRIMORDIA_MOBILE_PAID` y `PRIMORDIA_MOBILE_FREE`)
 * **Movimiento:** Joystick virtual **flotante** en el cuadrante inferior izquierdo (aparece donde apoya el pulgar, opacidad suave para no tapar bioluminiscencia).

@@ -9,7 +9,7 @@ El jugador controla directamente a su organismo a través de 5 Eras evolutivas c
 
 - **Plataformas objetivo (1 Repositorio — 3 Versiones):** **PC Steam** (`PRIMORDIA_STEAM`), **Móvil Completa** (`PRIMORDIA_MOBILE_PAID`) y **Móvil Gratuita con Ads** (`PRIMORDIA_MOBILE_FREE`), con controles y perfiles de rendimiento desacoplados según `Docs/PLATFORMS_AND_MONETIZATION.md`.
 - **Ritmo calibrado (~20–25 min por Era en v0.3+, Nivel Visual Continuo):** Progresión estilo *Vampire Survivors* con 6 ramas pasivas de `5` niveles (`0..5`), selector limpio de 3 cartas sin duplicados y botón `DECIDIR LUEGO [TAB]` anti-reroll; habilidades activas mejoradas en campo mediante **Núcleos Mutagénicos** (en carrera contra Leviatanes) y **Frenesí Mutagénico (`x5`)**; **Director Adaptativo** discreto y atajos dev encapsulados tras **`F12`** (`#if UNITY_EDITOR || DEVELOPMENT_BUILD`).
-- **Persistencia local:** Autoguardado automático en JSON (`primordia_save.json`) retrocompatible (`v2..v12`) con racha de Núcleo Mutagénico, `DisplayLevel` continuo, estado `DemoEndShown`, depredadores/Leviatanes derrotados y `EraRuntimeState`.
+- **Localización y Persistencia:** Sistema abierto ES/EN (`Assets/StreamingAssets/Localization/es.json` y `en.json`, `506` claves) con `LocalizationManager.cs` y autoguardado JSON (`primordia_save.json`, `saveVersion = 13`, retrocompatible `v2..v12`) con racha de Núcleo Mutagénico, `DisplayLevel` continuo, `DemoEndShown`, depredadores/Leviatanes derrotados y `EraRuntimeState`.
 
 ---
 
@@ -19,13 +19,30 @@ El jugador controla directamente a su organismo a través de 5 Eras evolutivas c
 | :--- | :--- | :--- | :--- |
 | **Acto 1 — I. Era Procariota · Abiogénesis** | **Placa de Petri — Caldo Primordial** ($\mu\text{m}$) | Procedural (Cerrado) | Medio translúcido con paralaje y flora reactiva. **4 Formas:** *Coacervado* $\rightarrow$ *Arquea Flagelada* $\rightarrow$ *Eucariota Endosimbiótico* $\rightarrow$ *Diatomea Cristalina*. Habilidad: **Impulso Flagelar (`Shift`)**. |
 | **Acto 2 — II. Era Metazoa · Simbiogénesis** | **Charco de Laboratorio en Ruinas** ($\text{cm}$) | Procedural (Cerrado) | Orilla irregular de hormigón húmedo, tuberías oxidadas, Placa de Petri fracturada y derrame iridiscente. **4 Formas:** *Colonia Volvox* $\rightarrow$ *Medusa Cnidaria* $\rightarrow$ *Nudibranquio Abisal* $\rightarrow$ *Anomalocaris Primordial*. Habilidad: **Vórtice de Absorción (`Espacio`)**. |
-| **Acto 3 — III. Era Micorrízica · Colonización Fúngica** | **Bosque Fúngico Bioluminiscente** ($\text{m}$) | Híbrido: Terreno/Red HLSL + **`.FBX` PBR (Tripo3D)** | Suelo húmedo con relieve 3D, Suelo Ácido Estéril, 7 Nodos Madre miceliales, **Trufas de Dosel/Colosales**, **Salto Anfibio / Impacto Sísmico (`E`)** y *Coloso Musgoso* con Terremoto Sísmico. *(Prototipo jugable listo; migración de mallas a `.FBX` PBR en Fase 1).* |
+| **Acto 3 — III. Era Micorrízica · Colonización Fúngica** | **Bosque Fúngico Bioluminiscente** ($\text{m}$) | Híbrido: Terreno/Red HLSL + **8/8 `.FBX` PBR (Tripo3D)** | Suelo húmedo con relieve 3D, Suelo Ácido Estéril, 7 Nodos Madre miceliales, **Trufas de Dosel/Colosales**, **Nube Venenosa (`Espacio`)**, **Salto Anfibio / Impacto Sísmico (`E`)**, props destructibles/aplastables con regeneración y *Coloso Musgoso* con Terremoto Sísmico en 3 fases. *(Fase 1 PBR + Rigging procedural completada).* |
 | **Acto 4 — IV. Era Silvestre · Ruinas y Dosel** | **Ruinas Industriales Reclamadas por la Selva** (decenas de $\text{m}$) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Estructuras de concreto y vigas metálicas oxidadas tomadas por lianas y rayos de sol. **Verticalidad real y mecánica de Planeo** entre niveles con *Draco Planeador*, *Mantis Gigante* y *Guiverno Ápice*. |
 | **Acto 5 — V. Era Titánica · Escala Planetaria** | **Rascacielos Colapsados y Árboles Colosales** (escala megaplanetaria) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Clima tormentoso abriendo a luz solar, raíces bioluminiscentes gigantes, **Bifurcación Final** (*Guardián de Astas* terrestre vs. *Soberano del Cielo* aéreo), *Titán de Cascadas* y **Prestigio por Extinción Controlada (ADN Ancestral)**. |
 
 ---
 
 ## Registro de Estado Actual e Hitos
+
+### Completado — Fase 1: Migración PBR Completa de Era III, Rigging Procedural por Pesos, Nube Venenosa e IA Direccional
+- [x] **8/8 Activos Tripo3D PBR de Era III Integrados (`Era3AssetRegistry.asset`):**
+  - Incorporados y validados los 6 activos pendientes + re-exportado `Char_E3_FungalSalamander_01` con esqueleto (`URP/Lit`, `1K ASTC_6x6`, `Generic + Avatar`): `Prop_E3_GiantMushroom_01`, `Prop_E3_MossyRootArch_01`, `Prop_E3_MushroomCluster_01`, `Prop_E3_MossyLog_01`, `Char_E3_ArmoredIsopod_01`, `Char_E3_FungalSalamander_01`, `Char_E3_GiantCentipede_01` y `Char_E3_MossColossus_01`, junto a sus retratos rehorneados en `Generated/CodexIcons/` (`39` PNGs). *(Las formas 1 y 4 del jugador en Era III —Anfípodo y Soberano— y `AshArachnid` mantienen mallas PBR esculpidas sólidas).*
+- [x] **Locomoción Procedural guiada por Distancia y `boneWeights` (`ProceduralRigLocomotion.cs`):**
+  - Ejecución en `LateUpdate()` (`DefaultExecutionOrder(500)`), supresión automática de `Animator`/`Animation` sin controller, selección de cadenas cadera $\rightarrow$ rodilla por masa real de vértices (`GetAllBoneWeights() >= 0.25`), zancada sin patinaje (`strideLength`), elevación real en *mid-swing* (`cos(cycle)`), eventos `OnFootPlant` con pool de polvo en suelo y máquina de estados (*Idle* vivo, Salto `[E]`, Dash `[Shift]`, Nube Venenosa `[Espacio]`, Comer, *hit-flinch*, Embestida, Golpe de Leviatán y colapso de muerte de `0.85s`).
+  - Validado por `BakeMesh` en Play Mode (`MossColossus` `2.869m` XZ / `3.376m` Y; `FungalSalamander` `0.466m`; `ArmoredIsopod` `0.189m`; `GiantCentipede` `1.989m`).
+- [x] **Nube Venenosa `[Espacio]` en Era III + Línea Temporal Evolutiva (`EvolutionTimelineUI`):**
+  - En Era III, `[Espacio]` reemplaza el Vórtice por **Nube Venenosa** (`PlayerOrganismController` + `EconomyManager` + `506` claves en `es.json`/`en.json`), aplicando ralentización y daño continuo a depredadores y al Coloso Musgoso sin atraer nodos de comida.
+  - Nueva barra visual `EvolutionTimelineUI` (`0..3750 Ma` en Eras I–III) con transición animada en evoluciones, unificada con `EvolutionShowcaseController`.
+- [x] **Props Destructibles/Aplastables + IA Direccional + Anti-Hundimiento del Coloso (`Scale3MycorrhizalRig.cs` + `PredatorManager.cs`):**
+  - Rotura física de `GiantMushroom`, `MossyRootArch` y `MossyLog` al paso del Coloso (con descenso seguro de Trufas de Dosel sobre `TerrainRelief`), aplastamiento elástico de `MushroomCluster`/helechos para todos los actores, balanceo de viento y regeneración orgánica (`20–28s`) con crujido `PrimordiaAudio.PlayPropCrush()`.
+  - Locomoción terrestre acoplada a `transform.forward` (`maxSlip <= 0.02°`), steering con histéresis (`0.75–1.1s`) en `GiantCentipede` (`signFlips = 0`), sombras de contacto suaves, apoyo multi-punto del Coloso (`[0.059m, 0.079m]`) y *Terremoto Sísmico* en 3 fases (`peakPitch = -17.55°` sin hundir patas traseras).
+
+### Completado — Beta UX: Tutorial Interactivo, Localización Abierta (ES/EN), Showcase 3D y Opciones (`4276b47`..`7a96f5c`)
+- [x] **Localización Abierta `506/506` Claves (`LocalizationManager.cs`):** `es.json` y `en.json` completos en `StreamingAssets/Localization/` con nombres científicos acompañados de copy accesible, auditoría anti-clipping en todas las pantallas y recarga en caliente.
+- [x] **Tutorial Interactivo, Spotlight y Visor de Evolución:** `TutorialDirector.cs` (persistente), `DiscoverySpotlightManager.cs`, `EvolutionShowcaseController.cs`, clúster limpio de habilidades, eliminación de mejoras infinitas (`0..5` estricto) y menú de Opciones completo (`GraphicsSettingsManager.cs`: presets Low/Med/High, VSync, FPS limit, Render Scale, Bloom, Ambient FX, pantalla/resolución y audio Master/Ambient/SFX).
 
 ### Completado — Pulido Post-Playtest v0.3.1 (Sin compilación `.exe`; build v0.3 intacta para Beta Testers)
 - [x] **Avisos Celebratorios de Hito (Rama `5/5` y Fase Ápice):**
@@ -133,13 +150,10 @@ El jugador controla directamente a su organismo a través de 5 Eras evolutivas c
 
 ### Próximas Fases Pendientes
 
-- [ ] **Fase 1 — Migración PBR de III. Era Micorrízica (Lote Tripo3D + Integración Unity):**
-  - Preparar imágenes de referencia sobre fondo blanco para los 6 modelos MVP restantes de Era III (`Docs/ASSET_CATALOG_TRIPO3D.md`).
-  - Activar lote en Tripo3D: re-exportar `Char_E3_FungalSalamander_01.fbx` con `Exportar esqueleto` y generar los 6 activos MVP restantes.
-  - Reemplazar en `Scale3MycorrhizalRig` las mallas procedurales de flora mayor y fauna por los prefabs PBR de `Assets/Primordia/Prefabs/Era3/` conservando `TerrainRelief.cs`, Red Micorrízica, Salto Anfibio `[E]`, Trufas y Terremoto Sísmico.
+- [x] **Fase 1 — Migración PBR de III. Era Micorrízica (Lote Tripo3D + Integración Unity):** Completada (8/8 activos Tripo3D integrados en `Era3AssetRegistry.asset`, locomoción por `boneWeights`, props destructibles/aplastables, Nube Venenosa y QA en Play Mode aprobada).
 - [ ] **Fase 2 — Arquitectura Multiplataforma (PC Steam + Móvil Completa + Móvil Gratis):**
-  - Implementar símbolos `PRIMORDIA_STEAM`, `PRIMORDIA_MOBILE_PAID` y `PRIMORDIA_MOBILE_FREE` con servicios desacoplados (`IMonetizationService`, `IPlatformInputService`, `IPlatformStoreService`).
-  - Integrar controles táctiles (joystick flotante + botones diegéticos), `SafeAreaFitter` en HUD/Bichopedia y perfiles de calidad URP móvil/PC.
+  - Implementar símbolos `PRIMORDIA_STEAM`, `PRIMORDIA_MOBILE_PAID` y `PRIMORDIA_MOBILE_FREE` bajo `Assets/Primordia/Scripts/Platform/` con servicios desacoplados (`IMonetizationService`, `IPlatformInputService`, `IPlatformStoreService`).
+  - Integrar controles táctiles (joystick flotante + botones diegéticos), `SafeAreaFitter` en HUD/Bichopedia y perfiles URP móvil.
 - [ ] **Fase 3 — IV. Era Silvestre (Ruinas Industriales y Planeo):**
   - Producir el lote de 7 activos MVP de Era IV en Tripo3D (`RuinedPillar`, `SteelBeamRuin`, `OvergrownRubble`, `JungleCanopyTree`, `GliderDrake`, `GiantMantis`, `ApexWyvern`).
   - Implementar verticalidad en ruinas, mecánica de Planeo, iluminación diurna con *god-rays* y expansión de Bichopedia.
