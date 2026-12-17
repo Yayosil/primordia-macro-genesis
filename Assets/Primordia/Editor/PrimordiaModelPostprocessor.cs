@@ -196,7 +196,8 @@ namespace Primordia.Editor
             return fileLower.Contains("metallic")
                    || fileLower.Contains("roughness")
                    || fileLower.Contains("occlusion")
-                   || fileLower.EndsWith("_ao", StringComparison.Ordinal);
+                   || fileLower.EndsWith("_ao", StringComparison.Ordinal)
+                   || fileLower.EndsWith("_rm", StringComparison.Ordinal);
         }
 
         private static void OnPostprocessAllAssets(
@@ -400,7 +401,8 @@ namespace Primordia.Editor
             if (emissionTex != null)
             {
                 mat.SetTexture("_EmissionMap", emissionTex);
-                mat.SetColor("_EmissionColor", Color.white);
+                // Tope estricto bajo Bloom.threshold = 1.25 (ART_BIBLE)
+                mat.SetColor("_EmissionColor", new Color(1.05f, 1.05f, 1.05f, 1f));
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                 mat.EnableKeyword("_EMISSION");
             }
@@ -481,7 +483,7 @@ namespace Primordia.Editor
                 {
                     if (baseMapPath == null) baseMapPath = relPath;
                 }
-                else if (!fileLower.Contains("occlusion") && !fileLower.EndsWith("_ao", StringComparison.Ordinal))
+                else if (!fileLower.Contains("occlusion") && !fileLower.EndsWith("_ao", StringComparison.Ordinal) && !fileLower.EndsWith("_rm", StringComparison.Ordinal))
                 {
                     fallbackAlbedoCandidates.Add(relPath);
                 }

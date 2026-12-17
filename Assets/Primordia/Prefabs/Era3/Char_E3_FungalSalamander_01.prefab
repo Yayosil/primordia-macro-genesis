@@ -10,6 +10,8 @@ GameObject:
   m_Component:
   - component: {fileID: 7943572903493468171}
   - component: {fileID: 1689372904348116558}
+  - component: {fileID: 6637845696690721778}
+  - component: {fileID: 1673398593981271046}
   m_Layer: 0
   m_Name: Char_E3_FungalSalamander_01
   m_TagString: Untagged
@@ -53,9 +55,49 @@ CapsuleCollider:
   m_Enabled: 1
   serializedVersion: 2
   m_Radius: 0.17842174
-  m_Height: 0.99869585
+  m_Height: 0.9986962
   m_Direction: 2
-  m_Center: {x: 0, y: 0.17291899, z: 0}
+  m_Center: {x: 0, y: 0.17291889, z: 0}
+--- !u!95 &6637845696690721778
+Animator:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3262367180292450091}
+  m_Enabled: 1
+  m_Avatar: {fileID: 9000000, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
+  m_Controller: {fileID: 0}
+  m_CullingMode: 0
+  m_UpdateMode: 0
+  m_ApplyRootMotion: 0
+  m_LinearVelocityBlending: 0
+  m_StabilizeFeet: 0
+  m_AnimatePhysics: 0
+  m_WarningMessage: 
+  m_HasTransformHierarchy: 1
+  m_AllowConstantClipSamplingOptimization: 1
+  m_KeepAnimatorStateOnDisable: 0
+  m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &1673398593981271046
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3262367180292450091}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c097471609cddb84ba1ee3eab9ce47c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Primordia.Visuals.ProceduralRigLocomotion
+  style: 0
+  strideFrequency: 5.5
+  maxLegDeg: 11.5
+  maxTailSpineDeg: 6.5
+  rootSwayDeg: 1.2
+  breathAmplitude: 0.016
 --- !u!1001 &4228861785783324411
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -66,23 +108,23 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0
+      value: -0.00000010430813
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.000000059604645
+      value: -0.00000010430813
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.000000020613541
+      value: -0.00000008940697
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 0.7071068
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_LocalRotation.x
-      value: -0.7071068
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_LocalRotation.y
@@ -103,6 +145,10 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -880510959318884054, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
+      propertyPath: m_UpdateWhenOffscreen
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: 8d2bf77e2f77de643a24916ca510fb8a, type: 3}
       propertyPath: m_Name

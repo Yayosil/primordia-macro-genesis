@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
 using Primordia.Audio;
 using Primordia.Core;
 using Primordia.Economy;
@@ -133,6 +134,14 @@ namespace Primordia.Player
         private bool _isPerchedOnCap;
         private float _perchedCapY;
         private float _prevWalkSin;
+
+        private bool _era3PbrFormsInstalled;
+        private readonly bool[] _era3FormIsPbr = new bool[4];
+        private readonly ProceduralRigLocomotion[] _era3PbrLocomotions = new ProceduralRigLocomotion[4];
+
+        public bool IsEra3FormPbr(int stage) => stage >= 0 && stage < _era3FormIsPbr.Length && _era3FormIsPbr[stage];
+        public ProceduralRigLocomotion GetEra3PbrLocomotion(int stage) => (stage >= 0 && stage < _era3PbrLocomotions.Length) ? _era3PbrLocomotions[stage] : null;
+        public bool IsCuticleShellActiveDebug => cuticleShellRenderer != null && cuticleShellRenderer.gameObject.activeInHierarchy;
         private float _skidCooldown;
 
         private float GroundYAt(Vector3 pos)
@@ -146,6 +155,33 @@ namespace Primordia.Player
         private readonly List<(Transform tf, MeshRenderer mr, float life)> _mossFootprints = new List<(Transform, MeshRenderer, float)>(10);
         private Transform _mossFootprintRoot;
         private MaterialPropertyBlock _footprintMpb;
+
+        private sealed class VenomCloudInstance
+        {
+            public bool active;
+            public Vector3 center;
+            public float targetRadius;
+            public float duration;
+            public float elapsed;
+            public float tickTimer;
+            public float emitTimer;
+            public GameObject rootGo;
+            public Transform rootTf;
+            public MeshFilter mistFilterA;
+            public MeshFilter mistFilterB;
+            public MeshRenderer mistMrA;
+            public MeshRenderer mistMrB;
+            public Mesh mistMeshA;
+            public Mesh mistMeshB;
+            public Material mistMatA;
+            public Material mistMatB;
+        }
+
+        private readonly List<VenomCloudInstance> _venomClouds = new List<VenomCloudInstance>(2);
+        private Transform _venomCloudRoot;
+        private ParticleSystem _venomSprayParticles;
+        private Material _venomParticleMat;
+        private Texture2D _venomCloudTex;
         private float _lethalExposureTimer;
         private float _lethalWarnAudioTimer;
         private float _lethalDamageParticleTimer;
@@ -154,6 +190,13 @@ namespace Primordia.Player
         private float _smoothedAngularVel;
         private float _currentBankRoll;
         private float _currentPitch;
+        private float _actualHorizontalSpeedXZ;
+        private float _actualForwardSpeedXZ;
+        private Transform _era3ContactShadowTf;
+        private MeshRenderer _era3ContactShadowMr;
+        private Material _era3ContactShadowMat;
+        private Texture2D _era3ContactShadowTex;
+        private MaterialPropertyBlock _era3ShadowMpb;
         private float _smoothedBodyScale = 1f;
         private float _smoothedSquashXY = 1f;
         private float _smoothedSquashZ = 1f;
@@ -212,7 +255,12 @@ namespace Primordia.Player
 
         /// <summary>Era I solo dispone del Impulso Flagelar [Shift]; el Vortice [Espacio] se desbloquea en Era II; el Salto Anfibio [E] en Era III.</summary>
         public bool IsVortexUnlocked => _activeScale >= 2;
+        public bool IsVenomCloudMode => _activeScale >= 3;
         public bool IsLeapUnlocked => _activeScale >= 3;
+        public int ActiveVenomCloudCount { get; private set; }
+        public float LastVenomCloudRadius { get; private set; }
+        public float LastVenomCloudDuration { get; private set; }
+        public float ActiveVenomCloudRemaining { get; private set; }
         public bool ShowWorldDiegeticAbilityArcs => showWorldDiegeticAbilityArcs;
         public bool IsLeaping => _leapActiveTimer > 0f;
         public int VortexAbilityLevel => VortexLevel;
@@ -267,6 +315,7 @@ namespace Primordia.Player
             _leapArcMpb = new MaterialPropertyBlock();
             _leapShadowMpb = new MaterialPropertyBlock();
             _footprintMpb = new MaterialPropertyBlock();
+            EnsureEra3PbrFormsInstalled();
         }
 
         public void BindBaseHalo(MeshRenderer haloRenderer)
@@ -357,6 +406,18 @@ namespace Primordia.Player
 
         private void OnDestroy()
         {
+            for (int i = 0; i < _venomClouds.Count; i++)
+            {
+                VenomCloudInstance c = _venomClouds[i];
+                if (c.mistMeshA != null) Destroy(c.mistMeshA);
+                if (c.mistMeshB != null) Destroy(c.mistMeshB);
+                if (c.mistMatA != null) Destroy(c.mistMatA);
+                if (c.mistMatB != null) Destroy(c.mistMatB);
+            }
+            if (_venomParticleMat != null) Destroy(_venomParticleMat);
+            if (_venomCloudTex != null) Destroy(_venomCloudTex);
+            if (_era3ContactShadowMat != null) Destroy(_era3ContactShadowMat);
+            if (_era3ContactShadowTex != null) Destroy(_era3ContactShadowTex);
             if (Instance == this)
                 Instance = null;
         }
@@ -435,11 +496,15 @@ namespace Primordia.Player
             _isPerchedOnCap = false;
             _perchedCapY = 0f;
             _prevWalkSin = 0f;
+            _actualHorizontalSpeedXZ = 0f;
+            _actualForwardSpeedXZ = 0f;
             _skidCooldown = 0f;
             CurrentLeapHeightOffset = 0f;
             if (leapGroundShadowTf != null) leapGroundShadowTf.gameObject.SetActive(false);
+            if (_era3ContactShadowTf != null) _era3ContactShadowTf.gameObject.SetActive(_activeScale >= 3);
             for (int f = 0; f < _mossFootprints.Count; f++)
                 if (_mossFootprints[f].tf != null) _mossFootprints[f].tf.gameObject.SetActive(false);
+            DeactivateAllVenomClouds();
             _currentBankRoll = 0f;
             _currentPitch = 0f;
             _smoothedAngularVel = 0f;
@@ -476,8 +541,128 @@ namespace Primordia.Player
                 EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlocked;
             }
 
+            if (_activeScale >= 3)
+                EnsureEra3PbrFormsInstalled();
+
             ApplyProgressiveMorphology(0.05f);
             UpdateAbsorptionAuraVisual();
+        }
+
+        public void EnsureEra3PbrFormsInstalled()
+        {
+            if (_era3PbrFormsInstalled) return;
+            Era3AssetRegistry reg = Era3AssetRegistry.Load();
+            if (reg == null) return;
+
+            _era3PbrFormsInstalled = true;
+            InstallEra3PbrForm(1, reg.charArmoredIsopod, 1.35f, ProceduralRigLocomotion.LocomotionStyle.Isopod);
+            InstallEra3PbrForm(2, reg.charFungalSalamander, 1.72f, ProceduralRigLocomotion.LocomotionStyle.Quadruped);
+        }
+
+        private void InstallEra3PbrForm(
+            int stage,
+            GameObject prefab,
+            float targetLengthZ,
+            ProceduralRigLocomotion.LocomotionStyle locoStyle)
+        {
+            if (prefab == null || era3Forms == null || stage < 0 || stage >= era3Forms.Length) return;
+            Transform formRoot = era3Forms[stage];
+            if (formRoot == null) return;
+
+            for (int i = 0; i < formRoot.childCount; i++)
+                formRoot.GetChild(i).gameObject.SetActive(false);
+
+            formRoot.localPosition = Vector3.zero;
+            formRoot.localRotation = Quaternion.identity;
+            formRoot.localScale = Vector3.one;
+
+            GameObject pbrGo = Instantiate(prefab, formRoot);
+            pbrGo.name = "PbrModel";
+            pbrGo.transform.localPosition = Vector3.zero;
+            pbrGo.transform.localRotation = Quaternion.identity;
+            pbrGo.transform.localScale = Vector3.one;
+
+            Collider[] cols = pbrGo.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                if (cols[i] != null) Destroy(cols[i]);
+            }
+
+            float lengthZ = MeasurePrefabLengthZ(pbrGo);
+            float calibratedScale = targetLengthZ / Mathf.Max(0.25f, lengthZ);
+            pbrGo.transform.localScale = Vector3.one * calibratedScale;
+
+            Renderer[] rends = pbrGo.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                rends[i].shadowCastingMode = ShadowCastingMode.On;
+                rends[i].receiveShadows = true;
+                if (rends[i] is SkinnedMeshRenderer smr)
+                    smr.updateWhenOffscreen = true;
+            }
+
+            ProceduralRigLocomotion loco = pbrGo.GetComponent<ProceduralRigLocomotion>();
+            if (loco == null) loco = pbrGo.AddComponent<ProceduralRigLocomotion>();
+            loco.ConfigureStyle(locoStyle);
+            loco.EnsureInitialized();
+            loco.OnFootPlant -= OnEra3PlayerFootPlant;
+            loco.OnFootPlant += OnEra3PlayerFootPlant;
+
+            _era3FormIsPbr[stage] = true;
+            _era3PbrLocomotions[stage] = loco;
+        }
+
+        private void OnEra3PlayerFootPlant(Vector3 footPos, int legIdx)
+        {
+            if (_activeScale < 3 || IsLeaping || IsRespawning) return;
+            Scale3MycorrhizalRig.Instance?.EmitFootstepDust(footPos, heavy: false);
+            PrimordiaAudio.Instance?.PlayTerrestrialFootstep(Mathf.Clamp01(_actualForwardSpeedXZ / 8.0f));
+        }
+
+        public ProceduralRigLocomotion GetActiveEra3PbrLocomotion()
+        {
+            if (_activeScale < 3) return null;
+            int stage = _showcaseStageOverride >= 0
+                ? _showcaseStageOverride
+                : (EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0);
+            if (stage >= 0 && stage < _era3PbrLocomotions.Length && _era3FormIsPbr[stage])
+                return _era3PbrLocomotions[stage];
+            return null;
+        }
+
+        private static float MeasurePrefabLengthZ(GameObject root)
+        {
+            Renderer[] rends = root.GetComponentsInChildren<Renderer>(true);
+            if (rends == null || rends.Length == 0) return 1f;
+            Bounds b = default;
+            bool has = false;
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                if (rends[i] is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    Mesh baked = new Mesh();
+                    smr.BakeMesh(baked, true);
+                    Vector3[] verts = baked.vertices;
+                    Matrix4x4 trs = Matrix4x4.TRS(smr.transform.position - root.transform.position, smr.transform.rotation, Vector3.one);
+                    for (int v = 0; v < verts.Length; v++)
+                    {
+                        Vector3 p = trs.MultiplyPoint3x4(verts[v]);
+                        if (!has) { b = new Bounds(p, Vector3.zero); has = true; }
+                        else b.Encapsulate(p);
+                    }
+                    DestroyImmediate(baked);
+                }
+                else
+                {
+                    Bounds rb = rends[i].bounds;
+                    rb.center -= root.transform.position;
+                    if (!has) { b = rb; has = true; }
+                    else b.Encapsulate(rb);
+                }
+            }
+            return has ? Mathf.Max(0.25f, b.size.z) : 1f;
         }
 
         private void OnTaxonomicFormUnlocked(int scaleIndex, int stageIndex, string speciesName, string fact)
@@ -495,6 +680,8 @@ namespace Primordia.Player
         {
             _squashTimer = 0.24f;
             _absorbFlashTimer = tier >= 3 ? 0.44f : 0.24f;
+            if (_activeScale >= 3)
+                GetActiveEra3PbrLocomotion()?.TriggerEatBite();
         }
 
         private void Update()
@@ -572,6 +759,7 @@ namespace Primordia.Player
             if (_tutorialBoundsRadius <= 0.01f)
                 UpdateLethalOuterZone(dt);
             UpdateSovereignMossFootprints(dt);
+            UpdateVenomClouds(dt);
             if (IsRespawning) return;
             HandleDashInput();
             HandleAbsorptionPulseInput();
@@ -696,6 +884,11 @@ namespace Primordia.Player
                 IsInToxicZone = dCenter > zone2R;
                 IsInLethalZone = dCenter > lethalRadius;
                 CurrentSpeed = Vector3.Distance(_leapStartXZ, _leapEndXZ) / LeapDurationSeconds;
+                _actualHorizontalSpeedXZ = 0f;
+                _actualForwardSpeedXZ = 0f;
+                float vy = 4.0f * LeapPeakHeight * (1f - 2f * u) / Mathf.Max(0.05f, LeapDurationSeconds);
+                GetActiveEra3PbrLocomotion()?.SetAirborneVerticalVelocity(vy);
+                UpdateEra3ContactShadow(pos, h);
 
                 if (leapGroundShadowTf != null)
                 {
@@ -720,7 +913,8 @@ namespace Primordia.Player
                     transform.rotation = Quaternion.LookRotation(leapFwd.normalized, Vector3.up);
 
                 transform.position = pos;
-                _currentPitch = Mathf.Lerp(-26f, 20f, u);
+                bool isPbrNow = IsEra3FormPbr(_showcaseStageOverride >= 0 ? _showcaseStageOverride : (eco != null ? eco.CurrentTaxonomicStage : 0));
+                _currentPitch = isPbrNow ? 0f : Mathf.Lerp(-26f, 20f, u);
                 _currentBankRoll = 0f;
                 if (visualRoot != null)
                     visualRoot.localRotation = Quaternion.Euler(_currentPitch, 0f, 0f);
@@ -783,7 +977,8 @@ namespace Primordia.Player
                 CurrentSpeed = _velocity.magnitude;
             }
 
-            Vector3 nextPos = transform.position + (_velocity + _knockbackVelocity) * dt;
+            Vector3 preMovePos = transform.position;
+            Vector3 nextPos = preMovePos + (_velocity + _knockbackVelocity) * dt;
             _knockbackVelocity *= Mathf.Exp(-7.5f * dt);
             if (_knockbackVelocity.sqrMagnitude < 0.01f) _knockbackVelocity = Vector3.zero;
 
@@ -832,12 +1027,20 @@ namespace Primordia.Player
                 nextPos.z += Mathf.Cos(Time.time * 47f) * shudder * dt * 12f;
             }
             transform.position = nextPos;
+            float movedDx = nextPos.x - preMovePos.x;
+            float movedDz = nextPos.z - preMovePos.z;
+            _actualHorizontalSpeedXZ = dt > 0.0001f ? Mathf.Sqrt(movedDx * movedDx + movedDz * movedDz) / dt : 0f;
 
             if (_velocity.sqrMagnitude > 0.08f)
             {
                 Quaternion targetRot = Quaternion.LookRotation(_velocity.normalized, Vector3.up);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp((_activeScale >= 3 ? -14f : -11f) * dt));
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp((_activeScale >= 3 ? -18f : -11f) * dt));
             }
+
+            Vector3 fwdXZ = new Vector3(transform.forward.x, 0f, transform.forward.z);
+            if (fwdXZ.sqrMagnitude > 0.0001f) fwdXZ.Normalize();
+            float rawFwd = dt > 0.0001f ? (movedDx * fwdXZ.x + movedDz * fwdXZ.z) / dt : 0f;
+            _actualForwardSpeedXZ = Mathf.Max(0f, rawFwd);
 
             float curYaw = transform.eulerAngles.y;
             float yawRate = Mathf.DeltaAngle(_prevFacingYaw, curYaw) / Mathf.Max(0.004f, dt);
@@ -848,75 +1051,189 @@ namespace Primordia.Player
             float idleWeight = 1f - Mathf.Clamp01(CurrentSpeed / 1.2f);
             float idleRoll = Mathf.Sin(Time.time * 2.1f) * (_activeScale >= 3 ? 1.0f : 3.8f) * idleWeight;
             float idlePitch = Mathf.Cos(Time.time * 1.7f) * (_activeScale >= 3 ? 1.0f : 2.2f) * idleWeight;
-            float stepRock = _activeScale >= 3 ? Mathf.Sin(_walkPhase) * 3.8f * speedNorm : 0f;
+            int currentStage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            bool isEra3Pbr = _activeScale >= 3 && IsEra3FormPbr(_showcaseStageOverride >= 0 ? _showcaseStageOverride : currentStage);
+            float stepRock = _activeScale >= 3 ? Mathf.Sin(_walkPhase) * (isEra3Pbr ? 0.6f : 3.8f) * speedNorm : 0f;
 
             float slopePitch = 0f;
             float slopeRoll = 0f;
             if (_activeScale >= 3 && !_isPerchedOnCap)
             {
                 Vector3 gNorm = TerrainRelief.SampleNormal(nextPos.x, nextPos.z);
-                slopePitch = Mathf.Clamp(-Vector3.Dot(gNorm, transform.forward) * 42f, -18f, 18f);
-                slopeRoll = Mathf.Clamp(-Vector3.Dot(gNorm, transform.right) * 42f, -18f, 18f);
+                slopePitch = Mathf.Clamp(-Vector3.Dot(gNorm, transform.forward) * 42f, -14f, 14f);
+                slopeRoll = Mathf.Clamp(-Vector3.Dot(gNorm, transform.right) * 42f, -12f, 12f);
             }
 
-            float targetRoll = Mathf.Clamp(-_smoothedAngularVel * 0.11f * (0.25f + 0.75f * speedNorm), -22f, 22f) + idleRoll + stepRock + slopeRoll;
-            float targetPitch = (IsDashing ? 7.5f : Mathf.Clamp(speedNorm * 4.5f, 0f, 5.5f)) + idlePitch + slopePitch;
+            float curveBank = isEra3Pbr
+                ? Mathf.Clamp(-_smoothedAngularVel * 0.065f * (0.2f + 0.8f * speedNorm), -10f, 10f)
+                : Mathf.Clamp(-_smoothedAngularVel * 0.11f * (0.25f + 0.75f * speedNorm), -22f, 22f);
+            float targetRoll = curveBank + (isEra3Pbr ? 0f : idleRoll) + stepRock + slopeRoll;
+            float targetPitch = (isEra3Pbr ? 0f : (IsDashing ? 7.5f : Mathf.Clamp(speedNorm * 4.5f, 0f, 5.5f)) + idlePitch) + slopePitch;
             _currentBankRoll = Mathf.Lerp(_currentBankRoll, targetRoll, 1f - Mathf.Exp(-9.5f * dt));
             _currentPitch = Mathf.Lerp(_currentPitch, targetPitch, 1f - Mathf.Exp(-9.5f * dt));
             if (visualRoot != null)
                 visualRoot.localRotation = Quaternion.Euler(_currentPitch, 0f, _currentBankRoll);
+
+            if (_activeScale >= 3)
+                UpdateEra3ContactShadow(nextPos, _isPerchedOnCap ? Mathf.Max(0f, nextPos.y - groundY) : 0f);
+            else if (_era3ContactShadowTf != null && _era3ContactShadowTf.gameObject.activeSelf)
+                _era3ContactShadowTf.gameObject.SetActive(false);
+        }
+
+        private void UpdateEra3ContactShadow(Vector3 worldPos, float heightAboveGround)
+        {
+            if (_era3ContactShadowTf == null)
+            {
+                var go = new GameObject("Era3PlayerContactShadow");
+                go.transform.SetParent(transform.parent, false);
+                Mesh disc = CreateSoftDiscMesh(24);
+                go.AddComponent<MeshFilter>().sharedMesh = disc;
+                _era3ContactShadowMr = go.AddComponent<MeshRenderer>();
+                _era3ContactShadowMr.shadowCastingMode = ShadowCastingMode.Off;
+                _era3ContactShadowMr.receiveShadows = false;
+                _era3ShadowMpb = new MaterialPropertyBlock();
+
+                _era3ContactShadowTex = CreateSoftContactShadowTexture(64);
+                Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
+                if (sh != null)
+                {
+                    _era3ContactShadowMat = new Material(sh);
+                    _era3ContactShadowMat.SetTexture("_BaseMap", _era3ContactShadowTex);
+                    _era3ContactShadowMat.SetColor("_BaseColor", new Color(0.02f, 0.03f, 0.02f, 0.56f));
+                    _era3ContactShadowMat.SetFloat("_Surface", 1f);
+                    _era3ContactShadowMat.SetOverrideTag("RenderType", "Transparent");
+                    _era3ContactShadowMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    _era3ContactShadowMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    _era3ContactShadowMat.SetInt("_ZWrite", 0);
+                    _era3ContactShadowMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _era3ContactShadowMat.renderQueue = 2990;
+                    _era3ContactShadowMr.sharedMaterial = _era3ContactShadowMat;
+                }
+                _era3ContactShadowTf = go.transform;
+            }
+
+            if (!_era3ContactShadowTf.gameObject.activeSelf)
+                _era3ContactShadowTf.gameObject.SetActive(true);
+
+            float gy = GroundYAt(worldPos) + 0.03f;
+            Vector3 gNorm = TerrainRelief.SampleNormal(worldPos.x, worldPos.z);
+            _era3ContactShadowTf.position = new Vector3(worldPos.x, gy, worldPos.z);
+            _era3ContactShadowTf.rotation = Quaternion.FromToRotation(Vector3.up, gNorm);
+
+            float h01 = Mathf.Clamp01(heightAboveGround / Mathf.Max(0.5f, LeapPeakHeight));
+            float baseSize = 1.45f * Mathf.Lerp(1.0f, 0.58f, h01);
+            _era3ContactShadowTf.localScale = new Vector3(baseSize, 1f, baseSize * 1.25f);
+            if (_era3ContactShadowMr != null && _era3ShadowMpb != null)
+            {
+                _era3ShadowMpb.SetColor("_BaseColor", new Color(0.02f, 0.03f, 0.02f, Mathf.Lerp(0.56f, 0.18f, h01)));
+                _era3ContactShadowMr.SetPropertyBlock(_era3ShadowMpb);
+            }
+        }
+
+        private static Texture2D CreateSoftContactShadowTexture(int sz)
+        {
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            float half = (sz - 1) * 0.5f;
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    float nx = (x - half) / half;
+                    float ny = (y - half) / half;
+                    float r2 = nx * nx + ny * ny;
+                    float a = r2 < 1f ? Mathf.Exp(-r2 * 3.4f) * (1f - r2) : 0f;
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        private static Mesh CreateSoftDiscMesh(int segs)
+        {
+            var m = new Mesh { name = "Era3ContactShadowQuad" };
+            m.vertices = new[]
+            {
+                new Vector3(-0.5f, 0f, -0.5f),
+                new Vector3( 0.5f, 0f, -0.5f),
+                new Vector3( 0.5f, 0f,  0.5f),
+                new Vector3(-0.5f, 0f,  0.5f)
+            };
+            m.uv = new[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, 1f)
+            };
+            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            m.RecalculateNormals();
+            return m;
         }
 
         private void ResolveSolidObstacles(ref Vector3 pos, float playerRadius)
         {
-            for (int i = 0; i < _obstacles.Count; i++)
+            IReadOnlyList<Vector3> obsList = (_activeScale >= 3 && Scale3MycorrhizalRig.Instance != null)
+                ? Scale3MycorrhizalRig.Instance.Obstacles
+                : _obstacles;
+            IReadOnlyList<ScaleRig.OrientedBoxObstacle> obbList = (_activeScale >= 3 && Scale3MycorrhizalRig.Instance != null)
+                ? Scale3MycorrhizalRig.Instance.ObbObstacles
+                : _obbObstacles;
+
+            if (obsList != null)
             {
-                Vector3 obs = _obstacles[i];
-                Vector2 toPlayer = new Vector2(pos.x - obs.x, pos.z - obs.z);
-                float minDist = obs.z + playerRadius;
-                float d = toPlayer.magnitude;
-                if (d < minDist && d > 0.001f)
+                for (int i = 0; i < obsList.Count; i++)
                 {
-                    Vector2 push = toPlayer / d * minDist;
-                    pos.x = obs.x + push.x;
-                    pos.z = obs.z + push.y;
+                    Vector3 obs = obsList[i];
+                    Vector2 toPlayer = new Vector2(pos.x - obs.x, pos.z - obs.z);
+                    float minDist = obs.z + playerRadius;
+                    float d = toPlayer.magnitude;
+                    if (d < minDist && d > 0.001f)
+                    {
+                        Vector2 push = toPlayer / d * minDist;
+                        pos.x = obs.x + push.x;
+                        pos.z = obs.z + push.y;
+                    }
                 }
             }
 
-            for (int i = 0; i < _obbObstacles.Count; i++)
+            if (obbList != null)
             {
-                var box = _obbObstacles[i];
-                Vector2 axisX = box.axisXZ.sqrMagnitude > 0.0001f ? box.axisXZ.normalized : Vector2.right;
-                Vector2 axisZ = new Vector2(-axisX.y, axisX.x);
-                Vector2 d = new Vector2(pos.x - box.centerXZ.x, pos.z - box.centerXZ.y);
-                float lx = Vector2.Dot(d, axisX);
-                float lz = Vector2.Dot(d, axisZ);
-                float cx = Mathf.Clamp(lx, -box.halfLength, box.halfLength);
-                float cz = Mathf.Clamp(lz, -box.halfWidth, box.halfWidth);
+                for (int i = 0; i < obbList.Count; i++)
+                {
+                    var box = obbList[i];
+                    Vector2 axisX = box.axisXZ.sqrMagnitude > 0.0001f ? box.axisXZ.normalized : Vector2.right;
+                    Vector2 axisZ = new Vector2(-axisX.y, axisX.x);
+                    Vector2 d = new Vector2(pos.x - box.centerXZ.x, pos.z - box.centerXZ.y);
+                    float lx = Vector2.Dot(d, axisX);
+                    float lz = Vector2.Dot(d, axisZ);
+                    float cx = Mathf.Clamp(lx, -box.halfLength, box.halfLength);
+                    float cz = Mathf.Clamp(lz, -box.halfWidth, box.halfWidth);
 
-                if (Mathf.Abs(lx) < box.halfLength && Mathf.Abs(lz) < box.halfWidth)
-                {
-                    float penX = box.halfLength - Mathf.Abs(lx);
-                    float penZ = box.halfWidth - Mathf.Abs(lz);
-                    if (penX < penZ)
-                        lx = (lx >= 0f ? 1f : -1f) * (box.halfLength + playerRadius);
-                    else
-                        lz = (lz >= 0f ? 1f : -1f) * (box.halfWidth + playerRadius);
-                    Vector2 outPos = box.centerXZ + axisX * lx + axisZ * lz;
-                    pos.x = outPos.x;
-                    pos.z = outPos.y;
-                }
-                else
-                {
-                    Vector2 closest = box.centerXZ + axisX * cx + axisZ * cz;
-                    Vector2 toP = new Vector2(pos.x - closest.x, pos.z - closest.y);
-                    float dist = toP.magnitude;
-                    if (dist < playerRadius)
+                    if (Mathf.Abs(lx) < box.halfLength && Mathf.Abs(lz) < box.halfWidth)
                     {
-                        Vector2 pushDir = dist > 0.0005f ? toP / dist : (d.sqrMagnitude > 0.0005f ? d.normalized : axisZ);
-                        Vector2 outPos = closest + pushDir * playerRadius;
+                        float penX = box.halfLength - Mathf.Abs(lx);
+                        float penZ = box.halfWidth - Mathf.Abs(lz);
+                        if (penX < penZ)
+                            lx = (lx >= 0f ? 1f : -1f) * (box.halfLength + playerRadius);
+                        else
+                            lz = (lz >= 0f ? 1f : -1f) * (box.halfWidth + playerRadius);
+                        Vector2 outPos = box.centerXZ + axisX * lx + axisZ * lz;
                         pos.x = outPos.x;
                         pos.z = outPos.y;
+                    }
+                    else
+                    {
+                        Vector2 closest = box.centerXZ + axisX * cx + axisZ * cz;
+                        Vector2 toP = new Vector2(pos.x - closest.x, pos.z - closest.y);
+                        float dist = toP.magnitude;
+                        if (dist < playerRadius)
+                        {
+                            Vector2 pushDir = dist > 0.0005f ? toP / dist : (d.sqrMagnitude > 0.0005f ? d.normalized : axisZ);
+                            Vector2 outPos = closest + pushDir * playerRadius;
+                            pos.x = outPos.x;
+                            pos.z = outPos.y;
+                        }
                     }
                 }
             }
@@ -1050,7 +1367,7 @@ namespace Primordia.Player
                     {
                         float glint01 = Mathf.Clamp01(_vortexGlintTimer / 0.70f);
                         float alpha = vortexReady < 0.99f ? 0.95f : Mathf.Lerp(0.48f, 0.96f, glint01);
-                        Color vc = PrimordiaPalette.MedusaMagenta;
+                        Color vc = _activeScale >= 3 ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
                         _vortexArcMpb.SetColor("_Color", vc);
                         _vortexArcMpb.SetColor("_TrackColor", new Color(vc.r * 0.25f, vc.g * 0.25f, vc.b * 0.25f, 0.45f));
                         _vortexArcMpb.SetFloat("_FillAmount", vortexReady);
@@ -1367,6 +1684,19 @@ namespace Primordia.Player
             _pulseCooldownRemaining = PulseCooldownDuration;
             EconomyManager eco = EconomyManager.Instance;
             int vortexLvl = VortexLevel;
+
+            if (_activeScale >= 3)
+            {
+                float lvlT = (Mathf.Clamp(vortexLvl, 1, 10) - 1) / 9f;
+                float cloudRadius = Mathf.Lerp(6.0f, 12.5f, lvlT);
+                float cloudDuration = Mathf.Lerp(3.8f, 4.8f, lvlT);
+                SpawnVenomCloud(transform.position, cloudRadius, cloudDuration);
+                PrimordiaAudio.Instance?.PlayVenomSpray();
+                GetActiveEra3PbrLocomotion()?.TriggerVenomPulse();
+                _squashTimer = 0.24f;
+                return true;
+            }
+
             float vortexRadius = eco != null ? eco.VortexRadius : 6.0f;
             float pullPower = eco != null ? eco.VortexPullPower : 1.0f;
 
@@ -1380,6 +1710,436 @@ namespace Primordia.Player
             PrimordiaAudio.Instance?.PlayVortexImplosion();
             _squashTimer = 0.24f;
             return true;
+        }
+
+        private void EnsureVenomSystemInitialized()
+        {
+            if (_venomCloudRoot == null)
+            {
+                var rootGo = new GameObject("VenomCloudsRoot");
+                _venomCloudRoot = rootGo.transform;
+            }
+
+            if (_venomCloudTex == null)
+                _venomCloudTex = CreateVenomCloudSoftTexture(256);
+
+            if (_venomSprayParticles == null)
+            {
+                var psGo = new GameObject("VenomSprayParticles");
+                psGo.transform.SetParent(_venomCloudRoot, false);
+                _venomSprayParticles = psGo.AddComponent<ParticleSystem>();
+                _venomSprayParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+                var main = _venomSprayParticles.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(1.1f, 2.0f);
+                main.startSpeed = 0f;
+                main.startSize = new ParticleSystem.MinMaxCurve(0.65f, 1.45f);
+                main.maxParticles = 420;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+                var em = _venomSprayParticles.emission;
+                em.enabled = false;
+
+                var limitVel = _venomSprayParticles.limitVelocityOverLifetime;
+                limitVel.enabled = true;
+                limitVel.limit = 0.85f;
+                limitVel.dampen = 0.18f;
+
+                var sizeLife = _venomSprayParticles.sizeOverLifetime;
+                sizeLife.enabled = true;
+                AnimationCurve szCurve = new AnimationCurve(
+                    new Keyframe(0f, 0.55f),
+                    new Keyframe(0.35f, 1.12f),
+                    new Keyframe(1f, 1.42f));
+                sizeLife.size = new ParticleSystem.MinMaxCurve(1f, szCurve);
+
+                var colLife = _venomSprayParticles.colorOverLifetime;
+                colLife.enabled = true;
+                Gradient g = new Gradient();
+                g.SetKeys(
+                    new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.14f), new GradientAlphaKey(0.68f, 0.58f), new GradientAlphaKey(0f, 1f) }
+                );
+                colLife.color = g;
+
+                var pr = psGo.GetComponent<ParticleSystemRenderer>();
+                Shader sp = Shader.Find("Primordia/SoftParticle");
+                if (sp != null)
+                {
+                    _venomParticleMat = new Material(sp);
+                    _venomParticleMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                    _venomParticleMat.SetColor("_BaseColor", Color.white);
+                    _venomParticleMat.SetFloat("_HdrScale", 1.0f);
+                    _venomParticleMat.SetFloat("_MaxHdr", 1.20f);
+                    pr.sharedMaterial = _venomParticleMat;
+                }
+            }
+        }
+
+        private static Texture2D CreateVenomCloudSoftTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var cols = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y / (float)(size - 1)) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x / (float)(size - 1)) * 2f - 1f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    if (r >= 0.94f)
+                    {
+                        cols[y * size + x] = new Color(0f, 0f, 0f, 0f);
+                        continue;
+                    }
+                    float rt = Mathf.Clamp01((r - 0.94f) / (0.24f - 0.94f));
+                    float radial = rt * rt * (3f - 2f * rt);
+                    float ang = Mathf.Atan2(ny, nx);
+                    float fbm = 0.68f
+                        + 0.18f * Mathf.Sin(ang * 3f + r * 4.5f)
+                        + 0.14f * Mathf.Cos(nx * 5.2f - ny * 4.6f);
+                    float a = Mathf.Clamp01(radial * fbm);
+                    cols[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            tex.SetPixels(cols);
+            tex.Apply();
+            return tex;
+        }
+
+        private VenomCloudInstance AcquireVenomCloudInstance()
+        {
+            for (int i = 0; i < _venomClouds.Count; i++)
+            {
+                if (!_venomClouds[i].active)
+                    return _venomClouds[i];
+            }
+            if (_venomClouds.Count >= 2)
+                return _venomClouds[0];
+
+            int idx = _venomClouds.Count;
+            var rootGo = new GameObject($"VenomCloud_{idx}");
+            rootGo.transform.SetParent(_venomCloudRoot, false);
+
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            Material CreateMistMat()
+            {
+                var m = new Material(unlit);
+                m.SetTexture("_BaseMap", _venomCloudTex);
+                m.SetColor("_BaseColor", new Color(0.36f, 1.0f, 0.23f, 0f));
+                m.SetFloat("_Surface", 1f);
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                m.SetInt("_ZWrite", 0);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.renderQueue = 3015;
+                return m;
+            }
+
+            Mesh meshA = CreateReliefDiscMesh();
+            Mesh meshB = CreateReliefDiscMesh();
+            Material matA = CreateMistMat();
+            Material matB = CreateMistMat();
+
+            var layerA = new GameObject("MistLayerA");
+            layerA.transform.SetParent(rootGo.transform, false);
+            var mfA = layerA.AddComponent<MeshFilter>();
+            mfA.sharedMesh = meshA;
+            var mrA = layerA.AddComponent<MeshRenderer>();
+            mrA.sharedMaterial = matA;
+            mrA.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mrA.receiveShadows = false;
+
+            var layerB = new GameObject("MistLayerB");
+            layerB.transform.SetParent(rootGo.transform, false);
+            layerB.transform.localPosition = new Vector3(0f, 0.10f, 0f);
+            var mfB = layerB.AddComponent<MeshFilter>();
+            mfB.sharedMesh = meshB;
+            var mrB = layerB.AddComponent<MeshRenderer>();
+            mrB.sharedMaterial = matB;
+            mrB.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mrB.receiveShadows = false;
+
+            var inst = new VenomCloudInstance
+            {
+                rootGo = rootGo,
+                rootTf = rootGo.transform,
+                mistFilterA = mfA,
+                mistFilterB = mfB,
+                mistMrA = mrA,
+                mistMrB = mrB,
+                mistMeshA = meshA,
+                mistMeshB = meshB,
+                mistMatA = matA,
+                mistMatB = matB
+            };
+            _venomClouds.Add(inst);
+            return inst;
+        }
+
+        private static Mesh CreateReliefDiscMesh()
+        {
+            const int rings = 5;
+            const int sectors = 24;
+            int vertCount = 1 + rings * sectors;
+            var verts = new Vector3[vertCount];
+            var uvs = new Vector2[vertCount];
+            var tris = new int[sectors * 3 + (rings - 1) * sectors * 6];
+
+            verts[0] = Vector3.zero;
+            uvs[0] = new Vector2(0.5f, 0.5f);
+            int vi = 1;
+            for (int r = 1; r <= rings; r++)
+            {
+                float rf = r / (float)rings;
+                for (int s = 0; s < sectors; s++)
+                {
+                    float ang = (s / (float)sectors) * Mathf.PI * 2f;
+                    float x = Mathf.Cos(ang) * rf;
+                    float z = Mathf.Sin(ang) * rf;
+                    verts[vi] = new Vector3(x, 0f, z);
+                    uvs[vi] = new Vector2(0.5f + x * 0.5f, 0.5f + z * 0.5f);
+                    vi++;
+                }
+            }
+
+            int ti = 0;
+            for (int s = 0; s < sectors; s++)
+            {
+                int next = (s + 1) % sectors;
+                tris[ti++] = 0;
+                tris[ti++] = 1 + next;
+                tris[ti++] = 1 + s;
+            }
+            for (int r = 1; r < rings; r++)
+            {
+                int rowA = 1 + (r - 1) * sectors;
+                int rowB = 1 + r * sectors;
+                for (int s = 0; s < sectors; s++)
+                {
+                    int next = (s + 1) % sectors;
+                    int a0 = rowA + s;
+                    int a1 = rowA + next;
+                    int b0 = rowB + s;
+                    int b1 = rowB + next;
+                    tris[ti++] = a0; tris[ti++] = b1; tris[ti++] = b0;
+                    tris[ti++] = a0; tris[ti++] = a1; tris[ti++] = b1;
+                }
+            }
+
+            var mesh = new Mesh { name = "VenomReliefDisc" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            return mesh;
+        }
+
+        private void ConformVenomDiscMeshToRelief(Mesh mesh, Vector3 centerXZ, float radius, float yLift)
+        {
+            if (mesh == null) return;
+            const int rings = 5;
+            const int sectors = 24;
+            Vector3[] verts = mesh.vertices;
+            float baseGround = GroundYAt(centerXZ);
+            verts[0] = new Vector3(0f, yLift, 0f);
+            int vi = 1;
+            for (int r = 1; r <= rings; r++)
+            {
+                float rf = r / (float)rings;
+                for (int s = 0; s < sectors; s++)
+                {
+                    float ang = (s / (float)sectors) * Mathf.PI * 2f;
+                    float lx = Mathf.Cos(ang) * rf;
+                    float lz = Mathf.Sin(ang) * rf;
+                    float wx = centerXZ.x + lx * radius;
+                    float wz = centerXZ.z + lz * radius;
+                    float gy = GroundYAt(new Vector3(wx, 0f, wz)) - baseGround + yLift;
+                    verts[vi++] = new Vector3(lx * radius, gy, lz * radius);
+                }
+            }
+            mesh.vertices = verts;
+            mesh.RecalculateBounds();
+        }
+
+        private void SpawnVenomCloud(Vector3 origin, float radius, float duration)
+        {
+            EnsureVenomSystemInitialized();
+
+            LastVenomCloudRadius = radius;
+            LastVenomCloudDuration = duration;
+
+            Vector3 groundOrigin = new Vector3(origin.x, GroundYAt(origin), origin.z);
+            VenomCloudInstance inst = AcquireVenomCloudInstance();
+            inst.active = true;
+            inst.center = groundOrigin;
+            inst.targetRadius = radius;
+            inst.duration = duration;
+            inst.elapsed = 0f;
+            inst.tickTimer = 0.12f;
+            inst.emitTimer = 0f;
+            inst.rootTf.position = groundOrigin;
+            inst.rootTf.localScale = Vector3.one * 0.12f;
+            ConformVenomDiscMeshToRelief(inst.mistMeshA, groundOrigin, radius, 0.14f);
+            ConformVenomDiscMeshToRelief(inst.mistMeshB, groundOrigin, radius * 0.86f, 0.26f);
+            inst.rootGo.SetActive(true);
+
+            int cnt = 0;
+            for (int c = 0; c < _venomClouds.Count; c++)
+                if (_venomClouds[c].active) cnt++;
+            ActiveVenomCloudCount = cnt;
+            ActiveVenomCloudRemaining = Mathf.Max(ActiveVenomCloudRemaining, duration);
+
+            // Rocio radial organico desde el centro (particulas gaussianas suaves, HDR < 1.25)
+            if (_venomSprayParticles != null)
+            {
+                Color acidBright = PrimordiaPalette.Hex("#5CFF3B");
+                Color acidMid = PrimordiaPalette.Hex("#28C76F");
+                Color toxicViolet = PrimordiaPalette.Hex("#9B59B6");
+
+                for (int i = 0; i < 56; i++)
+                {
+                    float ang = (i / 56f) * Mathf.PI * 2f + Random.Range(-0.18f, 0.18f);
+                    Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                    float spd = Random.Range(radius * 0.90f, radius * 1.45f);
+                    float roll = Random.value;
+                    Color c = roll < 0.55f ? acidBright : (roll < 0.85f ? acidMid : toxicViolet);
+                    c.a = roll >= 0.85f ? 0.36f : 0.62f;
+
+                    var ep = new ParticleSystem.EmitParams
+                    {
+                        position = groundOrigin + Vector3.up * Random.Range(0.24f, 0.55f) + dir * Random.Range(0.15f, 0.65f),
+                        velocity = dir * spd + Vector3.up * Random.Range(0.25f, 0.95f),
+                        startSize = Random.Range(0.65f, 1.35f),
+                        startLifetime = Random.Range(1.25f, 2.05f),
+                        startColor = c
+                    };
+                    _venomSprayParticles.Emit(ep, 1);
+                }
+            }
+        }
+
+        private void DeactivateAllVenomClouds()
+        {
+            for (int i = 0; i < _venomClouds.Count; i++)
+            {
+                _venomClouds[i].active = false;
+                if (_venomClouds[i].rootGo != null)
+                    _venomClouds[i].rootGo.SetActive(false);
+            }
+            if (_venomSprayParticles != null)
+                _venomSprayParticles.Clear();
+            ActiveVenomCloudCount = 0;
+            ActiveVenomCloudRemaining = 0f;
+        }
+
+        private void UpdateVenomClouds(float dt)
+        {
+            int activeCount = 0;
+            float maxRem = 0f;
+
+            for (int i = 0; i < _venomClouds.Count; i++)
+            {
+                VenomCloudInstance c = _venomClouds[i];
+                if (!c.active) continue;
+
+                c.elapsed += dt;
+                float remaining = c.duration - c.elapsed;
+                if (remaining <= 0f)
+                {
+                    c.active = false;
+                    if (c.rootGo != null) c.rootGo.SetActive(false);
+                    continue;
+                }
+
+                activeCount++;
+                if (remaining > maxRem) maxRem = remaining;
+
+                float expandU = Mathf.Clamp01(c.elapsed / 0.60f);
+                float expand01 = 1f - Mathf.Pow(1f - expandU, 3f);
+                float curR = Mathf.Lerp(0.8f, c.targetRadius, expand01);
+
+                float fadeIn = Mathf.Clamp01(c.elapsed / 0.22f);
+                float fadeOut = Mathf.Clamp01(remaining / 1.20f);
+                float fade = fadeIn * fadeOut;
+
+                float s = Mathf.Lerp(0.14f, 1.0f, expand01);
+                c.rootTf.localScale = new Vector3(s, 1f, s);
+                if (c.mistFilterA != null) c.mistFilterA.transform.Rotate(Vector3.up, 14f * dt, Space.Self);
+                if (c.mistFilterB != null) c.mistFilterB.transform.Rotate(Vector3.up, -10f * dt, Space.Self);
+
+                if (c.mistMatA != null)
+                {
+                    Color colA = Color.Lerp(PrimordiaPalette.Hex("#5CFF3B"), PrimordiaPalette.Hex("#28C76F"), 0.35f);
+                    colA.a = 0.40f * fade;
+                    c.mistMatA.SetColor("_BaseColor", colA);
+                }
+                if (c.mistMatB != null)
+                {
+                    Color colB = Color.Lerp(PrimordiaPalette.Hex("#28C76F"), PrimordiaPalette.Hex("#9B59B6"), 0.38f);
+                    colB.a = 0.22f * fade;
+                    c.mistMatB.SetColor("_BaseColor", colB);
+                }
+
+                if (remaining > 1.20f && _venomSprayParticles != null)
+                {
+                    c.emitTimer -= dt;
+                    if (c.emitTimer <= 0f)
+                    {
+                        c.emitTimer = 0.04f;
+                        float ang = Random.Range(0f, Mathf.PI * 2f);
+                        float dist = curR * Mathf.Sqrt(Random.value);
+                        Vector3 p = new Vector3(c.center.x + Mathf.Cos(ang) * dist, 0f, c.center.z + Mathf.Sin(ang) * dist);
+                        p.y = GroundYAt(p) + Random.Range(0.22f, 0.85f);
+                        float roll = Random.value;
+                        Color pc = roll < 0.55f
+                            ? PrimordiaPalette.Hex("#5CFF3B")
+                            : (roll < 0.85f ? PrimordiaPalette.Hex("#28C76F") : PrimordiaPalette.Hex("#9B59B6"));
+                        pc.a = (roll >= 0.85f ? 0.26f : 0.44f) * fade;
+                        var ep = new ParticleSystem.EmitParams
+                        {
+                            position = p,
+                            velocity = new Vector3(Random.Range(-0.45f, 0.45f), Random.Range(0.08f, 0.32f), Random.Range(-0.45f, 0.45f)),
+                            startSize = Random.Range(0.95f, 1.75f),
+                            startLifetime = Random.Range(0.85f, 1.35f),
+                            startColor = pc
+                        };
+                        _venomSprayParticles.Emit(ep, 1);
+                    }
+                }
+
+                c.tickTimer -= dt;
+                if (c.tickTimer <= 0f && remaining > 0.20f)
+                {
+                    c.tickTimer = 0.35f;
+                    PredatorManager.Instance?.ApplyVenomCloudTick(c.center, curR, VortexLevel);
+                }
+            }
+
+            ActiveVenomCloudCount = activeCount;
+            ActiveVenomCloudRemaining = maxRem;
+        }
+
+        public void GetActiveVenomClouds(List<Vector4> buffer)
+        {
+            if (buffer == null) return;
+            buffer.Clear();
+            for (int i = 0; i < _venomClouds.Count; i++)
+            {
+                VenomCloudInstance c = _venomClouds[i];
+                if (!c.active) continue;
+                float expandU = Mathf.Clamp01(c.elapsed / 0.60f);
+                float expand01 = 1f - Mathf.Pow(1f - expandU, 3f);
+                float curR = Mathf.Lerp(0.8f, c.targetRadius, expand01);
+                buffer.Add(new Vector4(c.center.x, c.center.y, c.center.z, curR));
+            }
         }
 
         private void HandleLeapInput()
@@ -1428,6 +2188,7 @@ namespace Primordia.Player
 
             BiologicalCodex.Discover("g_amphibious_leap");
             PrimordiaAudio.Instance?.PlaySeismicLeapLaunch();
+            GetActiveEra3PbrLocomotion()?.TriggerLeapLaunch();
             EmitTerrestrialDustPuff(_leapStartXZ, -dir, 10, 0.26f);
             return true;
         }
@@ -1487,7 +2248,9 @@ namespace Primordia.Player
 
             PredatorManager.Instance?.TriggerSeismicLeapImpact(impactGround, impactRadius, leapDmg);
             Scale3MycorrhizalRig.Instance?.AwakenNodesInRadius(impactGround, impactRadius);
+            Scale3MycorrhizalRig.Instance?.CrushFlexiblePropsAt(impactGround, impactRadius);
             ResourceNodeManager.Instance?.TriggerVortexPulse(rawLandPos, impactRadius * 0.85f, 1.35f);
+            GetActiveEra3PbrLocomotion()?.TriggerLeapLand();
             _squashTimer = 0.24f;
         }
 
@@ -1638,10 +2401,11 @@ namespace Primordia.Player
                 playerBaseHaloRenderer.SetPropertyBlock(_haloMpb);
             }
 
-            // Cuticula Fresnel externa (Resistencia Nvl 1+)
+            // Cuticula Fresnel externa (Resistencia Nvl 1+): oculta sobre formas PBR Era III (Isopodo/Salamandra) para no tapar sus texturas
             if (cuticleShellRenderer != null)
             {
-                bool hasCuticle = resistance >= 1;
+                bool suppressCuticleForEra3Pbr = _activeScale >= 3 && (stage == 1 || stage == 2) && IsEra3FormPbr(stage);
+                bool hasCuticle = resistance >= 1 && !suppressCuticleForEra3Pbr;
                 if (cuticleShellRenderer.gameObject.activeSelf != hasCuticle)
                     cuticleShellRenderer.gameObject.SetActive(hasCuticle);
 
@@ -1955,11 +2719,13 @@ namespace Primordia.Player
 
         private void AnimateEra3ArticulatedSpecies(float dt, int stage, float speedFactor, float combinedFactor, float turnBias, float t)
         {
-            if (!IsLeaping)
-                _walkPhase += dt * (2.5f + CurrentSpeed * 1.15f);
+            float realFwdSpeed = IsLeaping ? 0f : _actualForwardSpeedXZ;
+            if (!IsLeaping && realFwdSpeed >= 0.08f)
+                _walkPhase += (realFwdSpeed * dt / 1.85f) * Mathf.PI * 2f;
 
+            bool currentIsPbr = IsEra3FormPbr(stage);
             float sinStep = Mathf.Sin(_walkPhase);
-            if (!IsLeaping && CurrentSpeed > 0.85f && Mathf.Sign(sinStep) != Mathf.Sign(_prevWalkSin) && Mathf.Abs(sinStep) < 0.75f)
+            if (!currentIsPbr && !IsLeaping && realFwdSpeed > 0.65f && Mathf.Sign(sinStep) != Mathf.Sign(_prevWalkSin) && Mathf.Abs(sinStep) < 0.75f)
             {
                 PrimordiaAudio.Instance?.PlayTerrestrialFootstep(speedFactor);
                 if (dashBurstParticles != null)
@@ -1994,14 +2760,28 @@ namespace Primordia.Player
                     AnimateLegSet(amphipodLegs, 8f);
                     break;
                 case 1:
-                    AnimateLegSet(isopodLegs, 6f);
+                    if (_era3FormIsPbr[1] && _era3PbrLocomotions[1] != null)
+                    {
+                        _era3PbrLocomotions[1].SetDashing(IsDashing && _dashChargeTimer <= 0f);
+                        _era3PbrLocomotions[1].TickLocomotion(dt, speedFactor, turnBias / 8f, IsLeaping, _dashChargeTimer > 0f, 0f, realFwdSpeed);
+                    }
+                    else
+                        AnimateLegSet(isopodLegs, 6f);
                     break;
                 case 2:
-                    AnimateLegSet(salamanderLegs, 10f);
-                    if (salamanderTail != null)
+                    if (_era3FormIsPbr[2] && _era3PbrLocomotions[2] != null)
                     {
-                        float tailYaw = Mathf.Sin(_walkPhase * 0.85f) * (12f + 16f * combinedFactor) - turnBias * 1.4f;
-                        salamanderTail.localRotation = Quaternion.Euler(0f, tailYaw, 0f);
+                        _era3PbrLocomotions[2].SetDashing(IsDashing && _dashChargeTimer <= 0f);
+                        _era3PbrLocomotions[2].TickLocomotion(dt, speedFactor, turnBias / 8f, IsLeaping, _dashChargeTimer > 0f, 0f, realFwdSpeed);
+                    }
+                    else
+                    {
+                        AnimateLegSet(salamanderLegs, 10f);
+                        if (salamanderTail != null)
+                        {
+                            float tailYaw = Mathf.Sin(_walkPhase * 0.85f) * (12f + 16f * combinedFactor) - turnBias * 1.4f;
+                            salamanderTail.localRotation = Quaternion.Euler(0f, tailYaw, 0f);
+                        }
                     }
                     break;
                 default:

@@ -1,0 +1,53 @@
+using UnityEngine;
+
+namespace Primordia.Core
+{
+    /// <summary>
+    /// Registro ligero en Resources con referencias directas a los 8 prefabs PBR de Era III
+    /// para carga segura en Editor y builds Release sin modificar SampleScene.unity.
+    /// </summary>
+    [CreateAssetMenu(fileName = "Era3AssetRegistry", menuName = "Primordia/Era3 Asset Registry")]
+    public sealed class Era3AssetRegistry : ScriptableObject
+    {
+        public const string ResourcePath = "Era3AssetRegistry";
+        public const string AssetFilePath = "Assets/Primordia/Resources/Era3AssetRegistry.asset";
+
+        [Header("Props Era III")]
+        public GameObject propGiantMushroom;
+        public GameObject propMossyRootArch;
+        public GameObject propMushroomCluster;
+        public GameObject propMossyLog;
+
+        [Header("Criaturas Rigged Era III")]
+        public GameObject charArmoredIsopod;
+        public GameObject charFungalSalamander;
+        public GameObject charGiantCentipede;
+        public GameObject charMossColossus;
+
+        private static Era3AssetRegistry _cached;
+
+        public static Era3AssetRegistry Load()
+        {
+            if (_cached == null)
+                _cached = Resources.Load<Era3AssetRegistry>(ResourcePath);
+            return _cached;
+        }
+
+        public static void ClearCache()
+        {
+            _cached = null;
+        }
+
+        public bool HasAllAssets()
+        {
+            return propGiantMushroom != null
+                && propMossyRootArch != null
+                && propMushroomCluster != null
+                && propMossyLog != null
+                && charArmoredIsopod != null
+                && charFungalSalamander != null
+                && charGiantCentipede != null
+                && charMossColossus != null;
+        }
+    }
+}

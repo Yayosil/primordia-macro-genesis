@@ -51,6 +51,8 @@ namespace Primordia.Gameplay
 
             public bool isElevatedCanopy;
             public int canopyCapIndex = -1;
+            public bool isDescendingFromBrokenCap;
+            public float descendTargetY;
         }
 
         private class SymbioticAlly
@@ -802,6 +804,16 @@ namespace Primordia.Gameplay
                         float bob = Mathf.Sin(Time.time * 2.6f + n.driftPhase) * 0.10f;
                         tf.position = new Vector3(n.homePos.x, n.homePos.y + bob, n.homePos.z);
                     }
+                    else if (n.isDescendingFromBrokenCap)
+                    {
+                        n.homePos.y = Mathf.MoveTowards(n.homePos.y, n.descendTargetY, dt * 4.8f);
+                        tf.position = new Vector3(n.homePos.x, n.homePos.y, n.homePos.z);
+                        if (Mathf.Abs(n.homePos.y - n.descendTargetY) <= 0.02f)
+                        {
+                            n.homePos.y = n.descendTargetY;
+                            n.isDescendingFromBrokenCap = false;
+                        }
+                    }
                     else
                     {
                         float bob = Mathf.Sin(Time.time * 2.2f + n.driftPhase) * 0.08f;
@@ -1511,6 +1523,38 @@ namespace Primordia.Gameplay
             ConfigureNodeAppearance(free, tier, pos);
         }
 
+        public void OnMushroomCapBroken(int capIndex)
+        {
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active || !n.isElevatedCanopy || n.canopyCapIndex != capIndex) continue;
+                n.isElevatedCanopy = false;
+                n.canopyCapIndex = -1;
+                n.isDescendingFromBrokenCap = true;
+                n.descendTargetY = GroundYAt(n.homePos.x, n.homePos.z) + 0.30f;
+            }
+        }
+
+        public bool HasFloatingCanopyTruffleOnCapDebug(int capIndex)
+        {
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (n.active && n.isElevatedCanopy && n.canopyCapIndex == capIndex)
+                    return true;
+            }
+            return false;
+        }
+
+        public int CountActiveCanopyTrufflesDebug()
+        {
+            int c = 0;
+            for (int i = 0; i < _nodes.Count; i++)
+                if (_nodes[i].active && _nodes[i].isElevatedCanopy) c++;
+            return c;
+        }
+
         private void EnsureCanopyTruffles(int maxActive = 5)
         {
             if (_scaleIndex < 3) return;
@@ -1527,6 +1571,8 @@ namespace Primordia.Gameplay
             for (int step = 0; step < capCount && activeCanopyCount < maxActive; step++)
             {
                 int capIdx = (offset + step) % capCount;
+                var cap = rig.MushroomCaps[capIdx];
+                if (cap == null || !cap.isActive) continue;
                 bool occupied = false;
                 for (int i = 0; i < _nodes.Count; i++)
                 {
@@ -1540,7 +1586,6 @@ namespace Primordia.Gameplay
 
                 PooledNode free = AcquireFreeNode();
                 if (free == null) break;
-                var cap = rig.MushroomCaps[capIdx];
                 Vector3 canopyPos = new Vector3(cap.centerXZ.x, cap.capTopY + 0.36f, cap.centerXZ.y);
                 ConfigureNodeAppearance(free, 3, canopyPos);
                 free.isElevatedCanopy = true;
@@ -1564,6 +1609,7 @@ namespace Primordia.Gameplay
             free.isStreaming = false;
             free.isElevatedCanopy = false;
             free.canopyCapIndex = -1;
+            free.isDescendingFromBrokenCap = false;
             free.burstSlideTimer = 0f;
             free.pullTarget = null;
             free.channelTimer = 0f;

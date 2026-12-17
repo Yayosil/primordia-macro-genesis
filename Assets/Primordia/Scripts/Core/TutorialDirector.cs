@@ -188,6 +188,7 @@ namespace Primordia.Core
                 case TutorialStep.Move:
                     _movedMeters = 0f;
                     _lastPlayerPos = playerPos;
+                    PrimordiaHUD.Instance?.TriggerTimelineOriginStamp();
                     PushDialogue(
                         1,
                         LocalizationManager.Get("tutorial.1.title"),

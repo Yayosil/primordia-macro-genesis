@@ -33,11 +33,11 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _ActiveNodeRatio: 0
+    - _ActiveNodeRatio: 0.71428573
     - _BumpScale: 1.25
     - _LethalRadius: 39
     - _MaxHdr: 1.45
-    - _TerraformProgress: 0
+    - _TerraformProgress: 0.9714286
     - _TileScale: 16
     - _Zone1Radius: 11.5
     - _Zone2Radius: 24.5

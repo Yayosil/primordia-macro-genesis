@@ -91,17 +91,24 @@ namespace Primordia.Audio
         private AudioClip _colossusQuakeTelegraphClip;
         private AudioClip _colossusQuakeSlamClip;
         private AudioClip _rockImpactThudClip;
+        private AudioClip _venomSprayClip;
+        private AudioClip _propCrushClip;
 
         private int _activeScaleIndex = 1;
         private float _lastPopTime;
         private float _lastAllyPopTime;
         private float _lastFootstepTime;
         private float _lastSkidTime;
+        private float _lastPropCrushTime;
 
         public float MasterVolume => masterVolume;
         public float AmbientVolume => ambientVolume;
         public float SfxVolume => sfxVolume;
         public bool IsMuted => _muted;
+        public bool HasVenomSprayClipReady => _venomSprayClip != null;
+        public int VenomSprayPlayCountDebug { get; private set; }
+        public bool HasPropCrushClipReady => _propCrushClip != null;
+        public int PropCrushPlayCountDebug { get; private set; }
         public bool HasAllTerrestrialClipsReady =>
             _terrestrialForestAmbientClip != null &&
             _terrestrialFootstepClip != null &&
@@ -115,7 +122,9 @@ namespace Primordia.Audio
             _motherNodeAwakenClip != null &&
             _colossusQuakeTelegraphClip != null &&
             _colossusQuakeSlamClip != null &&
-            _rockImpactThudClip != null;
+            _rockImpactThudClip != null &&
+            _venomSprayClip != null &&
+            _propCrushClip != null;
 
         private void Awake()
         {
@@ -596,6 +605,26 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_rockImpactThudClip, 0.86f * sfxVolume);
         }
 
+        public void PlayVenomSpray()
+        {
+            VenomSprayPlayCountDebug++;
+            if (_muted || _sfxSource == null || _venomSprayClip == null) return;
+            _sfxSource.pitch = Random.Range(0.95f, 1.05f);
+            _sfxSource.PlayOneShot(_venomSprayClip, 0.88f * sfxVolume);
+        }
+
+        public void PlayPropCrush(float attenuation01 = 1f)
+        {
+            PropCrushPlayCountDebug++;
+            if (_muted || _sfxSource == null || _propCrushClip == null) return;
+            float now = Time.unscaledTime;
+            if (now - _lastPropCrushTime < 0.08f) return;
+            _lastPropCrushTime = now;
+            float att = Mathf.Clamp01(attenuation01);
+            _sfxSource.pitch = Random.Range(0.86f, 1.04f);
+            _sfxSource.PlayOneShot(_propCrushClip, Mathf.Lerp(0.28f, 0.95f, att) * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -669,6 +698,8 @@ namespace Primordia.Audio
             _colossusQuakeTelegraphClip = CreateColossusQuakeTelegraphClip("Primordia_QuakeTelegraph", sr, 1.05f);
             _colossusQuakeSlamClip = CreateColossusQuakeSlamClip("Primordia_QuakeSlam", sr, 0.92f);
             _rockImpactThudClip = CreateRockImpactThudClip("Primordia_RockImpactThud", sr, 0.38f);
+            _venomSprayClip = CreateVenomSprayClip("Primordia_VenomSpray", sr, 1.35f);
+            _propCrushClip = CreatePropCrushClip("Primordia_PropCrush", sr, 0.52f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -1512,6 +1543,110 @@ namespace Primordia.Audio
                 float grit = (lp * 0.55f + (white - lp) * 0.25f) * Mathf.Exp(-u * 13f);
                 data[i] = Mathf.Clamp((thud + grit) * 0.92f, -0.95f, 0.95f);
             }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateVenomSprayClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x71A9C35Du;
+            double glandPhase = 0.0;
+            float bpLow = 0f;
+            float bpBand = 0f;
+            float prevWhite = 0f;
+            float acidEnv = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+
+                // Barrido pasabanda tipo rocio presurizado (2600 Hz -> 880 Hz)
+                float centerHz = Mathf.Lerp(2600f, 880f, Mathf.Pow(u, 0.65f));
+                float f = Mathf.Min(0.85f, 2f * Mathf.Sin(Mathf.PI * centerHz / sr));
+                float q = 1f / 1.4f;
+                float hp = white - bpLow - q * bpBand;
+                bpBand += f * hp;
+                bpLow += f * bpBand;
+
+                float attack = Mathf.Clamp01(t / 0.025f);
+                float sprayEnv = attack * (u < 0.22f ? 1.0f : Mathf.Exp(-(u - 0.22f) * 3.4f));
+
+                // Expulsion glandular sub-grave
+                float fGland = Mathf.Lerp(145f, 58f, Mathf.Sqrt(u));
+                glandPhase += (2.0 * System.Math.PI * fGland) / sr;
+                float gland = Mathf.Sin((float)glandPhase) * Mathf.Exp(-u * 14f) * 0.28f;
+
+                // Crepitacion acida decreciente
+                float fizzProb = Mathf.Lerp(0.032f, 0.002f, u);
+                rng = rng * 1664525u + 1013904223u;
+                float rnd01 = (rng & 0xFFFFu) / 65535f;
+                if (u > 0.14f && rnd01 < fizzProb)
+                    acidEnv = Mathf.Max(acidEnv, Mathf.Lerp(0.55f, 0.14f, u));
+                acidEnv *= Mathf.Exp(-380f / sr);
+                float hpCrisp = white - prevWhite;
+                prevWhite = white;
+                float acidCrackle = hpCrisp * acidEnv * 0.45f;
+
+                float hiss = bpBand * sprayEnv * 0.92f;
+                data[i] = Mathf.Clamp(hiss + gland + acidCrackle, -0.95f, 0.95f);
+            }
+
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreatePropCrushClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            double subPhase = 0.0;
+            uint rng = 0x9E3779B9u;
+            float lp = 0f;
+            float bpLow = 0f;
+            float bpBand = 0f;
+            float[] snapTimes = { 0.02f, 0.11f, 0.21f };
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+
+                // Impacto sub-grave de colapso organico (125 Hz -> 32 Hz)
+                float fSub = Mathf.Lerp(125f, 32f, Mathf.Pow(u, 0.5f));
+                subPhase += (2.0 * System.Math.PI * fSub) / sr;
+                float thud = Mathf.Sin((float)subPhase) * Mathf.Clamp01(u / 0.02f) * Mathf.Exp(-u * 5.2f) * 0.78f;
+
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.085f);
+                float rumble = lp * Mathf.Exp(-u * 4.2f) * 0.48f;
+
+                // 3 chasquidos escalonados de fibra/madera fungica (band-pass ~650 Hz)
+                float fSnap = 2f * Mathf.Sin(Mathf.PI * 650f / sr);
+                float hp = white - bpLow - 0.85f * bpBand;
+                bpBand += fSnap * hp;
+                bpLow += fSnap * bpBand;
+
+                float crackEnv = 0f;
+                for (int s = 0; s < snapTimes.Length; s++)
+                {
+                    float dtSnap = t - snapTimes[s];
+                    if (dtSnap >= 0f && dtSnap < 0.09f)
+                        crackEnv += Mathf.Exp(-dtSnap * 36f) * (s == 0 ? 1.0f : (s == 1 ? 0.78f : 0.58f));
+                }
+                float crackle = bpBand * crackEnv * 0.95f;
+
+                data[i] = Mathf.Clamp(thud + rumble + crackle, -0.95f, 0.95f);
+            }
+
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);
             return clip;

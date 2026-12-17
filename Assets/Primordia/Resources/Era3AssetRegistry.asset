@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a010d1a0ea4f0174493bbecb82c3817e, type: 3}
+  m_Name: Era3AssetRegistry
+  m_EditorClassIdentifier: Assembly-CSharp::Primordia.Core.Era3AssetRegistry
+  propGiantMushroom: {fileID: 5427616799576979245, guid: ad56a8f48395c6e43826deced28bc8ca, type: 3}
+  propMossyRootArch: {fileID: 805526502035436737, guid: 0840f61e40577c34b8664c9566461b98, type: 3}
+  propMushroomCluster: {fileID: 2671208481170974418, guid: 191ea53b210fd624da943fac6fb373ef, type: 3}
+  propMossyLog: {fileID: 8402032357013106458, guid: a14547f6d50df0d488a2cdced4d25fa5, type: 3}
+  charArmoredIsopod: {fileID: 1598488180729833559, guid: 6c00a9eeeaedf974e933d74d0e4eda4d, type: 3}
+  charFungalSalamander: {fileID: 3262367180292450091, guid: 0c33f304f003baa41b60a4c3fefd8185, type: 3}
+  charGiantCentipede: {fileID: 7055570527473690701, guid: ddf28241859b00049a0e0e32d7faad0f, type: 3}
+  charMossColossus: {fileID: 773241160417518094, guid: 83e38951a3af17b44bfe153353f8b11d, type: 3}

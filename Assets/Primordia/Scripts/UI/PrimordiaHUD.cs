@@ -13,6 +13,7 @@ using Primordia.Gameplay;
 using Primordia.Persistence;
 using Primordia.Player;
 using Primordia.Scales;
+using Primordia.Visuals;
 
 namespace Primordia.UI
 {
@@ -113,6 +114,7 @@ namespace Primordia.UI
         private Sprite _circleGlowRingSprite;
         private Sprite _iconDashSprite;
         private Sprite _iconVortexSprite;
+        private Sprite _iconVenomSprite;
         private Sprite _iconLeapSprite;
         private Material _popupFontMat;
         private RectTransform _hudScreenRt;
@@ -200,6 +202,7 @@ namespace Primordia.UI
         private Image _emblemRingImg;
         private Image _emblemCoreImg;
         private TextMeshProUGUI _scaleHeaderText;
+        private TextMeshProUGUI _timelineHudEpochText;
         private TextMeshProUGUI _scaleSubtitleText;
         private TextMeshProUGUI _biomassValueText;
         private RectTransform _biomassValueRt;
@@ -234,7 +237,10 @@ namespace Primordia.UI
         private GameObject _mutVortexCardObj;
         private Image _mutVortexAccent;
         private TextMeshProUGUI _mutVortexLevelText;
+        private TextMeshProUGUI _mutVortexNameText;
         private TextMeshProUGUI _mutVortexDescText;
+        private Image _mutVortexHintImg;
+        private TextMeshProUGUI _mutVortexHintLabel;
         private GameObject _mutLeapCardObj;
         private Image _mutLeapAccent;
         private TextMeshProUGUI _mutLeapLevelText;
@@ -354,6 +360,44 @@ namespace Primordia.UI
         private TextMeshProUGUI _evolutionContinueLabel;
         private System.Action _evolutionContinueCallback;
 
+        // Barra Visual de Linea Temporal Evolutiva (EvolutionTimelineUI)
+        private static readonly int[][] EvolutionaryYearTableM =
+        {
+            new[] { 0, 180, 900, 1500 },
+            new[] { 2100, 2550, 2850, 3050 },
+            new[] { 3320, 3480, 3610, 3750 },
+            new[] { 3950, 4050, 4150, 4250 },
+            new[] { 4400, 4500, 4600, 4700 }
+        };
+        private const float TimelineAnimDuration = 1.35f;
+        private const float TimelineFadeDuration = 0.45f;
+        private const float TimelineTickSpacing = 24f;
+        private GameObject _timelineBarObj;
+        private RectTransform _timelineBarRt;
+        private CanvasGroup _timelineCanvasGroup;
+        private Image _timelineTopFilament;
+        private TextMeshProUGUI _timelineTagText;
+        private TextMeshProUGUI _timelineCounterText;
+        private TextMeshProUGUI _timelineDeltaText;
+        private RectTransform _timelineTrackRt;
+        private readonly List<RectTransform> _timelineTicks = new List<RectTransform>(32);
+        private Image _timelineCenterGlow;
+        private int _currentTimelineYearM;
+        private float _timelineFromYearM;
+        private float _timelineToYearM;
+        private float _timelineDisplayedYearM;
+        private float _timelineAnimElapsed;
+        private float _timelineHoldTimer;
+        private float _timelineFadeTimer;
+        private bool _timelineAnimating;
+        private bool _timelineHoldUntilHidden;
+        private Color _timelineAccent = new Color(0.20f, 0.90f, 0.85f, 1f);
+
+        public bool IsTimelineVisible => _timelineBarObj != null && _timelineBarObj.activeSelf && (_timelineCanvasGroup == null || _timelineCanvasGroup.alpha > 0.01f);
+        public int CurrentTimelineYearM => _currentTimelineYearM;
+        public float TimelineDisplayedYearM => _timelineDisplayedYearM;
+        public bool IsTimelineAnimating => _timelineAnimating;
+
         private Button _expandScaleButton;
         private Image _expandBorderImage;
         private TextMeshProUGUI _expandButtonLabel;
@@ -431,6 +475,7 @@ namespace Primordia.UI
         private GameObject _orgPreviewStudioRoot;
         private Camera _orgPreviewCamera;
         private GameObject _orgPreviewSubject;
+        private ProceduralRigLocomotion _orgPreviewLocomotion;
         private GameObject _orgPreviewPivot;
         private int _orgPreviewBuiltScale = -1;
         private int _orgPreviewBuiltStage = -1;
@@ -554,6 +599,8 @@ namespace Primordia.UI
             {
                 ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChanged;
                 ScaleSpaceManager.Instance.ScaleChanged += OnScaleChanged;
+                ScaleSpaceManager.Instance.ScaleTransitionStarted -= OnScaleTransitionStarted;
+                ScaleSpaceManager.Instance.ScaleTransitionStarted += OnScaleTransitionStarted;
                 ScaleSpaceManager.Instance.TransitionStateChanged -= OnTransitionChanged;
                 ScaleSpaceManager.Instance.TransitionStateChanged += OnTransitionChanged;
             }
@@ -632,6 +679,7 @@ namespace Primordia.UI
             if (ScaleSpaceManager.Instance != null)
             {
                 ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChanged;
+                ScaleSpaceManager.Instance.ScaleTransitionStarted -= OnScaleTransitionStarted;
                 ScaleSpaceManager.Instance.TransitionStateChanged -= OnTransitionChanged;
             }
             if (ResourceNodeManager.Instance != null)
@@ -749,6 +797,7 @@ namespace Primordia.UI
             UpdateFloatingPopups();
             UpdateGuideDiagrams();
             UpdateMyOrganismLivePreview();
+            UpdateEvolutionTimelineUI();
 
             // Failsafe del mismo frame: evitar cualquier hardlock en MutagenicChoice si hay 0 botones activos/interactables
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.MutagenicChoice)
@@ -878,7 +927,8 @@ namespace Primordia.UI
             bool showWorldGlyphs = playing && player.ShowWorldDiegeticAbilityArcs && !player.IsRespawning;
 
             UpdateDiegeticGlyph(_diegeticDashGlyph, showWorldGlyphs, player.DashHintWorldPos, player.DashHintAlpha, PrimordiaPalette.UiAccentEmerald);
-            UpdateDiegeticGlyph(_diegeticVortexGlyph, showWorldGlyphs && !eraOne, player.VortexHintWorldPos, player.VortexHintAlpha, PrimordiaPalette.MedusaMagenta);
+            Color vGlyphCol = eraThree ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
+            UpdateDiegeticGlyph(_diegeticVortexGlyph, showWorldGlyphs && !eraOne, player.VortexHintWorldPos, player.VortexHintAlpha, vGlyphCol);
             UpdateDiegeticGlyph(_diegeticLeapGlyph, showWorldGlyphs && eraThree, player.LeapHintWorldPos, player.LeapHintAlpha, PrimordiaPalette.Hex("#A3E635"));
 
             if (_lethalVignetteImg != null)
@@ -1937,9 +1987,16 @@ namespace Primordia.UI
                 edgePos.y = Mathf.Clamp(Screen.height * 0.32f, minY, maxY);
         }
 
+        private static float SmoothStepEdge(float edge0, float edge1, float x)
+        {
+            if (Mathf.Approximately(edge0, edge1)) return x < edge0 ? 0f : 1f;
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
+
         private void CreateAbilityClusterSprites()
         {
-            const int cs = 128;
+            const int cs = 256;
             var texDisc = new Texture2D(cs, cs, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             var dCols = new Color[cs * cs];
             for (int y = 0; y < cs; y++)
@@ -1950,8 +2007,13 @@ namespace Primordia.UI
                 {
                     float nx = (x / (float)(cs - 1)) * 2f - 1f;
                     float r = Mathf.Sqrt(nx * nx + ny * ny);
-                    float mask = Mathf.SmoothStep(0.95f, 0.89f, r);
-                    float rimSheen = Mathf.Exp(-((r - 0.81f) * (r - 0.81f)) / 0.008f) * (ny > 0f ? 0.16f : 0.05f);
+                    float mask = SmoothStepEdge(0.96f, 0.91f, r);
+                    if (r >= 0.96f || mask <= 0.0001f)
+                    {
+                        dCols[y * cs + x] = new Color(0f, 0f, 0f, 0f);
+                        continue;
+                    }
+                    float rimSheen = Mathf.Exp(-((r - 0.84f) * (r - 0.84f)) / 0.006f) * (ny > 0f ? 0.16f : 0.05f);
                     float lum = grad + rimSheen;
                     dCols[y * cs + x] = new Color(lum, lum, lum * 1.05f, mask);
                 }
@@ -1969,23 +2031,29 @@ namespace Primordia.UI
                 {
                     float nx = (x / (float)(cs - 1)) * 2f - 1f;
                     float r = Mathf.Sqrt(nx * nx + ny * ny);
-                    float ring = Mathf.Exp(-((r - 0.78f) * (r - 0.78f)) / 0.018f);
-                    float outerCut = Mathf.SmoothStep(1.0f, 0.88f, r);
-                    hCols[y * cs + x] = new Color(1f, 1f, 1f, ring * outerCut * 0.88f);
+                    if (r >= 0.97f)
+                    {
+                        hCols[y * cs + x] = new Color(0f, 0f, 0f, 0f);
+                        continue;
+                    }
+                    float ring = Mathf.Exp(-((r - 0.82f) * (r - 0.82f)) / 0.012f);
+                    float outerCut = SmoothStepEdge(0.97f, 0.88f, r);
+                    float innerCut = SmoothStepEdge(0.64f, 0.74f, r);
+                    hCols[y * cs + x] = new Color(1f, 1f, 1f, ring * outerCut * innerCut * 0.90f);
                 }
             }
             texHalo.SetPixels(hCols);
             texHalo.Apply();
             _circleGlowRingSprite = Sprite.Create(texHalo, new Rect(0, 0, cs, cs), new Vector2(0.5f, 0.5f));
 
-            const int ic = 96;
+            const int ic = 128;
             _iconDashSprite = CreateSdfIconSprite(ic, (nx, ny) =>
             {
                 float u = (nx + ny) * 0.7071f;
                 float v = (-nx + ny) * 0.7071f;
                 float av = Mathf.Abs(v);
-                float a1 = av <= 0.44f ? Mathf.Clamp01((0.085f - Mathf.Abs(u - (0.40f - av * 0.92f))) / 0.042f) : 0f;
-                float a2 = av <= 0.36f ? Mathf.Clamp01((0.080f - Mathf.Abs(u - (0.04f - av * 0.92f))) / 0.042f) : 0f;
+                float a1 = av <= 0.34f ? Mathf.Clamp01((0.068f - Mathf.Abs(u - (0.28f - av * 0.92f))) / 0.036f) : 0f;
+                float a2 = av <= 0.28f ? Mathf.Clamp01((0.064f - Mathf.Abs(u - (-0.02f - av * 0.92f))) / 0.036f) : 0f;
                 return Mathf.Max(a1, a2);
             });
 
@@ -1993,11 +2061,26 @@ namespace Primordia.UI
             {
                 float r = Mathf.Sqrt(nx * nx + ny * ny);
                 float ang = Mathf.Atan2(ny, nx);
-                float coreMask = Mathf.SmoothStep(0.14f, 0.24f, r) * Mathf.SmoothStep(0.84f, 0.66f, r);
-                float wave = Mathf.Cos(3f * (ang - r * 3.4f));
-                float arm = Mathf.Clamp01((wave - 0.20f) / 0.32f);
-                float innerHalo = Mathf.Clamp01((0.055f - Mathf.Abs(r - 0.16f)) / 0.035f) * 0.70f;
+                float coreMask = SmoothStepEdge(0.10f, 0.19f, r) * SmoothStepEdge(0.62f, 0.45f, r);
+                float wave = Mathf.Cos(3f * (ang - r * 4.4f));
+                float arm = Mathf.Clamp01((wave - 0.15f) / 0.34f);
+                float innerHalo = Mathf.Clamp01((0.045f - Mathf.Abs(r - 0.13f)) / 0.030f) * 0.75f;
                 return Mathf.Max(arm * coreMask, innerHalo);
+            });
+
+            _iconVenomSprite = CreateSdfIconSprite(ic, (nx, ny) =>
+            {
+                // Nube organica con 3 lobulos y gotas acidas ascendentes dentro de r <= 0.60
+                float lobeC = Mathf.Clamp01((0.25f - Vector2.Distance(new Vector2(nx, ny), new Vector2(0f, -0.04f))) / 0.06f);
+                float lobeL = Mathf.Clamp01((0.19f - Vector2.Distance(new Vector2(nx, ny), new Vector2(-0.21f, -0.11f))) / 0.055f);
+                float lobeR = Mathf.Clamp01((0.19f - Vector2.Distance(new Vector2(nx, ny), new Vector2(0.21f, -0.11f))) / 0.055f);
+                float baseCut = SmoothStepEdge(-0.34f, -0.20f, ny);
+                float cloud = Mathf.Max(lobeC, Mathf.Max(lobeL, lobeR)) * baseCut;
+
+                float d1 = Mathf.Clamp01((0.068f - Vector2.Distance(new Vector2(nx, ny), new Vector2(-0.18f, 0.28f))) / 0.032f);
+                float d2 = Mathf.Clamp01((0.075f - Vector2.Distance(new Vector2(nx, ny), new Vector2(0.03f, 0.36f))) / 0.032f);
+                float d3 = Mathf.Clamp01((0.060f - Vector2.Distance(new Vector2(nx, ny), new Vector2(0.22f, 0.23f))) / 0.030f);
+                return Mathf.Max(cloud, Mathf.Max(d1, Mathf.Max(d2, d3)));
             });
 
             _iconLeapSprite = CreateSdfIconSprite(ic, (nx, ny) =>
@@ -2006,21 +2089,23 @@ namespace Primordia.UI
                 for (int s = 0; s <= 18; s++)
                 {
                     float t = s / 18f;
-                    float ax = Mathf.Lerp(-0.48f, 0.38f, t);
-                    float ay = -0.10f + 0.54f * Mathf.Sin(t * Mathf.PI * 0.85f);
+                    float ax = Mathf.Lerp(-0.36f, 0.30f, t);
+                    float ay = -0.08f + 0.42f * Mathf.Sin(t * Mathf.PI * 0.85f);
                     float d = Vector2.Distance(new Vector2(nx, ny), new Vector2(ax, ay));
                     if (d < arcDist) arcDist = d;
                 }
-                float arc = Mathf.Clamp01((0.070f - arcDist) / 0.036f);
+                float arc = Mathf.Clamp01((0.058f - arcDist) / 0.032f);
 
-                Vector2 tip = new Vector2(0.42f, 0.12f);
-                float h1 = DistanceToSegment(new Vector2(nx, ny), tip, new Vector2(0.18f, 0.24f));
-                float h2 = DistanceToSegment(new Vector2(nx, ny), tip, new Vector2(0.30f, -0.10f));
-                float head = Mathf.Clamp01((0.062f - Mathf.Min(h1, h2)) / 0.034f);
+                Vector2 tip = new Vector2(0.33f, 0.09f);
+                float h1 = DistanceToSegment(new Vector2(nx, ny), tip, new Vector2(0.14f, 0.20f));
+                float h2 = DistanceToSegment(new Vector2(nx, ny), tip, new Vector2(0.24f, -0.09f));
+                float head = Mathf.Clamp01((0.052f - Mathf.Min(h1, h2)) / 0.030f);
 
                 float rippleX = Mathf.Abs(nx);
-                float ry = -0.46f + rippleX * rippleX * 0.42f;
-                float ripple = rippleX <= 0.56f ? Mathf.Clamp01((0.060f - Mathf.Abs(ny - ry)) / 0.034f) * Mathf.SmoothStep(0.58f, 0.40f, rippleX) : 0f;
+                float ry = -0.36f + rippleX * rippleX * 0.48f;
+                float ripple = rippleX <= 0.46f
+                    ? Mathf.Clamp01((0.048f - Mathf.Abs(ny - ry)) / 0.028f) * SmoothStepEdge(0.46f, 0.32f, rippleX)
+                    : 0f;
                 return Mathf.Max(arc, Mathf.Max(head, ripple));
             });
         }
@@ -2044,7 +2129,14 @@ namespace Primordia.UI
                 for (int x = 0; x < size; x++)
                 {
                     float nx = (x / (float)(size - 1)) * 2f - 1f;
-                    float a = Mathf.Clamp01(evaluator(nx, ny));
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    if (r >= 0.70f)
+                    {
+                        cols[y * size + x] = new Color(1f, 1f, 1f, 0f);
+                        continue;
+                    }
+                    float safeGuard = SmoothStepEdge(0.70f, 0.60f, r);
+                    float a = Mathf.Clamp01(evaluator(nx, ny)) * safeGuard;
                     cols[y * size + x] = new Color(1f, 1f, 1f, a);
                 }
             }
@@ -2156,6 +2248,7 @@ namespace Primordia.UI
             BuildDemoEndScreen(canvasGo.transform);
             BuildDiscoverySpotlightOverlay(canvasGo.transform);
             BuildEvolutionShowcaseOverlay(canvasGo.transform);
+            BuildEvolutionTimelineOverlay(canvasGo.transform);
             BuildGraphicsScreen(canvasGo.transform);
             BuildFpsCounterOverlay(canvasGo.transform);
         }
@@ -2262,8 +2355,12 @@ namespace Primordia.UI
             _emblemCoreImg.raycastTarget = false;
 
             _scaleHeaderText = CreateText("ScaleHeader", bioCluster.transform, LocalizationManager.Get("hud.era1_name"), 14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(114f, -24f), new Vector2(360f, 22f), TextAlignmentOptions.Left);
-            ConfigureFitText(_scaleHeaderText, 11f, 14f);
+                new Vector2(114f, -24f), new Vector2(244f, 22f), TextAlignmentOptions.Left);
+            ConfigureFitText(_scaleHeaderText, 10f, 13.5f);
+
+            _timelineHudEpochText = CreateText("TimelineHudEpoch", bioCluster.transform, LocalizationManager.Get("timeline.hud_zero"), 12.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(362f, -24f), new Vector2(146f, 22f), TextAlignmentOptions.Right);
+            ConfigureFitText(_timelineHudEpochText, 9.5f, 12.5f);
 
             _scaleSubtitleText = CreateText("ScaleSub", bioCluster.transform, LocalizationManager.Get("species.s1_f1").ToUpperInvariant(), 17f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(114f, -44f), new Vector2(390f, 26f), TextAlignmentOptions.Left);
@@ -2739,6 +2836,7 @@ namespace Primordia.UI
 
             var disc = go.AddComponent<Image>();
             disc.sprite = _circleDiscSprite;
+            disc.type = Image.Type.Simple;
             disc.color = new Color(0.043f, 0.071f, 0.094f, 0.72f); // #0B1218 ~72%
             disc.raycastTarget = true;
 
@@ -2751,9 +2849,9 @@ namespace Primordia.UI
             btn.colors = colors;
             btn.onClick.AddListener(() => onClick?.Invoke());
 
-            float iconSz = diameter * 0.54f;
+            float iconSz = diameter * 0.68f;
             var icon = CreateRectImage("Icon", go.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 2f), new Vector2(iconSz, iconSz),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 1f), new Vector2(iconSz, iconSz),
                 PrimordiaPalette.Hex("#E8FFFF", 0.94f), iconSprite);
             icon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             icon.raycastTarget = false;
@@ -2894,6 +2992,16 @@ namespace Primordia.UI
                 if (slot.levelText != null)
                     slot.levelText.text = LocalizationManager.Format("hud.ability_lvl", abilityLvl);
 
+                bool venomMode = slot.index == 1 && player.IsVenomCloudMode;
+                Color slotAccent = venomMode ? PrimordiaPalette.Hex("#6BFF3B") : slot.accentColor;
+
+                if (slot.iconImage != null && slot.index == 1)
+                {
+                    Sprite desired = venomMode ? _iconVenomSprite : _iconVortexSprite;
+                    if (slot.iconImage.sprite != desired)
+                        slot.iconImage.sprite = desired;
+                }
+
                 if (slot.prevReady < 0.99f && ready01 >= 0.99f)
                     slot.flashTimer = 0.35f;
                 slot.prevReady = ready01;
@@ -2918,12 +3026,17 @@ namespace Primordia.UI
                 if (slot.iconImage != null)
                     slot.iconImage.color = onCooldown
                         ? PrimordiaPalette.Hex("#E8FFFF", 0.38f)
-                        : PrimordiaPalette.Hex("#E8FFFF", 0.95f);
+                        : (venomMode ? PrimordiaPalette.Hex("#D9FFD0", 0.96f) : PrimordiaPalette.Hex("#E8FFFF", 0.95f));
+
+                if (slot.levelText != null)
+                    slot.levelText.color = Color.Lerp(slotAccent, Color.white, 0.35f);
+                if (slot.keyText != null)
+                    slot.keyText.color = Color.Lerp(slotAccent, Color.white, 0.45f);
 
                 if (slot.haloImage != null)
                 {
                     float idlePulse = 0.44f + 0.14f * Mathf.Sin(Time.unscaledTime * 3.0f + slot.index * 1.3f);
-                    slot.haloImage.color = new Color(slot.accentColor.r, slot.accentColor.g, slot.accentColor.b,
+                    slot.haloImage.color = new Color(slotAccent.r, slotAccent.g, slotAccent.b,
                         onCooldown ? 0.14f : idlePulse);
                 }
 
@@ -2936,7 +3049,7 @@ namespace Primordia.UI
                     {
                         if (!slot.readyFlashImage.gameObject.activeSelf)
                             slot.readyFlashImage.gameObject.SetActive(true);
-                        slot.readyFlashImage.color = new Color(slot.accentColor.r, slot.accentColor.g, slot.accentColor.b, wave * 0.78f);
+                        slot.readyFlashImage.color = new Color(slotAccent.r, slotAccent.g, slotAccent.b, wave * 0.78f);
                     }
                     if (slot.rootRt != null)
                         slot.rootRt.localScale = Vector3.one * (1f + 0.09f * wave);
@@ -3229,19 +3342,19 @@ namespace Primordia.UI
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
             ConfigureFitText(_mutVortexLevelText, 11.5f, 14.5f);
             _mutVortexLevelText.rectTransform.pivot = new Vector2(1f, 1f);
-            var vortexNameTxt = BindLoc(CreateText("Name", _mutVortexCardObj.transform, "", 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -44f), new Vector2(260f, 54f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.vortex_title"));
-            ConfigureFitText(vortexNameTxt, 13f, 17.5f, wrap: true);
+            _mutVortexNameText = CreateText("Name", _mutVortexCardObj.transform, "", 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(14f, -44f), new Vector2(260f, 54f), TextAlignmentOptions.Center);
+            ConfigureFitText(_mutVortexNameText, 13f, 17.5f, wrap: true);
             _mutVortexDescText = CreateText("Desc", _mutVortexCardObj.transform, "", 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(16f, -104f), new Vector2(256f, 110f), TextAlignmentOptions.TopLeft);
             ConfigureFitText(_mutVortexDescText, 11f, 13.5f, wrap: true);
-            var vortexHint = CreateRectImage("Hint", _mutVortexCardObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(236f, 34f),
+            _mutVortexHintImg = CreateRectImage("Hint", _mutVortexCardObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(236f, 34f),
                 new Color(0.24f, 0.08f, 0.28f, 0.92f), _glassPanelSprite);
-            vortexHint.type = Image.Type.Sliced;
-            vortexHint.rectTransform.pivot = new Vector2(0.5f, 0f);
-            var vortexHintLbl = BindLoc(CreateText("HintLbl", vortexHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one), () => LocalizationManager.Get("mutagenic.vortex_hint"));
-            ConfigureFitText(vortexHintLbl, 10f, 12.5f);
+            _mutVortexHintImg.type = Image.Type.Sliced;
+            _mutVortexHintImg.rectTransform.pivot = new Vector2(0.5f, 0f);
+            _mutVortexHintLabel = CreateText("HintLbl", _mutVortexHintImg.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            ConfigureFitText(_mutVortexHintLabel, 10f, 12.5f);
 
             // Card 3: Salto Sismico (Era III)
             _mutLeapCardObj = CreateSciFiPanel("MutLeapCard", modal.transform,
@@ -3349,10 +3462,28 @@ namespace Primordia.UI
                 _mutDashLevelText.text = LocalizationManager.Format("common.level_ability", eco.DashAbilityLevel, eco.DashAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             if (_mutDashDescText != null)
                 _mutDashDescText.text = LocalizationManager.Get(eco.DashAbilityLevel >= 6 ? "mutagenic.dash_desc_high" : "mutagenic.dash_desc_low");
+            bool era3Venom = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+            Color spaceCol = era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
+            if (_mutVortexCardObj != null)
+            {
+                if (_mutVortexCardObj.TryGetComponent<Image>(out var bgImg))
+                    bgImg.color = era3Venom ? new Color(0.04f, 0.11f, 0.05f, 0.96f) : new Color(0.08f, 0.04f, 0.12f, 0.96f);
+            }
+            if (_mutVortexAccent != null)
+                _mutVortexAccent.color = spaceCol;
+            if (_mutVortexHintImg != null)
+                _mutVortexHintImg.color = era3Venom ? new Color(0.11f, 0.27f, 0.08f, 0.92f) : new Color(0.24f, 0.08f, 0.28f, 0.92f);
+            if (_mutVortexNameText != null)
+                _mutVortexNameText.text = LocalizationManager.Get(era3Venom ? "mutagenic.venom_title" : "mutagenic.vortex_title");
+            if (_mutVortexHintLabel != null)
+                _mutVortexHintLabel.text = LocalizationManager.Get(era3Venom ? "mutagenic.venom_hint" : "mutagenic.vortex_hint");
             if (_mutVortexLevelText != null)
+            {
+                _mutVortexLevelText.color = spaceCol;
                 _mutVortexLevelText.text = LocalizationManager.Format("common.level_ability", eco.VortexAbilityLevel, eco.VortexAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
+            }
             if (_mutVortexDescText != null)
-                _mutVortexDescText.text = LocalizationManager.Get("mutagenic.vortex_desc");
+                _mutVortexDescText.text = LocalizationManager.Get(era3Venom ? "mutagenic.venom_desc" : "mutagenic.vortex_desc");
             if (_mutLeapLevelText != null)
                 _mutLeapLevelText.text = LocalizationManager.Format("common.level_ability", eco.LeapAbilityLevel, eco.LeapAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             if (_mutLeapDescText != null)
@@ -3385,10 +3516,11 @@ namespace Primordia.UI
                 ok = eco.GrantMutagenicVortexUpgrade();
                 if (ok)
                 {
+                    bool era3Venom = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
                     ShowCelebrationToast(
-                        LocalizationManager.Format("toast.vortex_up_title", prev, eco.VortexAbilityLevel),
-                        LocalizationManager.Get("toast.vortex_up_desc"),
-                        PrimordiaPalette.MedusaMagenta);
+                        LocalizationManager.Format(era3Venom ? "toast.venom_up_title" : "toast.vortex_up_title", prev, eco.VortexAbilityLevel),
+                        LocalizationManager.Get(era3Venom ? "toast.venom_up_desc" : "toast.vortex_up_desc"),
+                        era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta);
                 }
             }
             else if (index == 2 && eco.CanMutagenicUpgradeLeap)
@@ -3935,6 +4067,17 @@ namespace Primordia.UI
                     row.headerText.color = emblem;
                     row.bodyText.text = row.entry.LocalizedFact;
                     row.bodyText.color = PrimordiaPalette.UiTextPrimary;
+
+                    if (row.entry.Id == "g_vortex" && curEra >= 3)
+                    {
+                        Color venomCol = PrimordiaPalette.Hex("#6BFF3B");
+                        row.emblemImage.color = venomCol;
+                        row.borderImage.color = venomCol;
+                        row.headerText.text = $"[{LocalizationManager.Get("codex.era.guide3")}]  {LocalizationManager.Get("codex.entry.g_venom.title").ToUpperInvariant()}";
+                        row.headerText.color = venomCol;
+                        row.bodyText.text = LocalizationManager.Get("codex.entry.g_venom.fact");
+                        emblem = venomCol;
+                    }
 
                     if (row.portraitImage != null) row.portraitImage.color = Color.white;
                     if (row.portraitGlowImage != null) row.portraitGlowImage.color = new Color(emblem.r, emblem.g, emblem.b, 0.28f);
@@ -4846,6 +4989,11 @@ namespace Primordia.UI
                     : (activeScale >= 2 ? LocalizationManager.Get("hud.era2_name") : LocalizationManager.Get("hud.era1_name"));
                 _scaleHeaderText.text = eraTitle;
             }
+            if (_timelineHudEpochText != null)
+            {
+                int curYearM = GetEvolutionYearMillions(activeScale, eco.CurrentTaxonomicStage);
+                _timelineHudEpochText.text = FormatTimelineYear(curYearM, compactHud: true);
+            }
             if (_scaleSubtitleText != null)
             {
                 _scaleSubtitleText.text = eco.CurrentSpeciesName.ToUpperInvariant();
@@ -5582,15 +5730,39 @@ namespace Primordia.UI
                 if (showVortex)
                 {
                     int vLvl = eco.VortexAbilityLevel;
+                    bool era3Venom = activeScale >= 3;
+                    Color spaceCol = era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
+                    if (_myOrgVortexBorder != null) _myOrgVortexBorder.color = spaceCol;
                     if (_myOrgVortexTitle != null)
-                        _myOrgVortexTitle.text = LocalizationManager.Format("myorg.vortex_title", vLvl, EconomyManager.MaxAbilityLevel);
+                    {
+                        _myOrgVortexTitle.color = spaceCol;
+                        _myOrgVortexTitle.text = LocalizationManager.Format(era3Venom ? "myorg.venom_title" : "myorg.vortex_title", vLvl, EconomyManager.MaxAbilityLevel);
+                    }
                     if (_myOrgVortexStat != null)
-                        _myOrgVortexStat.text = LocalizationManager.Format("myorg.vortex_stat",
-                            eco.VortexRadius,
-                            eco.VortexSpiralArms,
-                            eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
+                    {
+                        if (era3Venom)
+                        {
+                            float lvlT = (Mathf.Clamp(vLvl, 1, 10) - 1) / 9f;
+                            float vRadius = Mathf.Lerp(6.0f, 12.5f, lvlT);
+                            float vDur = Mathf.Lerp(3.8f, 4.8f, lvlT);
+                            _myOrgVortexStat.text = LocalizationManager.Format("myorg.venom_stat",
+                                vRadius,
+                                vDur,
+                                eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
+                        }
+                        else
+                        {
+                            _myOrgVortexStat.text = LocalizationManager.Format("myorg.vortex_stat",
+                                eco.VortexRadius,
+                                eco.VortexSpiralArms,
+                                eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
+                        }
+                    }
                     if (_myOrgVortexFill != null)
+                    {
+                        _myOrgVortexFill.color = spaceCol;
                         _myOrgVortexFill.fillAmount = vLvl / (float)EconomyManager.MaxAbilityLevel;
+                    }
                 }
 
                 if (showLeap)
@@ -5693,9 +5865,12 @@ namespace Primordia.UI
             {
                 Destroy(_orgPreviewSubject);
                 _orgPreviewSubject = null;
+                _orgPreviewLocomotion = null;
             }
 
             PlayerOrganismController pc = PlayerOrganismController.Instance;
+            if (pc != null && curScale >= 3)
+                pc.EnsureEra3PbrFormsInstalled();
             Transform visualRoot = pc != null ? pc.transform.Find("VisualRoot") : null;
             if (visualRoot == null) return;
 
@@ -5743,17 +5918,47 @@ namespace Primordia.UI
                 }
             }
 
+            Collider[] cloneCols = clone.GetComponentsInChildren<Collider>(true);
+            for (int c = 0; c < cloneCols.Length; c++)
+                if (cloneCols[c] != null) Destroy(cloneCols[c]);
+
             SetLayerRecursive(clone, OrgPreviewLayer);
             _orgPreviewSubject = clone;
+            _orgPreviewLocomotion = clone.GetComponentInChildren<ProceduralRigLocomotion>(false);
+            if (_orgPreviewLocomotion != null)
+                _orgPreviewLocomotion.EnsureInitialized();
             _orgPreviewBuiltScale = curScale;
             _orgPreviewBuiltStage = curStage;
 
-            // Encuadrar camara automaticamente segun bounds reales del organismo
-            Renderer[] rends = clone.GetComponentsInChildren<Renderer>(true);
-            Bounds b = rends.Length > 0 ? rends[0].bounds : new Bounds(_orgPreviewStudioRoot.transform.position, Vector3.one);
-            for (int i = 1; i < rends.Length; i++)
-                b.Encapsulate(rends[i].bounds);
-            if (b.size.sqrMagnitude < 0.0001f)
+            // Encuadrar camara automaticamente segun bounds reales activos del organismo (excluye mallas procedurales ocultas)
+            Renderer[] rends = clone.GetComponentsInChildren<Renderer>(false);
+            Bounds b = default;
+            bool hasBounds = false;
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                if (rends[i] is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    smr.updateWhenOffscreen = true;
+                    Mesh baked = new Mesh();
+                    smr.BakeMesh(baked, false);
+                    Vector3[] verts = baked.vertices;
+                    Matrix4x4 trs = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                    for (int v = 0; v < verts.Length; v++)
+                    {
+                        Vector3 wp = trs.MultiplyPoint3x4(verts[v]);
+                        if (!hasBounds) { b = new Bounds(wp, Vector3.zero); hasBounds = true; }
+                        else b.Encapsulate(wp);
+                    }
+                    DestroyImmediate(baked);
+                }
+                else
+                {
+                    if (!hasBounds) { b = rends[i].bounds; hasBounds = true; }
+                    else b.Encapsulate(rends[i].bounds);
+                }
+            }
+            if (!hasBounds || b.size.sqrMagnitude < 0.0001f)
                 b = new Bounds(_orgPreviewStudioRoot.transform.position, Vector3.one);
 
             Vector3 camDir = new Vector3(0.32f, 0.72f, -0.62f).normalized;
@@ -5788,7 +5993,11 @@ namespace Primordia.UI
             float breath = 1f + Mathf.Sin(t * 2.6f) * 0.04f;
             _orgPreviewPivot.transform.localScale = Vector3.one * breath;
 
-            if (_orgPreviewSubject != null)
+            if (_orgPreviewLocomotion != null)
+            {
+                _orgPreviewLocomotion.TickLocomotion(dt, 0.28f, 0f, false);
+            }
+            else if (_orgPreviewSubject != null)
             {
                 for (int i = 0; i < _orgPreviewSubject.transform.childCount; i++)
                 {
@@ -6062,6 +6271,311 @@ namespace Primordia.UI
             if (_evolutionScreenObj != null)
                 _evolutionScreenObj.SetActive(false);
             _evolutionContinueCallback = null;
+            ReleaseEvolutionTimelineShowcaseHold();
+        }
+
+        // ------------------------------------------------------------------ Barra Visual de Linea Temporal Evolutiva (EvolutionTimelineUI)
+
+        public static int GetEvolutionYearMillions(int scaleIndex, int stageIndex)
+        {
+            int s = Mathf.Clamp(scaleIndex - 1, 0, EvolutionaryYearTableM.Length - 1);
+            int[] row = EvolutionaryYearTableM[s];
+            int st = Mathf.Clamp(stageIndex, 0, row.Length - 1);
+            return row[st];
+        }
+
+        private static string FormatTimelineYear(int millions, bool compactHud)
+        {
+            if (millions <= 0)
+                return LocalizationManager.Get(compactHud ? "timeline.hud_zero" : "timeline.year_zero");
+            string num = millions.ToString("#,0", CultureInfo.InvariantCulture);
+            return LocalizationManager.Format(compactHud ? "timeline.hud_m" : "timeline.year_m", num);
+        }
+
+        private void BuildEvolutionTimelineOverlay(Transform parent)
+        {
+            var barGo = new GameObject("EvolutionTimelineBar");
+            barGo.transform.SetParent(parent, false);
+            _timelineBarRt = barGo.AddComponent<RectTransform>();
+            _timelineBarRt.anchorMin = new Vector2(0.5f, 1f);
+            _timelineBarRt.anchorMax = new Vector2(0.5f, 1f);
+            _timelineBarRt.pivot = new Vector2(0.5f, 1f);
+            _timelineBarRt.anchoredPosition = new Vector2(0f, -26f);
+            _timelineBarRt.sizeDelta = new Vector2(620f, 94f);
+            _timelineBarObj = barGo;
+
+            _timelineCanvasGroup = barGo.AddComponent<CanvasGroup>();
+            _timelineCanvasGroup.alpha = 0f;
+            _timelineCanvasGroup.interactable = false;
+            _timelineCanvasGroup.blocksRaycasts = false;
+
+            var bg = barGo.AddComponent<Image>();
+            bg.sprite = _glassPanelSprite;
+            bg.type = Image.Type.Sliced;
+            bg.color = new Color(0.025f, 0.068f, 0.095f, 0.88f);
+            bg.raycastTarget = false;
+
+            _timelineTopFilament = CreateRectImage("TimelineTopFilament", barGo.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -2f), new Vector2(560f, 3f),
+                new Color(0.22f, 0.90f, 0.85f, 0.72f), _accentHorizSprite);
+            _timelineTopFilament.rectTransform.pivot = new Vector2(0.5f, 1f);
+            _timelineTopFilament.raycastTarget = false;
+
+            _timelineTagText = CreateText("TimelineTag", barGo.transform, string.Empty,
+                11.5f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                new Vector2(20f, -11f), new Vector2(210f, 22f), TextAlignmentOptions.Left,
+                new Vector2(0f, 1f), new Vector2(0f, 1f));
+            _timelineTagText.rectTransform.pivot = new Vector2(0f, 1f);
+            ConfigureFitText(_timelineTagText, 9f, 11.5f);
+            _timelineTagText.raycastTarget = false;
+
+            _timelineCounterText = CreateText("TimelineCounter", barGo.transform, string.Empty,
+                19f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(0f, -8f), new Vector2(250f, 28f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            _timelineCounterText.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(_timelineCounterText, 13.5f, 19f);
+            _timelineCounterText.raycastTarget = false;
+
+            _timelineDeltaText = CreateText("TimelineDelta", barGo.transform, string.Empty,
+                12.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(-20f, -11f), new Vector2(150f, 22f), TextAlignmentOptions.Right,
+                new Vector2(1f, 1f), new Vector2(1f, 1f));
+            _timelineDeltaText.rectTransform.pivot = new Vector2(1f, 1f);
+            ConfigureFitText(_timelineDeltaText, 9.5f, 12.5f);
+            _timelineDeltaText.raycastTarget = false;
+
+            // Pista graduada horizontal con mascara y marcador central bioluminiscente
+            var trackGo = new GameObject("TimelineRulerTrack");
+            trackGo.transform.SetParent(barGo.transform, false);
+            _timelineTrackRt = trackGo.AddComponent<RectTransform>();
+            _timelineTrackRt.anchorMin = new Vector2(0.5f, 0f);
+            _timelineTrackRt.anchorMax = new Vector2(0.5f, 0f);
+            _timelineTrackRt.pivot = new Vector2(0.5f, 0f);
+            _timelineTrackRt.anchoredPosition = new Vector2(0f, 12f);
+            _timelineTrackRt.sizeDelta = new Vector2(564f, 34f);
+            trackGo.AddComponent<RectMask2D>();
+
+            var baseLine = CreateRectImage("BaseLine", _timelineTrackRt,
+                new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(0f, 2f),
+                new Color(0.32f, 0.65f, 0.75f, 0.30f), _solidSprite);
+            baseLine.raycastTarget = false;
+
+            _timelineTicks.Clear();
+            const int tickCount = 29;
+            for (int i = 0; i < tickCount; i++)
+            {
+                bool major = (i % 4) == 0;
+                var tickImg = CreateRectImage($"Tick_{i}", _timelineTrackRt,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(major ? 2.5f : 1.5f, major ? 18f : 10f),
+                    major ? new Color(0.58f, 0.92f, 0.95f, 0.62f) : new Color(0.38f, 0.72f, 0.80f, 0.32f),
+                    _solidSprite);
+                tickImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                tickImg.raycastTarget = false;
+                _timelineTicks.Add(tickImg.rectTransform);
+            }
+
+            _timelineCenterGlow = CreateRectImage("CenterMarkerGlow", _timelineTrackRt,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(22f, 34f),
+                new Color(0.25f, 0.95f, 0.85f, 0.55f), _softOrbSprite);
+            _timelineCenterGlow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _timelineCenterGlow.raycastTarget = false;
+
+            var centerNeedle = CreateRectImage("CenterNeedle", _timelineTrackRt,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(3f, 28f),
+                PrimordiaPalette.Hex("#E8FFFF", 0.95f), _solidSprite);
+            centerNeedle.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            centerNeedle.raycastTarget = false;
+
+            _timelineBarObj.SetActive(false);
+        }
+
+        public void SyncTimelineToState(int scaleIndex, int stageIndex)
+        {
+            int y = GetEvolutionYearMillions(scaleIndex, stageIndex);
+            _currentTimelineYearM = y;
+            _timelineFromYearM = y;
+            _timelineToYearM = y;
+            _timelineDisplayedYearM = y;
+            _timelineAnimating = false;
+            _timelineHoldUntilHidden = false;
+            if (_timelineHudEpochText != null)
+                _timelineHudEpochText.text = FormatTimelineYear(y, compactHud: true);
+        }
+
+        public void TriggerTimelineOriginStamp()
+        {
+            if (_timelineBarObj == null) return;
+            _currentTimelineYearM = 0;
+            _timelineFromYearM = 0f;
+            _timelineToYearM = 0f;
+            _timelineDisplayedYearM = 0f;
+            _timelineAnimating = false;
+            _timelineHoldUntilHidden = false;
+            _timelineHoldTimer = 3.0f;
+            _timelineFadeTimer = TimelineFadeDuration;
+            _timelineAccent = PrimordiaPalette.S1BioCyan;
+
+            if (_timelineHudEpochText != null)
+                _timelineHudEpochText.text = FormatTimelineYear(0, compactHud: true);
+            if (_timelineTagText != null)
+                _timelineTagText.text = LocalizationManager.Get("timeline.origin_badge");
+            if (_timelineCounterText != null)
+                _timelineCounterText.text = FormatTimelineYear(0, compactHud: false);
+            if (_timelineDeltaText != null)
+                _timelineDeltaText.text = string.Empty;
+
+            ApplyTimelineVisualProgress(0f, _timelineAccent);
+            PositionTimelineBar();
+            _timelineBarObj.SetActive(true);
+            if (_timelineCanvasGroup != null) _timelineCanvasGroup.alpha = 1f;
+        }
+
+        public void PlayEvolutionTimelineTransition(int fromScale, int fromStage, int toScale, int toStage, Color accent, bool holdUntilHidden)
+        {
+            if (_timelineBarObj == null) return;
+            int fromY = _currentTimelineYearM > 0 || (fromScale == 1 && fromStage == 0)
+                ? _currentTimelineYearM
+                : GetEvolutionYearMillions(fromScale, fromStage);
+            int toY = GetEvolutionYearMillions(toScale, toStage);
+            if (toY < fromY)
+                fromY = GetEvolutionYearMillions(fromScale, fromStage);
+
+            _currentTimelineYearM = toY;
+            _timelineFromYearM = fromY;
+            _timelineToYearM = toY;
+            _timelineDisplayedYearM = fromY;
+            _timelineAnimElapsed = 0f;
+            _timelineAnimating = true;
+            _timelineHoldUntilHidden = holdUntilHidden;
+            _timelineHoldTimer = holdUntilHidden ? 0f : 1.65f;
+            _timelineFadeTimer = TimelineFadeDuration;
+            _timelineAccent = accent;
+
+            if (_timelineHudEpochText != null)
+                _timelineHudEpochText.text = FormatTimelineYear(toY, compactHud: true);
+            if (_timelineTagText != null)
+                _timelineTagText.text = LocalizationManager.Get("timeline.era_jump_tag");
+
+            int delta = Mathf.Max(0, toY - fromY);
+            if (_timelineDeltaText != null)
+            {
+                _timelineDeltaText.text = delta > 0
+                    ? LocalizationManager.Format("timeline.delta_m", delta.ToString("#,0", CultureInfo.InvariantCulture))
+                    : string.Empty;
+            }
+            if (_timelineCounterText != null)
+                _timelineCounterText.text = FormatTimelineYear(fromY, compactHud: false);
+
+            ApplyTimelineVisualProgress(0f, accent);
+            PositionTimelineBar();
+            _timelineBarObj.SetActive(true);
+            if (_timelineCanvasGroup != null) _timelineCanvasGroup.alpha = 1f;
+        }
+
+        private void ReleaseEvolutionTimelineShowcaseHold()
+        {
+            if (!_timelineHoldUntilHidden) return;
+            _timelineHoldUntilHidden = false;
+            _timelineHoldTimer = Mathf.Max(_timelineHoldTimer, 0.25f);
+        }
+
+        private void OnScaleTransitionStarted(int fromScale, int toScale)
+        {
+            int targetStage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            Color accent = toScale >= 3
+                ? PrimordiaPalette.Hex("#84CC16")
+                : (toScale == 2 ? PrimordiaPalette.S2AlgaeBio : PrimordiaPalette.S1BioCyan);
+            PlayEvolutionTimelineTransition(fromScale, 3, toScale, targetStage, accent, holdUntilHidden: false);
+        }
+
+        private void PositionTimelineBar()
+        {
+            if (_timelineBarRt == null) return;
+            bool inShowcase = PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.EvolutionShowcase;
+            bool tutShowing = _tutorialPanelObj != null && _tutorialPanelObj.activeSelf;
+            float y = inShowcase ? -26f : (tutShowing ? -168f : -86f);
+            _timelineBarRt.anchoredPosition = new Vector2(0f, y);
+        }
+
+        private void ApplyTimelineVisualProgress(float scrollCycles, Color accent)
+        {
+            if (_timelineTopFilament != null)
+                _timelineTopFilament.color = new Color(accent.r, accent.g, accent.b, 0.78f);
+            if (_timelineCenterGlow != null)
+                _timelineCenterGlow.color = new Color(accent.r, accent.g, accent.b, 0.62f);
+            if (_timelineCounterText != null)
+                _timelineCounterText.color = Color.Lerp(PrimordiaPalette.UiTextPrimary, accent, 0.28f);
+            if (_timelineDeltaText != null)
+                _timelineDeltaText.color = Color.Lerp(PrimordiaPalette.AnomalocarisGold, accent, 0.25f);
+
+            int count = _timelineTicks.Count;
+            if (count == 0) return;
+            int half = count / 2;
+            float span = count * TimelineTickSpacing;
+            float pxShift = (scrollCycles * 180f) % TimelineTickSpacing;
+            for (int i = 0; i < count; i++)
+            {
+                float rawX = (i - half) * TimelineTickSpacing - pxShift;
+                if (rawX < -span * 0.5f) rawX += span;
+                if (rawX > span * 0.5f) rawX -= span;
+                _timelineTicks[i].anchoredPosition = new Vector2(rawX, 0f);
+            }
+        }
+
+        private void UpdateEvolutionTimelineUI()
+        {
+            if (_timelineBarObj == null || !_timelineBarObj.activeSelf)
+                return;
+
+            float dt = Time.unscaledDeltaTime;
+            PositionTimelineBar();
+
+            if (_timelineAnimating)
+            {
+                _timelineAnimElapsed += dt;
+                float u = Mathf.Clamp01(_timelineAnimElapsed / TimelineAnimDuration);
+                float eased = 1f - Mathf.Pow(1f - u, 3f);
+                _timelineDisplayedYearM = Mathf.Lerp(_timelineFromYearM, _timelineToYearM, eased);
+                int shownInt = Mathf.RoundToInt(_timelineDisplayedYearM);
+                if (_timelineCounterText != null)
+                    _timelineCounterText.text = FormatTimelineYear(shownInt, compactHud: false);
+
+                float scrollOffset = (_timelineDisplayedYearM - _timelineFromYearM) * 0.0042f;
+                ApplyTimelineVisualProgress(scrollOffset, _timelineAccent);
+
+                if (u >= 1f)
+                {
+                    _timelineAnimating = false;
+                    _timelineDisplayedYearM = _timelineToYearM;
+                    if (_timelineCounterText != null)
+                        _timelineCounterText.text = FormatTimelineYear(Mathf.RoundToInt(_timelineToYearM), compactHud: false);
+                }
+                return;
+            }
+
+            if (_timelineHoldUntilHidden)
+                return;
+
+            if (_timelineHoldTimer > 0f)
+            {
+                _timelineHoldTimer = Mathf.Max(0f, _timelineHoldTimer - dt);
+                return;
+            }
+
+            if (_timelineFadeTimer > 0f)
+            {
+                _timelineFadeTimer = Mathf.Max(0f, _timelineFadeTimer - dt);
+                float a = Mathf.Clamp01(_timelineFadeTimer / TimelineFadeDuration);
+                if (_timelineCanvasGroup != null) _timelineCanvasGroup.alpha = a;
+                if (_timelineFadeTimer <= 0f)
+                    _timelineBarObj.SetActive(false);
+            }
+            else
+            {
+                _timelineBarObj.SetActive(false);
+            }
         }
 
         private static void SetLayerRecursive(GameObject go, int layer)

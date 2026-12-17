@@ -73,6 +73,128 @@ namespace Primordia.Editor
         private const int StudioLayer = 31;
         private const int IconSize = 160;
 
+        [MenuItem("Primordia/Fase 0/Hornear Retratos Era3 PBR")]
+        public static void BakeEra3PbrCodexIconsOnly()
+        {
+            Era3AssetRegistry reg = Era3AssetRegistry.Load();
+            if (reg == null || !reg.HasAllAssets())
+            {
+                Debug.LogWarning("[PrimordiaCodexIconBaker] Era3AssetRegistry incompleto o ausente; ejecuta primero Fase 0.");
+                return;
+            }
+
+            EnsureFolder(OutputDir);
+            string[] targetIds = { "s3_isopod", "s3_salamander", "p3_scolopendra", "l3_moss_colossus" };
+
+            var studioRoot = new GameObject("__CodexBakeStudioEra3");
+            studioRoot.transform.position = new Vector3(0f, -400f, 0f);
+
+            var camGo = new GameObject("StudioCam");
+            camGo.transform.SetParent(studioRoot.transform, false);
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            cam.orthographic = true;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 60f;
+            cam.cullingMask = 1 << StudioLayer;
+            cam.allowHDR = false;
+            cam.allowMSAA = true;
+
+            var urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
+            urpCam.renderPostProcessing = false;
+            urpCam.antialiasing = AntialiasingMode.None;
+
+            var keyGo = new GameObject("StudioKeyLight");
+            keyGo.transform.SetParent(studioRoot.transform, false);
+            keyGo.transform.rotation = Quaternion.Euler(46f, -32f, 0f);
+            var keyLight = keyGo.AddComponent<Light>();
+            keyLight.type = LightType.Directional;
+            keyLight.color = new Color(0.95f, 0.98f, 1.0f, 1f);
+            keyLight.intensity = 1.65f;
+            keyLight.cullingMask = 1 << StudioLayer;
+
+            var rimGo = new GameObject("StudioRimLight");
+            rimGo.transform.SetParent(studioRoot.transform, false);
+            rimGo.transform.rotation = Quaternion.Euler(-22f, 145f, 0f);
+            var rimLight = rimGo.AddComponent<Light>();
+            rimLight.type = LightType.Directional;
+            rimLight.color = new Color(0.32f, 0.85f, 1.0f, 1f);
+            rimLight.intensity = 0.82f;
+            rimLight.cullingMask = 1 << StudioLayer;
+
+            var rt = new RenderTexture(IconSize, IconSize, 24, RenderTextureFormat.ARGB32)
+            {
+                antiAliasing = 4,
+                filterMode = FilterMode.Bilinear
+            };
+            rt.Create();
+            cam.targetTexture = rt;
+
+            RenderTexture prevActive = RenderTexture.active;
+            var bakedIds = new List<string>(targetIds.Length);
+            try
+            {
+                for (int i = 0; i < targetIds.Length; i++)
+                {
+                    string id = targetIds[i];
+                    GameObject subject = BuildSubject(id, null, default);
+                    if (subject == null) continue;
+
+                    subject.transform.SetParent(studioRoot.transform, false);
+                    subject.transform.localPosition = Vector3.zero;
+                    SetLayerRecursive(subject, StudioLayer);
+
+                    if (!FrameSubject(cam, studioRoot.transform.position, subject))
+                    {
+                        Object.DestroyImmediate(subject);
+                        continue;
+                    }
+
+                    RenderTexture.active = rt;
+                    cam.Render();
+
+                    var tex = new Texture2D(IconSize, IconSize, TextureFormat.RGBA32, false);
+                    tex.ReadPixels(new Rect(0f, 0f, IconSize, IconSize), 0, 0);
+                    NormalizePortraitAlpha(tex);
+                    tex.Apply(false, false);
+
+                    string assetPath = $"{OutputDir}/{id}.png";
+                    File.WriteAllBytes(assetPath, tex.EncodeToPNG());
+                    Object.DestroyImmediate(tex);
+                    Object.DestroyImmediate(subject);
+                    bakedIds.Add(id);
+                }
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                cam.targetTexture = null;
+                rt.Release();
+                Object.DestroyImmediate(rt);
+                Object.DestroyImmediate(studioRoot);
+            }
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            for (int i = 0; i < bakedIds.Count; i++)
+            {
+                string assetPath = $"{OutputDir}/{bakedIds[i]}.png";
+                var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+                if (importer != null)
+                {
+                    importer.textureType = TextureImporterType.Sprite;
+                    importer.spriteImportMode = SpriteImportMode.Single;
+                    importer.alphaIsTransparency = true;
+                    importer.mipmapEnabled = false;
+                    importer.filterMode = FilterMode.Bilinear;
+                    importer.textureCompression = TextureImporterCompression.Uncompressed;
+                    importer.SaveAndReimport();
+                }
+            }
+
+            Debug.Log($"[PRIMORDIA] Retratos PBR Era III horneados en {OutputDir}: {bakedIds.Count}/{targetIds.Length}");
+        }
+
         public static Dictionary<string, Sprite> BakeAllCodexIcons(PlayerOrganismController playerCtrl, CodexBakeAssets assets)
         {
             EnsureFolder(OutputDir);
@@ -231,9 +353,15 @@ namespace Primordia.Editor
                 case "s3_amphipod":
                     return ClonePlayerForm(visualRoot, "Era3_0_Amphipod", new Vector3(34f, -36f, 0f));
                 case "s3_isopod":
-                    return ClonePlayerForm(visualRoot, "Era3_1_Isopod", new Vector3(34f, -34f, 0f));
+                {
+                    GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charArmoredIsopod, new Vector3(18f, -38f, 0f));
+                    return pbr != null ? pbr : ClonePlayerForm(visualRoot, "Era3_1_Isopod", new Vector3(34f, -34f, 0f));
+                }
                 case "s3_salamander":
-                    return ClonePlayerForm(visualRoot, "Era3_2_Salamander", new Vector3(32f, -38f, 0f));
+                {
+                    GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charFungalSalamander, new Vector3(18f, -42f, 0f));
+                    return pbr != null ? pbr : ClonePlayerForm(visualRoot, "Era3_2_Salamander", new Vector3(32f, -38f, 0f));
+                }
                 case "s3_sovereign":
                     return ClonePlayerForm(visualRoot, "Era3_3_Sovereign", new Vector3(32f, -34f, 0f));
 
@@ -483,6 +611,9 @@ namespace Primordia.Editor
                 }
                 case "p3_scolopendra":
                 {
+                    GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charGiantCentipede, new Vector3(20f, -42f, 0f));
+                    if (pbr != null) return pbr;
+
                     var root = new GameObject(id);
                     root.transform.localRotation = Quaternion.Euler(32f, -38f, 0f);
                     Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
@@ -564,6 +695,9 @@ namespace Primordia.Editor
                 }
                 case "l3_moss_colossus":
                 {
+                    GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charMossColossus, new Vector3(16f, -36f, 0f));
+                    if (pbr != null) return pbr;
+
                     var root = new GameObject(id);
                     root.transform.localRotation = Quaternion.Euler(24f, -36f, 0f);
                     Material mat = a.matSolidColossus != null ? a.matSolidColossus : (a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism);
@@ -675,16 +809,66 @@ namespace Primordia.Editor
             }
         }
 
+        private static GameObject InstantiatePbrSubject(GameObject prefab, Vector3 rotationEuler)
+        {
+            if (prefab == null) return null;
+            var go = Object.Instantiate(prefab);
+            go.name = prefab.name + "_Bake";
+            go.SetActive(true);
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.Euler(rotationEuler);
+            go.transform.localScale = Vector3.one;
+
+            Collider[] cols = go.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+                if (cols[i] != null) Object.DestroyImmediate(cols[i]);
+
+            Renderer[] rends = go.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                rends[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rends[i].receiveShadows = false;
+                if (rends[i] is SkinnedMeshRenderer smr)
+                    smr.updateWhenOffscreen = true;
+            }
+            return go;
+        }
+
         private static bool FrameSubject(Camera cam, Vector3 studioOrigin, GameObject subject)
         {
-            Renderer[] renderers = subject.GetComponentsInChildren<Renderer>(true);
+            Renderer[] renderers = subject.GetComponentsInChildren<Renderer>(false);
             if (renderers.Length == 0) return false;
 
-            Bounds bounds = renderers[0].bounds;
-            for (int i = 1; i < renderers.Length; i++)
-                bounds.Encapsulate(renderers[i].bounds);
+            Bounds bounds = default;
+            bool has = false;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+                if (r is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    smr.updateWhenOffscreen = true;
+                    Mesh baked = new Mesh();
+                    smr.BakeMesh(baked, false);
+                    Vector3[] verts = baked.vertices;
+                    Matrix4x4 trs = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                    for (int v = 0; v < verts.Length; v++)
+                    {
+                        Vector3 wp = trs.MultiplyPoint3x4(verts[v]);
+                        if (!has) { bounds = new Bounds(wp, Vector3.zero); has = true; }
+                        else bounds.Encapsulate(wp);
+                    }
+                    Object.DestroyImmediate(baked);
+                }
+                else
+                {
+                    if (!has) { bounds = r.bounds; has = true; }
+                    else bounds.Encapsulate(r.bounds);
+                }
+            }
 
-            if (bounds.size.sqrMagnitude < 0.0001f)
+            if (!has || bounds.size.sqrMagnitude < 0.0001f)
                 bounds = new Bounds(studioOrigin, Vector3.one);
 
             Vector3 camDir = new Vector3(0.32f, 0.72f, -0.62f).normalized;

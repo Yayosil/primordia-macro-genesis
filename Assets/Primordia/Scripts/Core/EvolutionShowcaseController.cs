@@ -391,6 +391,13 @@ namespace Primordia.Core
                 def.AccentColor,
                 def.IsApex,
                 () => TryContinueShowcase());
+            PrimordiaHUD.Instance?.PlayEvolutionTimelineTransition(
+                def.ScaleIndex,
+                Mathf.Max(0, def.StageIndex - 1),
+                def.ScaleIndex,
+                def.StageIndex,
+                def.AccentColor,
+                holdUntilHidden: true);
         }
 
         private void TriggerClimaxTransform()

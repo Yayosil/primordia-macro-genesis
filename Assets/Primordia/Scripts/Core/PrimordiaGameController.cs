@@ -101,6 +101,8 @@ namespace Primordia.Core
             DiscoverySpotlightManager.Instance?.LoadSeenIds(save != null ? save.seenDiscoveries : null);
 
             ScaleSpaceManager.Instance?.InitializeScaleState(startScale);
+            int startStage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+            UI.PrimordiaHUD.Instance?.SyncTimelineToState(startScale, startStage);
             if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldRunTutorial)
                 TutorialDirector.Instance.PrepareIsolatedArenaOnStart();
             GraphicsSettingsManager.Instance?.ApplyAllToSceneControllers();
@@ -299,6 +301,12 @@ namespace Primordia.Core
             Mode = PrimordiaMode.Playing;
             PrimordiaAudio.Instance?.PlayMutationChord();
             ModeChanged?.Invoke(Mode);
+            if (TutorialDirector.Instance == null || !TutorialDirector.Instance.ShouldRunTutorial)
+            {
+                int activeScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+                int stage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
+                UI.PrimordiaHUD.Instance?.SyncTimelineToState(activeScale, stage);
+            }
             TutorialDirector.Instance?.OnGenesisStarted();
         }
 

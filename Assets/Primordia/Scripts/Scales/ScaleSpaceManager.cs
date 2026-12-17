@@ -43,6 +43,7 @@ namespace Primordia.Scales
         }
 
         public event Action<int> ScaleChanged;
+        public event Action<int, int> ScaleTransitionStarted;
         public event Action<bool> TransitionStateChanged;
 
         private void Awake()
@@ -168,6 +169,7 @@ namespace Primordia.Scales
                 OrbitalCameraRig.Instance?.ConfigureForScale(toCfg, snapImmediately: false);
                 PlayerOrganismController.Instance?.ConfigureForScale(toIdx, toCfg, toRig != null ? toRig.Obstacles : null, toRig != null ? toRig.ObbObstacles : null);
                 EconomyManager.Instance?.ConfigureForScale(toIdx, toCfg);
+                ScaleTransitionStarted?.Invoke(fromIdx, toIdx);
                 ResourceNodeManager.Instance?.ConfigureForScale(toIdx, toCfg);
                 AmbientEcosystemController.Instance?.ConfigureForScale(toIdx, toCfg);
                 PredatorManager.Instance?.ConfigureForScale(toIdx, toCfg);
