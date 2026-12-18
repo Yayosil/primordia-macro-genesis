@@ -1135,7 +1135,7 @@ namespace Primordia.Gameplay
                     }
                 }
 
-                bool showTendril = n.active && playerTf != null &&
+                bool showTendril = _scaleIndex < 3 && n.active && playerTf != null &&
                     ((n.pulled && n.pulledByPlayer) || (n.tier == 3 && n.channelTimer > 0.02f));
                 if (showTendril && usedFilaments < _suctionFilaments.Count)
                 {
@@ -1892,7 +1892,7 @@ namespace Primordia.Gameplay
                     free.pbrMr.receiveShadows = false;
                     free.pbrMr.SetPropertyBlock(null);
                     free.pbrMr.enabled = true;
-                    free.baseScale = tier >= 3 ? 1.12f : (tier == 2 ? 0.92f : 0.72f);
+                    free.baseScale = tier >= 3 ? 1.32f : (tier == 2 ? 1.09f : 0.86f);
                     free.baseColor = tier >= 3
                         ? PrimordiaPalette.Hex("#8B5A2B")
                         : (tier == 2 ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.Hex("#34D399"));

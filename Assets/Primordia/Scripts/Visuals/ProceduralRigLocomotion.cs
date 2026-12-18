@@ -34,7 +34,9 @@ namespace Primordia.Visuals
         private struct RootAxisBoneTrack
         {
             public Transform bone;
+            public Vector3 restLocalPos;
             public Quaternion restLocalRot;
+            public Vector3 restLocalScale;
             public Vector3 parentLocalRightAxis;
             public Vector3 parentLocalUpAxis;
             public Vector3 parentLocalForwardAxis;
@@ -45,7 +47,9 @@ namespace Primordia.Visuals
 
             // Articulacion secundaria (rodilla / tibia) y punta del pie para pisadas reales
             public Transform kneeBone;
+            public Vector3 kneeRestLocalPos;
             public Quaternion kneeRestLocalRot;
+            public Vector3 kneeRestLocalScale;
             public Vector3 kneeParentLocalRightAxis;
             public float kneeCurrentDeg;
             public Transform footTipBone;
@@ -200,15 +204,15 @@ namespace Primordia.Visuals
             switch (newStyle)
             {
                 case LocomotionStyle.Colossus:
-                    strideLength = 5.6f;        // 5.2m - 6.0m
-                    referenceSpeed = 2.75f;
-                    maxLegDeg = 29.0f;          // 26 - 32 deg
-                    maxKneeDeg = 25.0f;         // 22 - 28 deg en mid-swing
+                    strideLength = 3.25f;
+                    referenceSpeed = 2.65f;
+                    maxLegDeg = 17.5f;
+                    maxKneeDeg = 9.5f;
                     maxTailSpineDeg = 0f;
-                    rootSwayDeg = 3.5f;         // Transferencia lateral de peso +-3.5 deg
-                    walkPitchDeg = 2.4f;        // Cabeceo pesado +-2.5 deg
-                    stepBobAmplitude = 0.045f;
-                    breathAmplitude = 0.014f;
+                    rootSwayDeg = 2.4f;
+                    walkPitchDeg = 1.6f;
+                    stepBobAmplitude = 0.032f;
+                    breathAmplitude = 0.010f;
                     break;
                 case LocomotionStyle.Isopod:
                     strideLength = 1.25f;       // 1.1m - 1.4m
@@ -446,7 +450,7 @@ namespace Primordia.Visuals
             }
 
             _hybridAnimator = null;
-            _hybridReferenceWalkSpeed = style == LocomotionStyle.Colossus ? 3.1f : (style == LocomotionStyle.Isopod ? 2.6f : 4.2f);
+            _hybridReferenceWalkSpeed = style == LocomotionStyle.Colossus ? 2.15f : (style == LocomotionStyle.Isopod ? 2.6f : 4.2f);
             Animator[] anims = GetComponentsInChildren<Animator>(true);
             for (int i = 0; i < anims.Length; i++)
             {
@@ -1111,9 +1115,13 @@ namespace Primordia.Visuals
             if (IsHybridAnimatorActive)
             {
                 float moveRatio = effectiveSpeedXZ / Mathf.Max(0.5f, _hybridReferenceWalkSpeed);
-                float turnCadence = (style == LocomotionStyle.Colossus && turnDegPerSec > 6f)
-                    ? Mathf.Clamp01(turnDegPerSec / 60f) * 0.62f
-                    : 0f;
+                float turnCadence = 0f;
+                if (style == LocomotionStyle.Colossus && turnDegPerSec > 6f)
+                {
+                    turnCadence = Mathf.Clamp01(turnDegPerSec / 45f) * 0.90f;
+                    if (turnDegPerSec > 16f)
+                        turnCadence = Mathf.Max(turnCadence, 0.85f);
+                }
 
                 float targetAnimSpeed;
                 if (_isDyingCollapse || _aliveBlend <= 0.02f)
@@ -1130,14 +1138,31 @@ namespace Primordia.Visuals
                 }
                 else
                 {
-                    targetAnimSpeed = Mathf.Max(effectiveSpeedXZ >= speedGate ? moveRatio : 0f, turnCadence);
+                    if (style == LocomotionStyle.Colossus)
+                    {
+                        if (effectiveSpeedXZ >= speedGate)
+                        {
+                            float walkNorm = Mathf.Clamp01(moveRatio);
+                            float baseWalk = Mathf.Lerp(0.85f, 1.15f, walkNorm);
+                            float overRun = moveRatio > 1.15f ? Mathf.Clamp((moveRatio - 1.15f) * 0.45f, 0f, 0.42f) : 0f;
+                            targetAnimSpeed = Mathf.Max(baseWalk + overRun, turnCadence);
+                        }
+                        else
+                        {
+                            targetAnimSpeed = turnCadence;
+                        }
+                    }
+                    else
+                    {
+                        targetAnimSpeed = Mathf.Max(effectiveSpeedXZ >= speedGate ? moveRatio : 0f, turnCadence);
+                    }
                     if (_isDashing)
                         targetAnimSpeed = Mathf.Max(targetAnimSpeed, 1.85f);
                     targetAnimSpeed = Mathf.Clamp(targetAnimSpeed, 0f, 2.4f);
                 }
 
                 _smoothedAnimSpeed = clampedDt > 0f
-                    ? Mathf.Lerp(_smoothedAnimSpeed, targetAnimSpeed, 1f - Mathf.Exp(-12f * clampedDt))
+                    ? Mathf.Lerp(_smoothedAnimSpeed, targetAnimSpeed, 1f - Mathf.Exp(-7.5f * clampedDt))
                     : targetAnimSpeed;
                 _hybridAnimator.speed = _smoothedAnimSpeed;
 
@@ -1373,17 +1398,27 @@ namespace Primordia.Visuals
                 tr.prevCycle = cycle;
                 tr.hasPrevCycle = true;
 
+                bool isRigidColossus = style == LocomotionStyle.Colossus;
+                if (isRigidColossus)
+                {
+                    tr.bone.localPosition = tr.restLocalPos;
+                    tr.bone.localScale = tr.restLocalScale;
+                }
+
                 // sin(cycle) = +1 en apoyo frontal, -1 en empuje trasero; cos(cycle) = +1 en mid-swing (elevacion maxima de pie)
                 float swingSin = Mathf.Sin(cycle);
                 float liftCos = Mathf.Max(0f, Mathf.Cos(cycle));
-                float tuckHipLift = liftCos * (style == LocomotionStyle.Colossus ? 6.0f : 4.0f) * groundStride;
-                float swingDeg = (-swingSin * maxLegDeg * groundStride) - tuckHipLift;
+                float effStride = (isRigidColossus && _smoothedMoveAmp < 0.06f) ? 0f : groundStride;
+                float tuckHipLift = liftCos * (isRigidColossus ? 3.5f : 4.0f) * effStride;
+                float swingDeg = (-swingSin * maxLegDeg * effStride) - tuckHipLift;
 
-                float airTuckDeg = _airborneBlend * (-Mathf.Min(22f, maxLegDeg * 0.72f)) * _aliveBlend;
-                float deathRelaxDeg = collapseFrac * (tr.sideSign * _deathCollapseSide > 0f ? -18f : 14f);
-                float targetDeg = Mathf.Clamp(swingDeg + airTuckDeg + deathRelaxDeg, -maxLegDeg * 1.15f, maxLegDeg * 1.15f);
+                float airTuckDeg = isRigidColossus ? 0f : _airborneBlend * (-Mathf.Min(22f, maxLegDeg * 0.72f)) * _aliveBlend;
+                float deathRelaxDeg = collapseFrac * (tr.sideSign * _deathCollapseSide > 0f ? -14f : 12f);
+                float legClamp = isRigidColossus ? maxLegDeg : maxLegDeg * 1.15f;
+                float targetDeg = Mathf.Clamp(swingDeg + airTuckDeg + deathRelaxDeg, -legClamp, legClamp);
 
-                tr.currentDeg = Mathf.MoveTowards(tr.currentDeg, targetDeg, maxLegStep);
+                float legStepRate = isRigidColossus ? Mathf.Max(0.8f, clampedDt * 180f) : maxLegStep;
+                tr.currentDeg = Mathf.MoveTowards(tr.currentDeg, targetDeg, legStepRate);
                 tr.bone.localRotation = Quaternion.AngleAxis(tr.currentDeg, tr.parentLocalRightAxis) * tr.restLocalRot;
 
                 float absDeg = Mathf.Abs(tr.currentDeg);
@@ -1391,12 +1426,19 @@ namespace Primordia.Visuals
 
                 if (tr.kneeBone != null)
                 {
+                    if (isRigidColossus)
+                    {
+                        tr.kneeBone.localPosition = tr.kneeRestLocalPos;
+                        tr.kneeBone.localScale = tr.kneeRestLocalScale;
+                    }
                     // La rodilla flexiona en mid-swing (liftCos) para elevar claramente el pie y se extiende (0 deg) al apoyar
+                    float kneeClamp = isRigidColossus ? maxKneeDeg : maxKneeDeg * 1.15f;
                     float targetKneeDeg = Mathf.Clamp(
-                        liftCos * maxKneeDeg * groundStride + _airborneBlend * (maxKneeDeg * 0.9f) * _aliveBlend,
+                        liftCos * maxKneeDeg * effStride + (isRigidColossus ? 0f : _airborneBlend * (maxKneeDeg * 0.9f) * _aliveBlend),
                         0f,
-                        maxKneeDeg * 1.15f);
-                    tr.kneeCurrentDeg = Mathf.MoveTowards(tr.kneeCurrentDeg, targetKneeDeg, maxKneeStep);
+                        kneeClamp);
+                    float kneeStepRate = isRigidColossus ? Mathf.Max(0.8f, clampedDt * 160f) : maxKneeStep;
+                    tr.kneeCurrentDeg = Mathf.MoveTowards(tr.kneeCurrentDeg, targetKneeDeg, kneeStepRate);
                     tr.kneeBone.localRotation = Quaternion.AngleAxis(tr.kneeCurrentDeg, tr.kneeParentLocalRightAxis) * tr.kneeRestLocalRot;
 
                     float absKnee = Mathf.Abs(tr.kneeCurrentDeg);
@@ -1571,7 +1613,9 @@ namespace Primordia.Visuals
             if (bestKnee != null)
             {
                 tr.kneeBone = bestKnee;
+                tr.kneeRestLocalPos = bestKnee.localPosition;
                 tr.kneeRestLocalRot = bestKnee.localRotation;
+                tr.kneeRestLocalScale = bestKnee.localScale;
                 tr.kneeParentLocalRightAxis = ComputeParentLocalAxis(bestKnee.parent, Vector3.right);
                 tr.kneeCurrentDeg = 0f;
             }
@@ -1612,7 +1656,9 @@ namespace Primordia.Visuals
             return new RootAxisBoneTrack
             {
                 bone = bone,
+                restLocalPos = bone.localPosition,
                 restLocalRot = bone.localRotation,
+                restLocalScale = bone.localScale,
                 parentLocalRightAxis = ComputeParentLocalAxis(bone.parent, Vector3.right),
                 parentLocalUpAxis = ComputeParentLocalAxis(bone.parent, Vector3.up),
                 parentLocalForwardAxis = ComputeParentLocalAxis(bone.parent, Vector3.forward),
@@ -1621,7 +1667,9 @@ namespace Primordia.Visuals
                 pairIndex = 0,
                 currentDeg = 0f,
                 kneeBone = null,
+                kneeRestLocalPos = Vector3.zero,
                 kneeRestLocalRot = Quaternion.identity,
+                kneeRestLocalScale = Vector3.one,
                 kneeParentLocalRightAxis = Vector3.right,
                 kneeCurrentDeg = 0f,
                 footTipBone = bone,

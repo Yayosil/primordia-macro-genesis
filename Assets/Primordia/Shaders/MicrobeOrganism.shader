@@ -120,25 +120,35 @@ Shader "Primordia/MicrobeOrganism"
                 float fresnel = pow(1.0 - ndotv, 2.2);
 
                 float boost = _PulseBoost + UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceBoost);
-                float4 instTint = float4(1, 1, 1, 1);
                 float4 tCol = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceTint);
-                if (tCol.a > 0.01) instTint = tCol;
+                float hasInstTint = step(0.01, tCol.a);
+                float3 tintRgb = lerp(_MembraneColor.rgb, tCol.rgb, hasInstTint);
 
                 float radialDist = length(IN.localPos * float3(2.2, 2.2, 1.0));
                 float coreMask = exp(-radialDist * radialDist * 6.5);
 
-                // Tinte dominante por especie + gradiente opcional en extremos de aletas (Mantarrayas)
-                float3 tintedMembrane = _MembraneColor.rgb * instTint.rgb * 0.45 + instTint.rgb * 0.88;
+                // Tinte dominante por especie sin lavado blanco cuando no hay _InstanceTint
+                float3 tintedMembrane = lerp(_MembraneColor.rgb, _MembraneColor.rgb * 0.25 + tintRgb * 0.78, hasInstTint);
                 float3 bodyTint = lerp(_MembraneColor.rgb, tintedMembrane, saturate(_TintStrength));
                 float wingGrad = smoothstep(0.10, 0.44, abs(IN.localPos.x)) * saturate(_WingTipColor.a);
                 bodyTint = lerp(bodyTint, _WingTipColor.rgb, wingGrad);
-                float3 coreCol = lerp(_CoreColor.rgb, instTint.rgb, 0.45 * saturate(_TintStrength));
+                float3 coreCol = lerp(_CoreColor.rgb, tintRgb, hasInstTint * 0.35 * saturate(_TintStrength));
                 float hdrGain = (_EmissionGain * 0.85) + boost * 0.40;
 
-                float3 color = bodyTint * (0.48 + 0.44 * ndotv);
-                color += lerp(_RimColor.rgb, instTint.rgb, 0.75 * saturate(_TintStrength) * (1.0 - wingGrad)) * fresnel * (0.72 + boost * 0.22);
+                // Sombreado tridimensional real con luz direccional principal + especular + retroiluminacion
+                Light mainLight = GetMainLight();
+                float3 L = normalize(mainLight.direction);
+                float3 H = normalize(L + V);
+                float halfLambert = saturate(dot(N, L) * 0.55 + 0.45);
+                float spec = pow(saturate(dot(N, H)), 24.0) * 0.26;
+                float backScatter = pow(saturate(dot(-L, V)), 2.5) * (1.0 - ndotv) * 0.18;
+
+                float3 color = bodyTint * (0.28 + 0.62 * halfLambert + 0.18 * ndotv)
+                    + lerp(tintRgb, float3(1.0, 1.0, 1.0), 0.45) * spec
+                    + bodyTint * backScatter;
+                color += lerp(_RimColor.rgb, tintRgb, hasInstTint * 0.65 * saturate(_TintStrength) * (1.0 - wingGrad)) * fresnel * (0.58 + boost * 0.22);
                 color += _WingTipColor.rgb * wingGrad * 0.45;
-                color += coreCol * coreMask * (hdrGain * 0.65);
+                color += coreCol * coreMask * (hdrGain * 0.52);
 
                 // Compresion suave preservando matiz (evita recortar canales por separado a blanco plano)
                 float maxHdr = max(0.75, _MaxHdr);
@@ -151,7 +161,7 @@ Shader "Primordia/MicrobeOrganism"
                 }
 
                 float coreOpacity = saturate(dot(_CoreColor.rgb, float3(1.0, 1.0, 1.0)));
-                float alpha = saturate(_MembraneColor.a * 0.88 + fresnel * 0.42 + coreMask * 0.30 * coreOpacity);
+                float alpha = saturate(_MembraneColor.a * 0.94 + fresnel * 0.35 + coreMask * 0.25 * coreOpacity);
                 color = MixFog(color, IN.fogFactor);
                 return half4(color, alpha);
             }

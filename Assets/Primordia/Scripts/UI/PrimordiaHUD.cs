@@ -56,10 +56,52 @@ namespace Primordia.UI
         {
             public TextMeshProUGUI text;
             public Vector3 worldOrigin;
+            public Vector2 screenOffset;
             public float age;
             public float duration;
             public Color baseColor;
             public bool active;
+            public bool isResourcePopup;
+            public int resourceTier;
+            public double accumulatedAmount;
+            public float lastMergedTime;
+            public int laneIndex;
+        }
+
+        private static readonly Vector2[] PopupLaneOffsets =
+        {
+            new Vector2(0f, 0f),
+            new Vector2(68f, 28f),
+            new Vector2(-68f, 28f),
+            new Vector2(44f, 58f),
+            new Vector2(-44f, 58f),
+            new Vector2(0f, 86f)
+        };
+
+        private readonly Vector3[] _abilityCornerBuf = new Vector3[4];
+
+        public int ActiveFloatingPopupCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _popups.Count; i++)
+                    if (_popups[i].active) c++;
+                return c;
+            }
+        }
+
+        public Vector2 GetFirstActivePopupOffsetDebug()
+        {
+            for (int i = 0; i < _popups.Count; i++)
+                if (_popups[i].active) return _popups[i].screenOffset;
+            return Vector2.zero;
+        }
+
+        public bool TryGetAbilityExclusionRectDebug(out float minX, out float maxY)
+        {
+            ComputeAbilityExclusionBounds(out minX, out maxY);
+            return true;
         }
 
         private class MilestoneBadgeUI
@@ -1197,7 +1239,7 @@ namespace Primordia.UI
                 float shift = edgePos.y < Screen.height * 0.5f ? 76f : -76f;
                 edgePos.y = Mathf.Clamp(edgePos.y + shift, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
+            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
 
             var indRt = compassObj.GetComponent<RectTransform>();
             indRt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1317,7 +1359,7 @@ namespace Primordia.UI
                 if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 70f)
                     edgePos.y = Mathf.Clamp(edgePos.y + 72f, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
+            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
 
             var rt = _catalyticCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1405,7 +1447,7 @@ namespace Primordia.UI
                 if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 68f)
                     edgePos.y = Mathf.Clamp(edgePos.y - 68f, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
+            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
 
             var rt = _duelCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1541,7 +1583,7 @@ namespace Primordia.UI
                 if (Vector2.Distance(edgePos, new Vector2(otherPos.x, otherPos.y)) < 68f)
                     edgePos.y = Mathf.Clamp(edgePos.y + 66f, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minY, maxY);
+            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
 
             var rt = _mutagenicCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1770,12 +1812,63 @@ namespace Primordia.UI
             }
         }
 
+        private int PickFreePopupLane(int preferredLane)
+        {
+            int count = PopupLaneOffsets.Length;
+            int start = ((preferredLane % count) + count) % count;
+            for (int step = 0; step < count; step++)
+            {
+                int cand = (start + step) % count;
+                bool occupied = false;
+                for (int i = 0; i < _popups.Count; i++)
+                {
+                    FloatingPopup fp = _popups[i];
+                    if (fp.active && fp.laneIndex == cand && fp.age < 0.52f)
+                    {
+                        occupied = true;
+                        break;
+                    }
+                }
+                if (!occupied)
+                    return cand;
+            }
+            return start;
+        }
+
         private void SpawnFloatingPopup(double amount, Vector3 worldPos, int tier)
         {
             if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.IsTransitioning) return;
             if (_popupLayer == null || _cam == null) return;
 
+            bool highFlow = EconomyManager.Instance != null && EconomyManager.Instance.IsHighFlow;
+            bool eraThree = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+            string bioTagKey = eraThree
+                ? (tier switch { 3 => "popup.tag.truffle", 2 => "popup.tag.hypha", _ => "popup.tag.spore" })
+                : (tier switch { 3 => "popup.tag.plasmid", 2 => "popup.tag.rna", _ => "popup.tag.atp" });
+            string bioTag = LocalizationManager.Get(bioTagKey);
+            float now = Time.unscaledTime;
+
+            // Agrupar/acumular recolecciones repetidas del mismo tipo dentro de una ventana corta (~0.18s)
+            for (int i = 0; i < _popups.Count; i++)
+            {
+                FloatingPopup existing = _popups[i];
+                if (!existing.active || !existing.isResourcePopup || existing.resourceTier != tier)
+                    continue;
+                if ((now - existing.lastMergedTime) <= 0.18f && existing.age < existing.duration * 0.65f)
+                {
+                    existing.accumulatedAmount += amount;
+                    existing.lastMergedTime = now;
+                    existing.age = Mathf.Min(existing.age, 0.05f);
+                    existing.worldOrigin = Vector3.Lerp(existing.worldOrigin, worldPos + Vector3.up * 0.65f, 0.35f);
+                    string mergedNum = "+" + NumberFormatter.Format(existing.accumulatedAmount) + " " + bioTag;
+                    existing.text.text = highFlow ? $"{mergedNum}!" : mergedNum;
+                    existing.text.rectTransform.localScale = Vector3.one * 1.34f;
+                    return;
+                }
+            }
+
             FloatingPopup p = null;
+            float oldestAge = -1f;
             for (int i = 0; i < _popups.Count; i++)
             {
                 if (!_popups[i].active)
@@ -1783,13 +1876,25 @@ namespace Primordia.UI
                     p = _popups[i];
                     break;
                 }
+                float ageRatio = _popups[i].age / Mathf.Max(0.01f, _popups[i].duration);
+                if (ageRatio > oldestAge)
+                {
+                    oldestAge = ageRatio;
+                    p = _popups[i];
+                }
             }
             if (p == null) return;
 
-            bool highFlow = EconomyManager.Instance != null && EconomyManager.Instance.IsHighFlow;
+            int lane = PickFreePopupLane(Mathf.Clamp(tier - 1, 0, 2));
             p.active = true;
+            p.isResourcePopup = true;
+            p.resourceTier = tier;
+            p.accumulatedAmount = amount;
+            p.lastMergedTime = now;
+            p.laneIndex = lane;
+            p.screenOffset = PopupLaneOffsets[lane];
             p.age = 0f;
-            p.duration = 0.72f;
+            p.duration = 0.76f;
             p.worldOrigin = worldPos + Vector3.up * 0.65f;
 
             Color c = tier switch
@@ -1801,11 +1906,6 @@ namespace Primordia.UI
             if (highFlow)
                 c = Color.Lerp(c, Color.white, 0.22f);
 
-            bool eraThree = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
-            string bioTagKey = eraThree
-                ? (tier switch { 3 => "popup.tag.truffle", 2 => "popup.tag.hypha", _ => "popup.tag.spore" })
-                : (tier switch { 3 => "popup.tag.plasmid", 2 => "popup.tag.rna", _ => "popup.tag.atp" });
-            string bioTag = LocalizationManager.Get(bioTagKey);
             p.baseColor = c;
             string num = "+" + NumberFormatter.Format(amount) + " " + bioTag;
             p.text.text = highFlow ? $"{num}!" : num;
@@ -1911,10 +2011,17 @@ namespace Primordia.UI
                     activeNearby++;
             }
 
+            int lane = PickFreePopupLane(3);
             p.active = true;
+            p.isResourcePopup = false;
+            p.resourceTier = -1;
+            p.accumulatedAmount = 0;
+            p.lastMergedTime = Time.unscaledTime;
+            p.laneIndex = lane;
+            p.screenOffset = PopupLaneOffsets[lane];
             p.age = 0f;
             p.duration = duration;
-            p.worldOrigin = worldPos + Vector3.up * (activeNearby * 0.55f);
+            p.worldOrigin = worldPos + Vector3.up * (activeNearby * 0.42f);
             p.baseColor = color;
             p.text.text = text;
             p.text.fontSize = fontSize;
@@ -1951,7 +2058,7 @@ namespace Primordia.UI
 
                 float punch = Mathf.Clamp01(p.age / 0.14f);
                 float scale = Mathf.Lerp(1.30f, 1.0f, punch);
-                p.text.rectTransform.position = new Vector3(screen.x, screen.y + u * 50f, 0f);
+                p.text.rectTransform.position = new Vector3(screen.x + p.screenOffset.x, screen.y + p.screenOffset.y + u * 50f, 0f);
                 p.text.rectTransform.localScale = Vector3.one * scale;
                 Color c = p.baseColor;
                 c.a = 1f - u * u;
@@ -2114,10 +2221,51 @@ namespace Primordia.UI
             CreateAbilityClusterSprites();
         }
 
-        private static void AvoidAbilityClusterCorner(ref Vector2 edgePos, float minY, float maxY)
+        private void ComputeAbilityExclusionBounds(out float exMinX, out float exMaxY)
         {
-            if (edgePos.x > Screen.width * 0.74f && edgePos.y < Screen.height * 0.30f)
-                edgePos.y = Mathf.Clamp(Screen.height * 0.32f, minY, maxY);
+            float uiScale = _canvas != null ? Mathf.Max(0.5f, _canvas.scaleFactor) : 1f;
+            exMinX = Screen.width * 0.70f;
+            exMaxY = Screen.height * 0.38f;
+
+            if (_abilityClusterRootObj == null || !_abilityClusterRootObj.activeInHierarchy)
+                return;
+
+            float padLeft = 116f * uiScale;
+            float padTop = 66f * uiScale;
+            for (int i = 0; i < _abilitySlots.Count; i++)
+            {
+                AbilitySlotUI slot = _abilitySlots[i];
+                if (slot == null || slot.rootObj == null || !slot.rootObj.activeInHierarchy || slot.rootRt == null)
+                    continue;
+
+                slot.rootRt.GetWorldCorners(_abilityCornerBuf);
+                float sMinX = Mathf.Min(_abilityCornerBuf[0].x, _abilityCornerBuf[1].x, _abilityCornerBuf[2].x, _abilityCornerBuf[3].x);
+                float sMaxY = Mathf.Max(_abilityCornerBuf[0].y, _abilityCornerBuf[1].y, _abilityCornerBuf[2].y, _abilityCornerBuf[3].y);
+                exMinX = Mathf.Min(exMinX, sMinX - padLeft);
+                exMaxY = Mathf.Max(exMaxY, sMaxY + padTop);
+            }
+        }
+
+        private void AvoidAbilityClusterCorner(ref Vector2 edgePos, float minX, float maxX, float minY, float maxY)
+        {
+            ComputeAbilityExclusionBounds(out float exMinX, out float exMaxY);
+            if (edgePos.x <= exMinX || edgePos.y >= exMaxY)
+                return;
+
+            float distToTopExit = Mathf.Max(0f, exMaxY + 12f - edgePos.y);
+            float distToLeftExit = Mathf.Max(0f, edgePos.x - (exMinX - 12f));
+
+            if (edgePos.x >= maxX - 14f || (edgePos.y > minY + 14f && distToTopExit <= distToLeftExit))
+            {
+                edgePos.y = Mathf.Clamp(exMaxY + 12f, minY, maxY);
+            }
+            else
+            {
+                edgePos.x = Mathf.Clamp(exMinX - 12f, minX, maxX);
+            }
+
+            if (edgePos.x > exMinX && edgePos.y < exMaxY)
+                edgePos.y = Mathf.Clamp(exMaxY + 12f, minY, maxY);
         }
 
         private static float SmoothStepEdge(float edge0, float edge1, float x)

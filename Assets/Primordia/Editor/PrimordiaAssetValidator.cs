@@ -107,7 +107,6 @@ namespace Primordia.Editor
 
         private static string ExtractHybridSubjectKey(string cleanName)
         {
-            if (cleanName.IndexOf("MossColossus", StringComparison.OrdinalIgnoreCase) >= 0) return "MossColossus";
             if (cleanName.IndexOf("Sovereign", StringComparison.OrdinalIgnoreCase) >= 0) return "Sovereign";
             return null;
         }
@@ -363,6 +362,7 @@ namespace Primordia.Editor
                 UnityEngine.Rendering.ShadowCastingMode firstShadowMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 int matCount = 0;
                 var boundInfo = new HashSet<string>();
+                string emissionDiag = "None";
                 for (int r = 0; r < renderers.Length; r++)
                 {
                     Renderer ren = renderers[r];
@@ -414,7 +414,13 @@ namespace Primordia.Editor
                         if (mat.GetTexture("_BaseMap") != null) boundInfo.Add("BaseMap");
                         if (mat.GetTexture("_BumpMap") != null) boundInfo.Add("NormalMap");
                         if (mat.GetTexture("_MetallicGlossMap") != null) boundInfo.Add("MetallicGlossMap");
-                        if (mat.GetTexture("_EmissionMap") != null) boundInfo.Add("EmissionMap");
+                        Texture emMap = mat.GetTexture("_EmissionMap");
+                        if (emMap != null)
+                        {
+                            boundInfo.Add("EmissionMap");
+                            Color ec = mat.GetColor("_EmissionColor");
+                            emissionDiag = $"{emMap.name}({emMap.width}x{emMap.height},HDR={ec.r:F2}/{ec.g:F2}/{ec.b:F2})";
+                        }
                     }
                 }
 
@@ -539,13 +545,14 @@ namespace Primordia.Editor
                               : (isSymbioticMite ? "Static_Ally (VisualRoot Animated)" : "ESTATICA_SIN_HUESOS (Skinned=0, Bones=0 -> Reexportar Tripo3D)"));
 
                 return string.Format(
-                    "ASSET={0} | Tris={1} [{2}] | URPLit={3} (Mats={4}, Maps={5}, NormalType={6}, Instancing={7}, Shadows={8}) | Tex1K_ASTC6x6={9} | Standalone1K_HQ={10} | Rig={11} | PrefabBounds={12:F2}x{13:F2}x{14:F2}m (rot={15} -> prefabMinY={16:F3}) | {17} | Collider={18} | Prefab={19}",
+                    "ASSET={0} | Tris={1} [{2}] | URPLit={3} (Mats={4}, Maps={5}, Em={6}, NormalType={7}, Instancing={8}, Shadows={9}) | Tex1K_ASTC6x6={10} | Standalone1K_HQ={11} | Rig={12} | PrefabBounds={13:F2}x{14:F2}x{15:F2}m (rot={16} -> prefabMinY={17:F3}) | {18} | Collider={19} | Prefab={20}",
                     cleanName,
                     totalTris,
                     budgetTag,
                     allUrpLit,
                     matCount,
                     string.Join("+", boundInfo),
+                    emissionDiag,
                     normalMarkedAsNormal,
                     allInstanced,
                     firstShadowMode,
@@ -1194,6 +1201,128 @@ namespace Primordia.Editor
             }
 
             return hasAny ? combined : new Bounds(Vector3.zero, Vector3.one);
+        }
+
+        [MenuItem("Primordia/QA/Rebake Era3 Glow & MossColossus")]
+        public static void RebakeEra3GlowAndColossus()
+        {
+            string[] targetFbxPaths =
+            {
+                "Assets/Primordia/Models/Era3/Prop_E3_GiantMushroom_01/Prop_E3_GiantMushroom_01.fbx",
+                "Assets/Primordia/Models/Era3/Prop_E3_MushroomCluster_01/Prop_E3_MushroomCluster_01.fbx",
+                "Assets/Primordia/Models/Era3/Prop_E3_MossyRootArch_01/Prop_E3_MossyRootArch_01.fbx",
+                "Assets/Primordia/Models/Era3/Prop_E3_MotherNode_01/Prop_E3_MotherNode_01.fbx",
+                "Assets/Primordia/Models/Era3/Prop_E3_MutagenicRelic_01/Prop_E3_MutagenicRelic_01.fbx",
+                "Assets/Primordia/Models/Era3/Prop_E3_AmberResin_01/Prop_E3_AmberResin_01.fbx",
+                "Assets/Primordia/Models/Era3/Prop_E3_SporePod_01/Prop_E3_SporePod_01.fbx",
+                "Assets/Primordia/Models/Era3/Pickup_E3_SporeCluster_01/Pickup_E3_SporeCluster_01.fbx",
+                "Assets/Primordia/Models/Era3/Pickup_E3_AmberDrop_01/Pickup_E3_AmberDrop_01.fbx",
+                "Assets/Primordia/Models/Era3/Pickup_E3_TruffleBulb_01/Pickup_E3_TruffleBulb_01.fbx",
+                "Assets/Primordia/Models/Era3/Char_E3_SymbioticMite_01/Char_E3_SymbioticMite_01.fbx",
+                "Assets/Primordia/Models/Era3/Char_E3_Sovereign_01/Char_E3_Sovereign_01.fbx",
+                "Assets/Primordia/Models/Era3/Animations/Char_E3_Sovereign_Walk/Char_E3_Sovereign_Walk.fbx"
+            };
+
+            string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? string.Empty;
+            int bakedCount = 0;
+            for (int i = 0; i < targetFbxPaths.Length; i++)
+            {
+                string fbx = targetFbxPaths[i];
+                if (!File.Exists(Path.Combine(projectRoot, fbx.Replace('/', Path.DirectorySeparatorChar))))
+                {
+                    Debug.LogWarning($"[RebakeEra3] Skipping missing FBX: {fbx}");
+                    continue;
+                }
+                string modelDir = Path.GetDirectoryName(fbx)?.Replace('\\', '/') ?? Era3ModelsRoot;
+                string fullDir = Path.Combine(projectRoot, modelDir.Replace('/', Path.DirectorySeparatorChar));
+                if (Directory.Exists(fullDir))
+                {
+                    string[] oldMasks = Directory.GetFiles(fullDir, "*_EmissionMask.png", SearchOption.AllDirectories);
+                    for (int m = 0; m < oldMasks.Length; m++)
+                        AssetDatabase.DeleteAsset(ToAssetPath(projectRoot, oldMasks[m]));
+                }
+                Material mat = PrimordiaModelPostprocessor.ConfigureAndBindUrpMaterials(fbx);
+                if (mat != null)
+                {
+                    Texture em = mat.GetTexture("_EmissionMap");
+                    Color ec = mat.GetColor("_EmissionColor");
+                    Debug.Log($"[RebakeEra3] Material OK: {fbx} -> mat={mat.name}, emMap={(em != null ? em.name : "NULL")}, emCol={ec}, instancing={mat.enableInstancing}");
+                    bakedCount++;
+                }
+            }
+
+            // Reconstruir Char_E3_MossColossus_01.prefab sin AC_E3_MossColossus
+            string baseColFbx = "Assets/Primordia/Models/Era3/Char_E3_MossColossus_01/Char_E3_MossColossus_01.fbx";
+            string colPrefabPath = $"{Era3PrefabsRoot}/Char_E3_MossColossus_01.prefab";
+            bool baseHasBones = false;
+            int baseBoneCount = 0;
+            GameObject baseColAsset = AssetDatabase.LoadAssetAtPath<GameObject>(baseColFbx);
+            if (baseColAsset != null)
+            {
+                var baseSmrs = baseColAsset.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                for (int s = 0; s < baseSmrs.Length; s++)
+                {
+                    if (baseSmrs[s] != null && baseSmrs[s].bones != null && baseSmrs[s].bones.Length > 0)
+                    {
+                        baseHasBones = true;
+                        baseBoneCount += baseSmrs[s].bones.Length;
+                    }
+                }
+            }
+
+            GameObject root = PrefabUtility.LoadPrefabContents(colPrefabPath);
+            try
+            {
+                if (baseHasBones && baseColAsset != null)
+                {
+                    Transform oldVis = root.transform.Find("Visual");
+                    Vector3 oldPos = oldVis != null ? oldVis.localPosition : Vector3.zero;
+                    Quaternion oldRot = oldVis != null ? oldVis.localRotation : Quaternion.identity;
+                    Vector3 oldScale = oldVis != null ? oldVis.localScale : Vector3.one;
+                    if (oldVis != null)
+                        UnityEngine.Object.DestroyImmediate(oldVis.gameObject);
+
+                    GameObject newVis = (GameObject)PrefabUtility.InstantiatePrefab(baseColAsset, root.transform);
+                    newVis.name = "Visual";
+                    newVis.transform.localPosition = oldPos;
+                    newVis.transform.localRotation = oldRot;
+                    newVis.transform.localScale = oldScale;
+                }
+
+                // Desconectar/deshabilitar cualquier Animator y AC_E3_MossColossus
+                var animators = root.GetComponentsInChildren<Animator>(true);
+                for (int a = 0; a < animators.Length; a++)
+                {
+                    if (animators[a] == null) continue;
+                    animators[a].runtimeAnimatorController = null;
+                    animators[a].enabled = false;
+                    if (!PrefabUtility.IsPartOfPrefabInstance(animators[a]))
+                        UnityEngine.Object.DestroyImmediate(animators[a]);
+                }
+
+                int totalBones = 0;
+                var smrs = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                for (int s = 0; s < smrs.Length; s++)
+                {
+                    if (smrs[s] == null) continue;
+                    smrs[s].updateWhenOffscreen = true;
+                    if (smrs[s].bones != null) totalBones += smrs[s].bones.Length;
+                }
+
+                var loco = root.GetComponent<ProceduralRigLocomotion>();
+                if (loco == null) loco = root.AddComponent<ProceduralRigLocomotion>();
+                loco.ConfigureStyle(ProceduralRigLocomotion.LocomotionStyle.Colossus);
+
+                PrefabUtility.SaveAsPrefabAsset(root, colPrefabPath);
+                Debug.Log($"[RebakeEra3] MossColossus rebuilt cleanly: src={(baseHasBones ? "BaseFBX" : "WalkFBX_BindPose")}, baseBones={baseBoneCount}, prefabBones={totalBones}, AC_disconnected=True, bakedMaterials={bakedCount}");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
         }
 
         private static string ToAssetPath(string projectRoot, string fullPath)

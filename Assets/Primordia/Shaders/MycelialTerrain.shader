@@ -20,7 +20,7 @@ Shader "Primordia/MycelialTerrain"
         _BarrenColor ("Barren Soil Tint", Color) = (0.62, 0.50, 0.36, 1)
         _EarthColor ("Moist Organic Loam Tint", Color) = (0.56, 0.45, 0.31, 1)
         _MossColor ("Living Mycelial Moss Tint", Color) = (0.34, 0.54, 0.25, 1)
-        _VeinGlowColor ("Subterranean Vein Glow", Color) = (0.16, 0.86, 0.62, 1)
+        _VeinGlowColor ("Subterranean Vein Glow", Color) = (0.12, 0.78, 1.00, 1)
         _AmberCrackColor ("Amber Cracked Veins", Color) = (0.88, 0.58, 0.18, 1)
         _AcidMudColor ("Sterile Acid Mud Tint", Color) = (0.58, 0.62, 0.20, 1)
         _AcidCrustColor ("Sterile Acid Crust Tint", Color) = (0.76, 0.78, 0.60, 1)
@@ -232,15 +232,15 @@ Shader "Primordia/MycelialTerrain"
                 return float4(edgeD, cellId, edgeDir.x, edgeDir.y);
             }
 
-            float DistPointToSegSq(float2 p, float2 a, float2 b)
+            float2 DistAndTPointToSeg(float2 p, float2 a, float2 b)
             {
                 float2 ab = b - a;
                 float lenSq = dot(ab, ab);
-                if (lenSq < 1e-4) return dot(p - a, p - a);
+                if (lenSq < 1e-4) return float2(dot(p - a, p - a), 0.0);
                 float t = saturate(dot(p - a, ab) / lenSq);
                 float2 proj = a + ab * t;
                 float2 d = p - proj;
-                return dot(d, d);
+                return float2(dot(d, d), t);
             }
 
             // Dual-scale anti-tiling sampling preservando 100% del microrrelieve normal (estilo UDN)
@@ -455,23 +455,6 @@ Shader "Primordia/MycelialTerrain"
                 roughness = lerp(roughness, 0.24, puddleMask * 0.62);
                 nTS = normalize(lerp(nTS, float3(0.0, 0.0, 1.0), puddleMask * 0.28));
 
-                // Humedad sutil y brillo tenue en el suelo inmediato bajo filamentos micorrizicos activos
-                float veinUnderGlow = 0.0;
-                if (_PrimordiaActiveVeinCount > 0 && dist < 46.0)
-                {
-                    float2 veinWp = wp + (float2(fineNoise, macroNoise) - 0.5) * 0.32;
-                    int segCount = min(_PrimordiaActiveVeinCount, 24);
-                    for (int vi = 0; vi < segCount; vi++)
-                    {
-                        float4 seg = _PrimordiaActiveVeinSegs[vi];
-                        float d2 = DistPointToSegSq(veinWp, seg.xy, seg.zw);
-                        float g = exp(-d2 * 1.45) * _PrimordiaActiveVeinPowers[vi];
-                        veinUnderGlow = max(veinUnderGlow, g);
-                    }
-                }
-                surfaceAlbedo = lerp(surfaceAlbedo, surfaceAlbedo * float3(0.80, 0.90, 0.85), veinUnderGlow * 0.28);
-                roughness = lerp(roughness, 0.18, veinUnderGlow * 0.62);
-
                 float3 N = TerrainTangentToWorld(nTS, geoN);
                 float3 viewVec = _WorldSpaceCameraPos - IN.positionWS;
                 float3 V = normalize(viewVec);
@@ -499,23 +482,11 @@ Shader "Primordia/MycelialTerrain"
 
                 // Conversion acotada Roughness -> Smoothness (0.18..0.82) para humedad natural en suelo y charcos acidos
                 float baseSmooth = clamp(1.0 - roughness, 0.18, 0.78);
-                float smoothness = clamp(baseSmooth + puddleMask * 0.16 + acidPoolMask * wAcid * 0.12 + veinUnderGlow * 0.14, 0.18, 0.82);
+                float smoothness = clamp(baseSmooth + puddleMask * 0.16 + acidPoolMask * wAcid * 0.12, 0.18, 0.82);
                 float specPow = lerp(12.0, 82.0, smoothness);
                 float specStrength = lerp(0.04, 0.30, smoothness);
                 float spec = pow(max(0.0, dot(N, H)), specPow) * specStrength * atten * directAO;
                 lit += mainLight.color * spec;
-
-                // Venas micorrizicas tenues y brillo humedo bajo filamentos activos
-                float crackPattern = abs(vnoise(wp * 0.24) - 0.5) * 2.0;
-                float veinLine = smoothstep(0.075, 0.015, crackPattern) * (1.0 - ashZone) * (1.0 - acidBand * 0.85);
-                float pulse = 0.5 + 0.5 * sin(_Time.y * 2.1 + dist * 0.28);
-                float3 veinCol = lerp(_AmberCrackColor.rgb, _VeinGlowColor.rgb, 0.45 + 0.35 * pulse);
-                lit += veinCol * (veinLine * (0.06 + lifeFactor * 0.36)) * indirectAO;
-                if (veinUnderGlow > 0.001)
-                {
-                    lit += lerp(_AmberCrackColor.rgb, _VeinGlowColor.rgb, 0.55 + 0.30 * pulse)
-                        * (veinUnderGlow * (0.06 + 0.09 * (1.0 - soilH))) * indirectAO;
-                }
 
                 // Hervor contenido estrictamente dentro de las grietas profundas del Suelo Acido (sin lavado pastel plano)
                 if (wAcid > 0.005)

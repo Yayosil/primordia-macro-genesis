@@ -141,6 +141,10 @@ namespace Primordia.Scales
         private ParticleSystem _airSporeVolume;
         private Material _airSporeMat;
         private Texture2D _airSporeTex;
+        private ParticleSystem _neonSporeFireflies;
+        private Material _neonSporeMat;
+        private float _neonNodeEmitTimer;
+        private bool _neonSporeFirefliesInstalled;
         private Material _backdropRingMat;
         private Material _backdropDomeMat;
         private Mesh _backdropDomeMesh;
@@ -160,6 +164,35 @@ namespace Primordia.Scales
         private Color _lastFogColorApplied = new Color(-1f, -1f, -1f, -1f);
         private float _lastAppliedFernScale = -1f;
         private readonly bool[] _dormantNodePainted = new bool[16];
+
+        private sealed class MushroomOcclusionEntry
+        {
+            public Transform rootTf;
+            public Transform visualTf;
+            public Vector3 baseVisualLocalPos;
+            public Vector3 baseVisualLocalScale;
+            public Vector3 capWorldCenter;
+            public float capRadius;
+            public int interactivePropIndex;
+            public float occlude01;
+            public bool wasOccluded;
+        }
+
+        private readonly List<MushroomOcclusionEntry> _giantMushroomOccluders = new List<MushroomOcclusionEntry>(64);
+        private Camera _cachedMainCam;
+
+        public ParticleSystem NeonSporeFirefliesDebug => _neonSporeFireflies;
+        public int GiantMushroomOccluderCount => _giantMushroomOccluders.Count;
+        public int ActiveOccludedMushroomCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _giantMushroomOccluders.Count; i++)
+                    if (_giantMushroomOccluders[i].occlude01 > 0.08f) c++;
+                return c;
+            }
+        }
 
         public int PbrGiantMushroomsCount { get; private set; }
         public int PbrRootArchesCount { get; private set; }
@@ -281,6 +314,7 @@ namespace Primordia.Scales
             if (_footstepDustTex != null) Destroy(_footstepDustTex);
             if (_airSporeMat != null) Destroy(_airSporeMat);
             if (_airSporeTex != null) Destroy(_airSporeTex);
+            if (_neonSporeMat != null) Destroy(_neonSporeMat);
             if (_backdropRingMat != null) Destroy(_backdropRingMat);
             if (_backdropDomeMat != null) Destroy(_backdropDomeMat);
             if (_backdropDomeMesh != null) Destroy(_backdropDomeMesh);
@@ -298,6 +332,7 @@ namespace Primordia.Scales
             EnsurePbrBiomePropsIntegrated();
             EnsureEraBackdropInstalled();
             EnsureAtmosphericSporeVolume();
+            EnsureNeonSporeFireflies();
             RefreshVeinVisuals();
         }
 
@@ -326,6 +361,7 @@ namespace Primordia.Scales
 
             float groundBaseY = Config != null ? Config.playPlaneHeight : 0.25f;
             _interactiveProps.Clear();
+            _giantMushroomOccluders.Clear();
             _staticRockObstacles.Clear();
             var rng = new System.Random(30329);
 
@@ -382,15 +418,6 @@ namespace Primordia.Scales
                     inst.transform.localScale = Vector3.one * uniformScale;
                     EnableRealShadows(inst, castShadows: true);
 
-                    var rockMpb = new MaterialPropertyBlock();
-                    rockMpb.SetColor("_BaseColor", new Color(0.46f, 0.48f, 0.50f, 1f));
-                    MeshRenderer[] rockMrs = inst.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int rm = 0; rm < rockMrs.Length; rm++)
-                    {
-                        if (rockMrs[rm] != null)
-                            rockMrs[rm].SetPropertyBlock(rockMpb);
-                    }
-
                     Bounds wb = ComputeCombinedRendererBounds(inst);
                     ComputeUpperCapCenterAndRadius(inst, wb, out Vector2 capCenterXZ, out float capR);
                     int capIdx = mushroomCaps.Count;
@@ -402,6 +429,7 @@ namespace Primordia.Scales
                         isActive = true
                     });
                     Vector3 stemObs = new Vector3(lp.x, lp.z, Mathf.Clamp(capR * 0.34f, 0.55f, 0.95f));
+                    int propIdx = _interactiveProps.Count;
                     _interactiveProps.Add(new InteractivePropEntry
                     {
                         kind = Era3PropKind.GiantMushroom,
@@ -418,6 +446,7 @@ namespace Primordia.Scales
                         hasObstacleA = true,
                         obstacleA = stemObs
                     });
+                    RegisterGiantMushroomOccluder(inst, wb, capR, propIdx);
                     PbrGiantMushroomsCount++;
                 }
             }
@@ -459,15 +488,6 @@ namespace Primordia.Scales
                     inst.transform.localRotation = slopeTilt * yawRot;
                     inst.transform.localScale = Vector3.one * uniformScale;
                     EnableRealShadows(inst, castShadows: true);
-
-                    var rockMpb = new MaterialPropertyBlock();
-                    rockMpb.SetColor("_BaseColor", new Color(0.46f, 0.48f, 0.50f, 1f));
-                    MeshRenderer[] rockMrs = inst.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int rm = 0; rm < rockMrs.Length; rm++)
-                    {
-                        if (rockMrs[rm] != null)
-                            rockMrs[rm].SetPropertyBlock(rockMpb);
-                    }
 
                     Bounds wb = ComputeCombinedRendererBounds(inst);
                     Vector3 fwd = inst.transform.forward;
@@ -558,15 +578,6 @@ namespace Primordia.Scales
                     inst.transform.localRotation = Quaternion.LookRotation(dir, Vector3.up);
                     inst.transform.localScale = Vector3.one * uniformScale;
                     EnableRealShadows(inst, castShadows: true);
-
-                    var rockMpb = new MaterialPropertyBlock();
-                    rockMpb.SetColor("_BaseColor", new Color(0.46f, 0.48f, 0.50f, 1f));
-                    MeshRenderer[] rockMrs = inst.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int rm = 0; rm < rockMrs.Length; rm++)
-                    {
-                        if (rockMrs[rm] != null)
-                            rockMrs[rm].SetPropertyBlock(rockMpb);
-                    }
 
                     // Leer posiciones reales de PillarCollider_L/R del prefab para dejar paso central libre
                     Transform pLCol = inst.transform.Find("PillarCollider_L");
@@ -694,35 +705,37 @@ namespace Primordia.Scales
                     inst.transform.localScale = Vector3.one * uniformScale;
                     EnableRealShadows(inst, castShadows: true);
 
-                    var rockMpb = new MaterialPropertyBlock();
-                    rockMpb.SetColor("_BaseColor", new Color(0.46f, 0.48f, 0.50f, 1f));
-                    MeshRenderer[] rockMrs = inst.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int rm = 0; rm < rockMrs.Length; rm++)
-                    {
-                        if (rockMrs[rm] != null)
-                            rockMrs[rm].SetPropertyBlock(rockMpb);
-                    }
-
                     Collider[] cols = inst.GetComponentsInChildren<Collider>(true);
                     for (int c = 0; c < cols.Length; c++)
                         if (cols[c] != null) Destroy(cols[c]);
 
                     MeshRenderer[] mrs = inst.GetComponentsInChildren<MeshRenderer>(true);
-                    if (_motherNodeRuntimeMat == null && mrs.Length > 0 && mrs[0] != null && mrs[0].sharedMaterial != null)
+                    bool hasBakedEmissive = mrs.Length > 0 && mrs[0] != null && mrs[0].sharedMaterial != null
+                        && mrs[0].sharedMaterial.GetTexture("_EmissionMap") != null
+                        && mrs[0].sharedMaterial.IsKeywordEnabled("_EMISSION");
+                    if (hasBakedEmissive)
                     {
-                        _motherNodeRuntimeMat = new Material(mrs[0].sharedMaterial) { enableInstancing = true };
-                        Texture emMap = _motherNodeRuntimeMat.GetTexture("_EmissionMap");
-                        if (emMap == null)
-                            emMap = _motherNodeRuntimeMat.GetTexture("_BaseMap");
-                        if (emMap != null)
-                            _motherNodeRuntimeMat.SetTexture("_EmissionMap", emMap);
-                        _motherNodeRuntimeMat.SetColor("_EmissionColor", new Color(0.05f, 0.14f, 0.11f, 1f));
-                        _motherNodeRuntimeMat.EnableKeyword("_EMISSION");
+                        if (!mrs[0].sharedMaterial.enableInstancing)
+                            mrs[0].sharedMaterial.enableInstancing = true;
                     }
-                    if (_motherNodeRuntimeMat != null)
+                    else
                     {
-                        for (int m = 0; m < mrs.Length; m++)
-                            if (mrs[m] != null) mrs[m].sharedMaterial = _motherNodeRuntimeMat;
+                        if (_motherNodeRuntimeMat == null && mrs.Length > 0 && mrs[0] != null && mrs[0].sharedMaterial != null)
+                        {
+                            _motherNodeRuntimeMat = new Material(mrs[0].sharedMaterial) { enableInstancing = true };
+                            Texture emMap = _motherNodeRuntimeMat.GetTexture("_EmissionMap");
+                            if (emMap == null)
+                                emMap = _motherNodeRuntimeMat.GetTexture("_BaseMap");
+                            if (emMap != null)
+                                _motherNodeRuntimeMat.SetTexture("_EmissionMap", emMap);
+                            _motherNodeRuntimeMat.SetColor("_EmissionColor", new Color(0.18f, 0.42f, 0.56f, 1f));
+                            _motherNodeRuntimeMat.EnableKeyword("_EMISSION");
+                        }
+                        if (_motherNodeRuntimeMat != null)
+                        {
+                            for (int m = 0; m < mrs.Length; m++)
+                                if (mrs[m] != null) mrs[m].sharedMaterial = _motherNodeRuntimeMat;
+                        }
                     }
                     _pbrMotherNodeRenderers.Add(mrs);
                     PbrMotherNodesCount++;
@@ -757,7 +770,7 @@ namespace Primordia.Scales
                     EnableRealShadows(inst, castShadows: true);
 
                     var rockMpb = new MaterialPropertyBlock();
-                    rockMpb.SetColor("_BaseColor", new Color(0.46f, 0.48f, 0.50f, 1f));
+                    rockMpb.SetColor("_BaseColor", new Color(0.58f, 0.60f, 0.63f, 1f));
                     MeshRenderer[] rockMrs = inst.GetComponentsInChildren<MeshRenderer>(true);
                     for (int rm = 0; rm < rockMrs.Length; rm++)
                     {
@@ -778,6 +791,7 @@ namespace Primordia.Scales
             transform.localScale = savedRigScale;
             EnsureEraBackdropInstalled();
             EnsureAtmosphericSporeVolume();
+            EnsureNeonSporeFireflies();
         }
 
         private static readonly Color[] DesaturatedFernTints =
@@ -1139,6 +1153,12 @@ namespace Primordia.Scales
 
             // Actualizar brillo pulsante en nodos madre y venas
             UpdateNodeGlowVisuals();
+
+            // Actualizar esporas/luciernagas azul neon alrededor del jugador y nodos madre despiertos
+            UpdateNeonSporeFireflies(dt, pPos);
+
+            // Encogimiento suave de VisualRoot en hongos gigantes que obstruyan la camara en primer plano (sin mover colliders)
+            UpdateGiantMushroomCameraOcclusion(dt, pPos);
         }
 
         public void EnsureExtendedTerrainMesh()
@@ -1429,6 +1449,8 @@ namespace Primordia.Scales
                         mrs[m].receiveShadows = false;
                         mrs[m].SetPropertyBlock(mpb);
                     }
+                    if (!useArch)
+                        RegisterGiantMushroomOccluder(inst, ComputeCombinedRendererBounds(inst), 1.6f * scaleMult, -1);
                     BackdropSilhouetteCount++;
                 }
 
@@ -1546,6 +1568,8 @@ namespace Primordia.Scales
                             mrs[m].SetPropertyBlock(mpb);
                         }
                     }
+                    if (srcPrefab == reg.propGiantMushroom)
+                        RegisterGiantMushroomOccluder(inst, ComputeCombinedRendererBounds(inst), 1.55f * scaleMult, -1);
                     TransitionFringeCount++;
                 }
             }
@@ -1754,6 +1778,248 @@ namespace Primordia.Scales
                 pr.sharedMaterial = _airSporeMat;
 
             _airSporeVolume.Play();
+        }
+
+        public void EnsureNeonSporeFireflies()
+        {
+            if (_neonSporeFirefliesInstalled && _neonSporeFireflies != null)
+                return;
+            _neonSporeFirefliesInstalled = true;
+
+            if (_airSporeTex == null)
+            {
+                const int sz = 64;
+                _airSporeTex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+                float half = (sz - 1) * 0.5f;
+                for (int y = 0; y < sz; y++)
+                {
+                    for (int x = 0; x < sz; x++)
+                    {
+                        float nx = (x - half) / half;
+                        float ny = (y - half) / half;
+                        float r2 = nx * nx + ny * ny;
+                        float a = r2 < 1f ? Mathf.Exp(-3.8f * r2) * (1f - r2) : 0f;
+                        _airSporeTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                    }
+                }
+                _airSporeTex.Apply(false, true);
+            }
+
+            if (_neonSporeMat == null)
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+                if (sh != null)
+                {
+                    _neonSporeMat = new Material(sh);
+                    _neonSporeMat.SetTexture("_BaseMap", _airSporeTex);
+                    _neonSporeMat.SetColor("_BaseColor", new Color(1.45f, 1.45f, 1.45f, 1f));
+                    _neonSporeMat.SetFloat("_Surface", 1f);
+                    _neonSporeMat.SetFloat("_Blend", 2f);
+                    _neonSporeMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    _neonSporeMat.SetInt("_DstBlend", (int)BlendMode.One);
+                    _neonSporeMat.SetInt("_ZWrite", 0);
+                    _neonSporeMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _neonSporeMat.renderQueue = 3025;
+                }
+            }
+
+            var go = new GameObject("__Era3NeonSporeFireflies");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, 1.15f, 0f);
+            _neonSporeFireflies = go.AddComponent<ParticleSystem>();
+
+            var main = _neonSporeFireflies.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.prewarm = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 52;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(4.0f, 6.8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.06f, 0.20f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.11f, 0.24f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(0.157f, 0.847f, 1.0f, 0.82f),
+                new Color(0.094f, 0.596f, 1.0f, 0.72f));
+
+            var em = _neonSporeFireflies.emission;
+            em.enabled = true;
+            em.rateOverTime = 7.5f;
+
+            var shape = _neonSporeFireflies.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(28f, 1.4f, 28f);
+
+            var vel = _neonSporeFireflies.velocityOverLifetime;
+            vel.enabled = true;
+            vel.x = 0f;
+            vel.y = 0.16f;
+            vel.z = 0f;
+
+            var noise = _neonSporeFireflies.noise;
+            noise.enabled = true;
+            noise.strength = 0.28f;
+            noise.frequency = 0.35f;
+
+            var colLife = _neonSporeFireflies.colorOverLifetime;
+            colLife.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.22f), new GradientAlphaKey(0.68f, 0.74f), new GradientAlphaKey(0f, 1f) });
+            colLife.color = new ParticleSystem.MinMaxGradient(grad);
+
+            var pr = go.GetComponent<ParticleSystemRenderer>();
+            if (pr != null)
+            {
+                pr.shadowCastingMode = ShadowCastingMode.Off;
+                pr.receiveShadows = false;
+                if (_neonSporeMat != null)
+                    pr.sharedMaterial = _neonSporeMat;
+            }
+
+            _neonSporeFireflies.Play();
+        }
+
+        private void UpdateNeonSporeFireflies(float dt, Vector3 playerPos)
+        {
+            if (_neonSporeFireflies == null) return;
+
+            if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+                _cachedMainCam = Camera.main;
+
+            Vector3 followPos = playerPos.sqrMagnitude < 4000000f
+                ? playerPos
+                : (_cachedMainCam != null ? _cachedMainCam.transform.position : Vector3.zero);
+            float groundBaseY = Config != null ? Config.playPlaneHeight : 0.70f;
+            float gy = groundBaseY + TerrainRelief.SampleHeight(followPos.x, followPos.z) + 1.05f;
+            _neonSporeFireflies.transform.position = new Vector3(followPos.x, gy, followPos.z);
+
+            if (motherNodes.Count == 0 || _neonSporeFireflies.particleCount >= 48)
+                return;
+
+            _neonNodeEmitTimer -= dt;
+            if (_neonNodeEmitTimer > 0f)
+                return;
+            _neonNodeEmitTimer = 0.42f;
+
+            int startIdx = UnityEngine.Random.Range(0, motherNodes.Count);
+            for (int k = 0; k < motherNodes.Count; k++)
+            {
+                int idx = (startIdx + k) % motherNodes.Count;
+                MotherNodeData node = motherNodes[idx];
+                if (node == null || !node.awake) continue;
+
+                float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float rad = UnityEngine.Random.Range(0.45f, 2.25f);
+                Vector3 emitPos = node.position + new Vector3(Mathf.Cos(ang) * rad, UnityEngine.Random.Range(0.35f, 1.35f), Mathf.Sin(ang) * rad);
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = emitPos,
+                    velocity = new Vector3(Mathf.Cos(ang + 1.2f) * 0.14f, UnityEngine.Random.Range(0.28f, 0.52f), Mathf.Sin(ang + 1.2f) * 0.14f),
+                    startSize = UnityEngine.Random.Range(0.14f, 0.25f),
+                    startLifetime = UnityEngine.Random.Range(3.6f, 5.4f),
+                    startColor = Color.Lerp(
+                        new Color(0.157f, 0.847f, 1.0f, 0.88f),
+                        new Color(0.094f, 0.596f, 1.0f, 0.78f),
+                        UnityEngine.Random.value)
+                };
+                _neonSporeFireflies.Emit(ep, 1);
+                break;
+            }
+        }
+
+        private void RegisterGiantMushroomOccluder(GameObject inst, Bounds worldBounds, float capRadius, int interactivePropIndex)
+        {
+            if (inst == null) return;
+            Transform visualTf = inst.transform.Find("Visual");
+            if (visualTf == null)
+            {
+                if (inst.GetComponentInChildren<Collider>(true) != null)
+                    return;
+                visualTf = inst.transform;
+            }
+
+            Vector3 capCenter = new Vector3(worldBounds.center.x, worldBounds.min.y + worldBounds.size.y * 0.68f, worldBounds.center.z);
+            _giantMushroomOccluders.Add(new MushroomOcclusionEntry
+            {
+                rootTf = inst.transform,
+                visualTf = visualTf,
+                baseVisualLocalPos = visualTf.localPosition,
+                baseVisualLocalScale = visualTf.localScale,
+                capWorldCenter = capCenter,
+                capRadius = Mathf.Max(1.1f, capRadius),
+                interactivePropIndex = interactivePropIndex
+            });
+        }
+
+        private void UpdateGiantMushroomCameraOcclusion(float dt, Vector3 playerPos)
+        {
+            if (_giantMushroomOccluders.Count == 0) return;
+            if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+                _cachedMainCam = Camera.main;
+            if (_cachedMainCam == null) return;
+
+            Vector3 camPos = _cachedMainCam.transform.position;
+            Vector3 targetPos = playerPos.sqrMagnitude < 4000000f
+                ? playerPos + Vector3.up * 0.9f
+                : Vector3.up * 0.9f;
+            Vector3 ab = targetPos - camPos;
+            float abLenSq = Mathf.Max(0.01f, ab.sqrMagnitude);
+            float invAbLenSq = 1f / abLenSq;
+            float maxCheckSq = abLenSq + 36f;
+
+            for (int i = 0; i < _giantMushroomOccluders.Count; i++)
+            {
+                MushroomOcclusionEntry entry = _giantMushroomOccluders[i];
+                if (entry.visualTf == null || entry.rootTf == null || !entry.rootTf.gameObject.activeInHierarchy)
+                    continue;
+
+                if (entry.interactivePropIndex >= 0 && entry.interactivePropIndex < _interactiveProps.Count)
+                {
+                    if (_interactiveProps[entry.interactivePropIndex].state != Era3PropState.Intact)
+                    {
+                        entry.occlude01 = 0f;
+                        entry.wasOccluded = false;
+                        continue;
+                    }
+                }
+
+                Vector3 ap = entry.capWorldCenter - camPos;
+                float camDistSq = ap.sqrMagnitude;
+                float targetHide = 0f;
+
+                if (camDistSq <= maxCheckSq)
+                {
+                    float nearLensR = entry.capRadius + 2.6f;
+                    if (camDistSq <= nearLensR * nearLensR)
+                    {
+                        targetHide = 1f;
+                    }
+                    else
+                    {
+                        float tProj = Vector3.Dot(ap, ab) * invAbLenSq;
+                        if (tProj >= 0f && tProj <= 0.95f)
+                        {
+                            Vector3 closest = camPos + ab * tProj;
+                            float distToSegSq = (entry.capWorldCenter - closest).sqrMagnitude;
+                            float coneR = entry.capRadius + Mathf.Lerp(2.15f, 0.55f, tProj);
+                            if (distToSegSq <= coneR * coneR)
+                                targetHide = 1f;
+                        }
+                    }
+                }
+
+                entry.occlude01 = Mathf.MoveTowards(entry.occlude01, targetHide, dt * 8.5f);
+                if (entry.occlude01 > 0.001f || entry.wasOccluded)
+                {
+                    float s = Mathf.Lerp(1f, 0.16f, entry.occlude01);
+                    entry.visualTf.localScale = entry.baseVisualLocalScale * s;
+                    entry.visualTf.localPosition = entry.baseVisualLocalPos + new Vector3(0f, -1.35f * entry.occlude01, 0f);
+                    entry.wasOccluded = entry.occlude01 > 0.001f;
+                }
+            }
         }
 
         private static readonly List<Vector3> _sharedActorBuffer = new List<Vector3>(4);
@@ -2328,48 +2594,10 @@ namespace Primordia.Scales
 
         private void RefreshVeinVisuals()
         {
-            int activeCount = 0;
-            if (_veinBaseWidths == null || _veinBaseWidths.Length < veinSegments.Count * 4)
-                _veinBaseWidths = new float[Mathf.Max(16, veinSegments.Count * 4)];
-
             for (int i = 0; i < veinSegments.Count; i++)
             {
                 VeinSegmentData seg = veinSegments[i];
                 bool lit = IsVeinLit(seg);
-                bool both = lit && motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake;
-
-                if (lit && activeCount < _activeVeinSegs.Length)
-                {
-                    float power = both ? 1.0f : 0.65f;
-                    LineRenderer mainFil = (seg.filaments != null && seg.filaments.Length > 0) ? seg.filaments[0] : null;
-                    if (mainFil != null && mainFil.positionCount >= 3 && activeCount + 1 < _activeVeinSegs.Length)
-                    {
-                        int midIdx = mainFil.positionCount / 2;
-                        Vector3 p0 = mainFil.GetPosition(0);
-                        Vector3 pm = mainFil.GetPosition(midIdx);
-                        Vector3 p1 = mainFil.GetPosition(mainFil.positionCount - 1);
-                        if (!mainFil.useWorldSpace)
-                        {
-                            p0 = mainFil.transform.TransformPoint(p0);
-                            pm = mainFil.transform.TransformPoint(pm);
-                            p1 = mainFil.transform.TransformPoint(p1);
-                        }
-                        _activeVeinSegs[activeCount] = new Vector4(p0.x, p0.z, pm.x, pm.z);
-                        _activeVeinPowers[activeCount] = power;
-                        activeCount++;
-                        _activeVeinSegs[activeCount] = new Vector4(pm.x, pm.z, p1.x, p1.z);
-                        _activeVeinPowers[activeCount] = power;
-                        activeCount++;
-                    }
-                    else
-                    {
-                        Vector3 a = motherNodes[seg.nodeFrom].position;
-                        Vector3 b = motherNodes[seg.nodeTo].position;
-                        _activeVeinSegs[activeCount] = new Vector4(a.x, a.z, b.x, b.z);
-                        _activeVeinPowers[activeCount] = power;
-                        activeCount++;
-                    }
-                }
 
                 if (seg.filaments != null)
                 {
@@ -2377,40 +2605,16 @@ namespace Primordia.Scales
                     {
                         LineRenderer lr = seg.filaments[f];
                         if (lr == null) continue;
-                        // Venas organicas embebidas al suelo (gradiente terroso-bioluminiscente sutil, nunca cable neon)
-                        lr.enabled = true;
-                        float baseW = f == 0 ? (both ? 0.19f : (lit ? 0.14f : 0.06f)) : (both ? 0.09f : (lit ? 0.065f : 0.03f));
-                        int wIdx = i * 4 + Mathf.Min(f, 3);
-                        if (wIdx < _veinBaseWidths.Length)
-                            _veinBaseWidths[wIdx] = baseW;
-                        lr.widthCurve = GetOrCreateFilamentWidthCurve(lr, i, f);
-                        lr.widthMultiplier = baseW;
-                        lr.numCapVertices = 4;
-                        lr.numCornerVertices = 4;
-
-                        Color cStart = both
-                            ? new Color(0.18f, 0.56f, 0.40f, f == 0 ? 0.24f : 0.14f)
-                            : (lit
-                                ? new Color(0.62f, 0.44f, 0.18f, f == 0 ? 0.19f : 0.11f)
-                                : new Color(0.24f, 0.18f, 0.12f, f == 0 ? 0.09f : 0.05f));
-                        Color cEnd = both
-                            ? new Color(0.64f, 0.48f, 0.19f, f == 0 ? 0.20f : 0.12f)
-                            : (lit
-                                ? new Color(0.20f, 0.52f, 0.36f, f == 0 ? 0.15f : 0.08f)
-                                : new Color(0.20f, 0.15f, 0.10f, 0.05f));
-                        lr.startColor = cStart;
-                        lr.endColor = cEnd;
+                        lr.enabled = false;
                     }
                 }
                 if (seg.pulseOrbTf != null)
-                    seg.pulseOrbTf.gameObject.SetActive(lit);
+                    seg.pulseOrbTf.gameObject.SetActive(false);
                 if (seg.sproutGroup != null)
                     seg.sproutGroup.gameObject.SetActive(lit);
             }
 
-            Shader.SetGlobalVectorArray("_PrimordiaActiveVeinSegs", _activeVeinSegs);
-            Shader.SetGlobalFloatArray("_PrimordiaActiveVeinPowers", _activeVeinPowers);
-            Shader.SetGlobalInt("_PrimordiaActiveVeinCount", activeCount);
+            Shader.SetGlobalInt("_PrimordiaActiveVeinCount", 0);
         }
 
         private void UpdateNodeGlowVisuals()
@@ -2427,16 +2631,16 @@ namespace Primordia.Scales
                 else if (!node.awake && i < _dormantNodePainted.Length)
                     _dormantNodePainted[i] = true;
 
-                float pulse = 0.5f + 0.5f * Mathf.Sin(t * (node.awake ? 3.4f : 1.4f) + i);
+                float pulse = 0.5f + 0.5f * Mathf.Sin(t * (node.awake ? 2.4f : 1.4f) + i * 1.1f);
 
                 if (i < _pbrMotherNodeRenderers.Count && _pbrMotherNodeRenderers[i] != null && _pbrMotherNodeRenderers[i].Length > 0)
                 {
                     Color baseCol = node.awake
-                        ? Color.Lerp(new Color(0.88f, 0.94f, 0.88f, 1f), new Color(1.0f, 0.98f, 0.92f, 1f), pulse * 0.5f)
-                        : new Color(0.68f, 0.72f, 0.70f, 1f);
+                        ? Color.white
+                        : new Color(0.85f, 0.90f, 0.94f, 1f);
                     Color emCol = node.awake
-                        ? Color.Lerp(new Color(0.10f, 0.48f, 0.36f, 1f), new Color(0.42f, 0.28f, 0.06f, 1f), pulse)
-                        : new Color(0.03f, 0.10f, 0.08f, 1f);
+                        ? Color.Lerp(new Color(2.05f, 2.55f, 2.75f, 1f), new Color(2.45f, 2.85f, 3.00f, 1f), pulse)
+                        : new Color(0.45f, 0.75f, 0.92f, 1f);
                     _nodeMpb.Clear();
                     _nodeMpb.SetColor("_BaseColor", baseCol);
                     _nodeMpb.SetColor("_EmissionColor", emCol);
@@ -2456,58 +2660,15 @@ namespace Primordia.Scales
                 node.nodeMr.SetPropertyBlock(_nodeMpb);
             }
 
-            // Ondas de luz viajeras y pulso organico de grosor a lo largo de los filamentos micorrizicos despiertos
+            // Brotes organicos suaves en segmentos micorrizicos despiertos (sin cables laser ni orbes de pista)
             for (int i = 0; i < veinSegments.Count; i++)
             {
                 VeinSegmentData seg = veinSegments[i];
                 if (!IsVeinLit(seg)) continue;
 
-                if (seg.filaments != null && _veinBaseWidths != null)
-                {
-                    for (int f = 0; f < seg.filaments.Length; f++)
-                    {
-                        LineRenderer lr = seg.filaments[f];
-                        if (lr == null) continue;
-                        int wIdx = i * 4 + Mathf.Min(f, 3);
-                        if (wIdx < _veinBaseWidths.Length && _veinBaseWidths[wIdx] > 0f)
-                        {
-                            float breath = 0.92f + 0.16f * (0.5f + 0.5f * Mathf.Sin(t * 2.2f + i * 1.3f + f * 0.9f));
-                            lr.widthMultiplier = _veinBaseWidths[wIdx] * breath;
-                        }
-                    }
-                }
-
-                if (seg.pulseOrbTf == null) continue;
-                if (seg.filaments == null || seg.filaments.Length == 0 || seg.filaments[0] == null) continue;
-
-                LineRenderer mainFil = seg.filaments[0];
-                int cnt = mainFil.positionCount;
-                if (cnt < 2) continue;
-
-                bool both = motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake;
-                float u = Mathf.Repeat(t * (both ? 0.34f : 0.22f) + seg.pulsePhase, 1f);
-                if (!motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake)
-                    u = 1f - u;
-
-                float fIdx = u * (cnt - 1);
-                int lo = Mathf.Clamp(Mathf.FloorToInt(fIdx), 0, cnt - 2);
-                Vector3 wp = Vector3.Lerp(mainFil.GetPosition(lo), mainFil.GetPosition(lo + 1), fIdx - lo);
-                wp.y += 0.08f;
-                seg.pulseOrbTf.localPosition = wp;
-                float orbScale = Mathf.Lerp(0.11f, 0.19f, Mathf.Sin(u * Mathf.PI)) * (both ? 1.05f : 0.85f);
-                seg.pulseOrbTf.localScale = Vector3.one * orbScale;
-
-                if (seg.pulseOrbMr != null && _orbMpb != null)
-                {
-                    Color orbCol = both ? PrimordiaPalette.MycelialVein : PrimordiaPalette.AnomalocarisGold;
-                    _orbMpb.SetColor("_BaseColor", new Color(orbCol.r, orbCol.g, orbCol.b, 0.45f));
-                    _orbMpb.SetColor("_InstanceTint", orbCol);
-                    _orbMpb.SetFloat("_InstanceBoost", 0.38f);
-                    seg.pulseOrbMr.SetPropertyBlock(_orbMpb);
-                }
-
                 if (seg.sproutGroup != null)
                 {
+                    bool both = motherNodes[seg.nodeFrom].awake && motherNodes[seg.nodeTo].awake;
                     float targetS = both ? 1.05f : 0.68f;
                     seg.sproutGroup.localScale = Vector3.Lerp(seg.sproutGroup.localScale, Vector3.one * targetS, 1f - Mathf.Exp(-2.5f * Time.deltaTime));
                 }

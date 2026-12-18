@@ -2553,13 +2553,13 @@ namespace Primordia.Player
             main.playOnAwake = true;
             main.prewarm = true;
             main.maxParticles = 20;
-            main.startLifetime = 0.22f;
+            main.startLifetime = 0.24f;
             main.startSpeed = 0f;
-            main.startSize = 0.042f;
+            main.startSize = 0.068f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startColor = new ParticleSystem.MinMaxGradient(
-                new Color(0.76f, 0.80f, 0.74f, 0.26f),
-                new Color(0.58f, 0.65f, 0.60f, 0.16f));
+                new Color(0.76f, 0.94f, 1.00f, 0.56f),
+                new Color(0.45f, 0.84f, 1.00f, 0.40f));
 
             var em = _e3MotionLinesPs.emission;
             em.rateOverTime = 0f;
@@ -2569,13 +2569,13 @@ namespace Primordia.Player
             var grad = new Gradient();
             grad.SetKeys(
                 new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.9f, 0.25f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.95f, 0.25f), new GradientAlphaKey(0f, 1f) });
             colOverLife.color = new ParticleSystem.MinMaxGradient(grad);
 
             var psr = mlGo.GetComponent<ParticleSystemRenderer>();
             psr.renderMode = ParticleSystemRenderMode.Stretch;
-            psr.velocityScale = 0.16f;
-            psr.lengthScale = 3.8f;
+            psr.velocityScale = 0.20f;
+            psr.lengthScale = 4.8f;
             psr.cameraVelocityScale = 0f;
             psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             psr.receiveShadows = false;
@@ -2587,8 +2587,8 @@ namespace Primordia.Player
                     _e3MotionLineMat = new Material(sp);
                     _e3MotionLineMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(64));
                     _e3MotionLineMat.SetColor("_BaseColor", Color.white);
-                    _e3MotionLineMat.SetFloat("_HdrScale", 0.65f);
-                    _e3MotionLineMat.SetFloat("_MaxHdr", 0.85f);
+                    _e3MotionLineMat.SetFloat("_HdrScale", 1.05f);
+                    _e3MotionLineMat.SetFloat("_MaxHdr", 1.22f);
                 }
             }
             if (_e3MotionLineMat != null) psr.sharedMaterial = _e3MotionLineMat;
@@ -2803,29 +2803,41 @@ namespace Primordia.Player
 
                 if (dt > 0f)
                 {
-                    EnsureEra3MotionLines();
-                    float spd = new Vector2(_velocity.x, _velocity.z).magnitude;
-                    float baseMove = eco != null ? eco.MoveSpeed : 6f;
-                    bool emitFast = IsDashing || IsLeaping || spd >= baseMove * 0.72f;
-                    if (emitFast && _e3MotionLinesPs != null)
+                    if (_trailsSuppressed || _showcaseStageOverride >= 0)
                     {
-                        _e3MotionLinesTimer -= dt;
-                        if (_e3MotionLinesTimer <= 0f)
+                        if (_e3MotionLinesPs != null && _e3MotionLinesPs.particleCount > 0)
+                            _e3MotionLinesPs.Clear();
+                    }
+                    else
+                    {
+                        EnsureEra3MotionLines();
+                        float spd = new Vector2(_velocity.x, _velocity.z).magnitude;
+                        float baseMove = eco != null ? eco.MoveSpeed : 6f;
+                        bool emitFast = IsDashing || IsLeaping || spd >= baseMove * 0.72f;
+                        if (emitFast && _e3MotionLinesPs != null)
                         {
-                            _e3MotionLinesTimer = (IsDashing || IsLeaping) ? 0.024f : 0.048f;
-                            Vector3 fwd = _velocity.sqrMagnitude > 0.05f ? _velocity.normalized : transform.forward;
-                            Vector3 side = new Vector3(-fwd.z, 0f, fwd.x);
-                            float lateral = Random.Range(-0.72f, 0.72f);
-                            float vert = Random.Range(0.10f, 0.55f);
-                            var ep = new ParticleSystem.EmitParams
+                            _e3MotionLinesTimer -= dt;
+                            if (_e3MotionLinesTimer <= 0f)
                             {
-                                position = transform.position + side * lateral + Vector3.up * vert + fwd * 0.15f,
-                                velocity = -fwd * Mathf.Clamp(spd * 0.65f, 3.8f, 9.5f),
-                                startSize = IsDashing ? 0.052f : 0.038f,
-                                startLifetime = IsDashing ? 0.24f : 0.18f,
-                                startColor = new Color(0.74f, 0.79f, 0.72f, IsDashing ? 0.28f : 0.18f)
-                            };
-                            _e3MotionLinesPs.Emit(ep, 1);
+                                _e3MotionLinesTimer = (IsDashing || IsLeaping) ? 0.024f : 0.045f;
+                                Vector3 fwd = _velocity.sqrMagnitude > 0.05f ? _velocity.normalized : transform.forward;
+                                Vector3 side = new Vector3(-fwd.z, 0f, fwd.x);
+                                float lateral = Random.Range(-0.72f, 0.72f);
+                                float vert = Random.Range(0.10f, 0.55f);
+                                float alpha = IsDashing ? 0.62f : (IsLeaping ? 0.54f : 0.42f);
+                                Color lineCol = IsDashing
+                                    ? new Color(0.68f, 0.94f, 1.00f, alpha)
+                                    : (IsLeaping ? new Color(0.76f, 0.96f, 1.00f, alpha) : new Color(0.58f, 0.88f, 1.00f, alpha));
+                                var ep = new ParticleSystem.EmitParams
+                                {
+                                    position = transform.position + side * lateral + Vector3.up * vert + fwd * 0.15f,
+                                    velocity = -fwd * Mathf.Clamp(spd * 0.68f, 4.2f, 10.2f),
+                                    startSize = (IsDashing || IsLeaping) ? 0.082f : 0.058f,
+                                    startLifetime = (IsDashing || IsLeaping) ? 0.26f : 0.20f,
+                                    startColor = lineCol
+                                };
+                                _e3MotionLinesPs.Emit(ep, 1);
+                            }
                         }
                     }
                 }

@@ -114,6 +114,19 @@ namespace Primordia.Gameplay
 
         // 3) Caida de Detrito / Sedimento Rico
         private GameObject _detritusRoot;
+        private GameObject _detritusLegacyVisualGo;
+        private Transform _detritusE3VisualRoot;
+        private Transform _detritusE3RockTf;
+        private Renderer[] _detritusE3RockRenderers = Array.Empty<Renderer>();
+        private Renderer[] _detritusE3SproutRenderers = Array.Empty<Renderer>();
+        private readonly Transform[] _detritusE3Sprouts = new Transform[5];
+        private ParticleSystem _detritusE3Ps;
+        private ParticleSystem.EmissionModule _detritusE3PsEm;
+        private MaterialPropertyBlock _detritusE3RockMpb;
+        private MaterialPropertyBlock _detritusE3SproutMpb;
+        private bool _detritusIsEra3;
+        private float _detritusEmergeTimer;
+        private float _detritusConsumeTimer;
         private Transform _detritusMassTf;
         private Transform _detritusShadowTf;
         private MeshRenderer _detritusShadowMr;
@@ -128,6 +141,9 @@ namespace Primordia.Gameplay
         private float _detritusRemaining;
         private float _detritusWaveTimer;
         private bool _detritusDiscoveredThisSpawn;
+
+        public bool IsDetritusEra3PbrActiveDebug =>
+            _detritusActive && _detritusIsEra3 && _detritusE3VisualRoot != null && _detritusE3VisualRoot.gameObject.activeInHierarchy;
 
         // Nucleo Mutagenico / Reliquia Micorrizica (carrera vs Leviatanes cada 30s: 10% -> 20% -> 40% -> 80%)
         private GameObject _mutagenicGo;
@@ -367,6 +383,8 @@ namespace Primordia.Gameplay
             _ringMpb = new MaterialPropertyBlock();
             _detritusMassMpb = new MaterialPropertyBlock();
             _detritusShadowMpb = new MaterialPropertyBlock();
+            _detritusE3RockMpb = new MaterialPropertyBlock();
+            _detritusE3SproutMpb = new MaterialPropertyBlock();
             _mutagenicMpb = new MaterialPropertyBlock();
             _mutagenicAuraMpb = new MaterialPropertyBlock();
             _mutagenicE3Mpb = new MaterialPropertyBlock();
@@ -588,8 +606,11 @@ namespace Primordia.Gameplay
                 _detritusRoot = new GameObject("ActiveDetritusFall");
                 _detritusRoot.transform.SetParent(transform, false);
 
+                _detritusLegacyVisualGo = new GameObject("DetritusLegacyVisual");
+                _detritusLegacyVisualGo.transform.SetParent(_detritusRoot.transform, false);
+
                 var shGo = new GameObject("DetritusGroundShadow");
-                shGo.transform.SetParent(_detritusRoot.transform, false);
+                shGo.transform.SetParent(_detritusLegacyVisualGo.transform, false);
                 shGo.transform.localPosition = new Vector3(0f, 0.03f, 0f);
                 shGo.AddComponent<MeshFilter>().sharedMesh = drainRingMesh;
                 _detritusShadowMr = shGo.AddComponent<MeshRenderer>();
@@ -598,7 +619,7 @@ namespace Primordia.Gameplay
                 _detritusShadowTf = shGo.transform;
 
                 var massGo = new GameObject("DetritusMass");
-                massGo.transform.SetParent(_detritusRoot.transform, false);
+                massGo.transform.SetParent(_detritusLegacyVisualGo.transform, false);
                 _detritusMassTf = massGo.transform;
                 _detritusPieceMrs.Clear();
 
@@ -609,7 +630,7 @@ namespace Primordia.Gameplay
                 AddDetritusPiece("RichAmberChip", detritusChunkMesh, new Vector3(-0.42f, 0.36f, 0.44f), new Vector3(-34f, 95f, 24f), Vector3.one * 0.56f);
 
                 _detritusDustPs = BuildGlowTrailParticles(
-                    _detritusRoot.transform,
+                    _detritusLegacyVisualGo.transform,
                     "DetritusSedimentDust",
                     PrimordiaPalette.Hex("#D97706"),
                     PrimordiaPalette.Hex("#5EEAD4"));
@@ -618,6 +639,80 @@ namespace Primordia.Gameplay
                 dustMain.startSpeed = 0.75f;
                 var dustShape = _detritusDustPs.shape;
                 dustShape.radius = 1.65f;
+
+                if (era3Reg != null && era3Reg.propStratifiedRock != null)
+                {
+                    var e3Container = new GameObject("Era3_DetritusCorteza_Container");
+                    e3Container.transform.SetParent(_detritusRoot.transform, false);
+
+                    var rockGo = Instantiate(era3Reg.propStratifiedRock, e3Container.transform);
+                    rockGo.name = "Era3_CortezaRock_VisualRoot";
+                    StripAllColliders(rockGo);
+                    rockGo.transform.localPosition = new Vector3(0f, -0.12f, 0f);
+                    rockGo.transform.localRotation = Quaternion.Euler(0f, 24f, 0f);
+                    rockGo.transform.localScale = Vector3.one * 1.55f;
+                    _detritusE3RockTf = rockGo.transform;
+
+                    Material dummyRockMat = null;
+                    ConfigureEventVisualRenderers(rockGo, cloneSharedEmissiveMat: false, ref _detritusE3RockRenderers, ref dummyRockMat, receiveShadows: false);
+
+                    var sproutRendererList = new List<Renderer>(8);
+                    Vector3[] sproutOffsets =
+                    {
+                        new Vector3(0.42f, 0.34f, 0.18f),
+                        new Vector3(-0.44f, 0.28f, 0.24f),
+                        new Vector3(0.06f, 0.32f, -0.46f),
+                        new Vector3(-0.22f, 0.44f, -0.06f),
+                        new Vector3(0.26f, 0.40f, -0.22f)
+                    };
+                    for (int s = 0; s < _detritusE3Sprouts.Length; s++)
+                    {
+                        bool useTruffle = s < 3 ? era3Reg.pickupTruffleBulb != null : era3Reg.pickupSporeCluster == null;
+                        GameObject src = useTruffle
+                            ? (era3Reg.pickupTruffleBulb != null ? era3Reg.pickupTruffleBulb : era3Reg.pickupSporeCluster)
+                            : (era3Reg.pickupSporeCluster != null ? era3Reg.pickupSporeCluster : era3Reg.pickupTruffleBulb);
+                        if (src == null) continue;
+
+                        GameObject spInst = Instantiate(src, e3Container.transform);
+                        spInst.name = $"Era3_CortezaSprout_{s}";
+                        StripAllColliders(spInst);
+                        spInst.transform.localPosition = sproutOffsets[s];
+                        spInst.transform.localRotation = Quaternion.Euler(
+                            (s % 2 == 0 ? 12f : -10f),
+                            s * 72f + 18f,
+                            (s % 3 == 0 ? -9f : 11f));
+                        spInst.transform.localScale = Vector3.one * (useTruffle ? 1.05f : 0.92f);
+                        _detritusE3Sprouts[s] = spInst.transform;
+
+                        Renderer[] spRends = spInst.GetComponentsInChildren<Renderer>(true);
+                        for (int sr = 0; sr < spRends.Length; sr++)
+                        {
+                            if (spRends[sr] == null) continue;
+                            spRends[sr].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                            spRends[sr].receiveShadows = false;
+                            sproutRendererList.Add(spRends[sr]);
+                        }
+                    }
+                    _detritusE3SproutRenderers = sproutRendererList.ToArray();
+
+                    _detritusE3Ps = BuildEventSoftParticles(
+                        e3Container.transform,
+                        "Era3CortezaSpores",
+                        new Vector3(0f, 0.72f, 0f),
+                        maxParticles: 18,
+                        rateOverTime: 4.5f,
+                        startLifetime: 1.35f,
+                        startSpeed: 0.42f,
+                        startSize: 0.34f,
+                        emitRadius: 0.65f,
+                        riseSpeed: 0.52f,
+                        new Color(0.157f, 0.847f, 1.0f, 0.56f),
+                        new Color(0.78f, 0.54f, 0.22f, 0.42f));
+                    _detritusE3PsEm = _detritusE3Ps.emission;
+
+                    e3Container.SetActive(false);
+                    _detritusE3VisualRoot = e3Container.transform;
+                }
 
                 _detritusRoot.SetActive(false);
             }
@@ -845,7 +940,8 @@ namespace Primordia.Gameplay
             GameObject root,
             bool cloneSharedEmissiveMat,
             ref Renderer[] cachedRenderers,
-            ref Material sharedMatCache)
+            ref Material sharedMatCache,
+            bool receiveShadows = true)
         {
             cachedRenderers = root.GetComponentsInChildren<Renderer>(true);
             for (int i = 0; i < cachedRenderers.Length; i++)
@@ -853,9 +949,9 @@ namespace Primordia.Gameplay
                 Renderer r = cachedRenderers[i];
                 if (r == null) continue;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                r.receiveShadows = true;
+                r.receiveShadows = receiveShadows;
 
-                if (cloneSharedEmissiveMat && r.sharedMaterial != null)
+                if (cloneSharedEmissiveMat && r.sharedMaterial != null && !r.sharedMaterial.IsKeywordEnabled("_EMISSION"))
                 {
                     if (sharedMatCache == null)
                     {
@@ -967,6 +1063,8 @@ namespace Primordia.Gameplay
                 if (_streamRibbons[r] != null) _streamRibbons[r].gameObject.SetActive(false);
             if (_sporeSpotlightAnchor != null) _sporeSpotlightAnchor.gameObject.SetActive(false);
             _detritusActive = false;
+            _detritusEmergeTimer = 0f;
+            _detritusConsumeTimer = 0f;
             if (_cystGo != null) _cystGo.SetActive(false);
             if (_detritusRoot != null) _detritusRoot.SetActive(false);
 
@@ -1012,7 +1110,7 @@ namespace Primordia.Gameplay
 
             if (_cystActive || _cystConsumeTimer > 0f) UpdateCystEvent(dt);
             if (_sporeActive && (ScaleSpaceManager.Instance == null || ScaleSpaceManager.Instance.ActiveScaleIndex < 3)) UpdateSporeCurrentEvent(dt);
-            if (_detritusActive) UpdateDetritusFallEvent(dt);
+            if (_detritusActive || _detritusConsumeTimer > 0f) UpdateDetritusFallEvent(dt);
         }
 
         private void TriggerScheduledEventCycle()
@@ -1327,10 +1425,10 @@ namespace Primordia.Gameplay
                 _catalyticE3Roots[r].localScale = new Vector3(0.18f * rg, 0.85f * rg, 0.18f * rg);
             }
 
-            float pulse = 0.55f + 0.45f * Mathf.Sin(t * 2.7f);
-            Color emCol = new Color(0.88f, 0.50f, 0.10f, 1f) * (0.28f + 0.42f * pulse) * eased;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(t * 2.5f);
+            Color emCol = Color.Lerp(new Color(2.20f, 2.02f, 1.72f, 1f), new Color(2.90f, 2.60f, 2.15f, 1f), pulse) * eased;
             _catalyticE3Mpb.SetColor("_EmissionColor", emCol);
-            _catalyticE3Mpb.SetColor("_BaseColor", Color.Lerp(new Color(0.75f, 0.65f, 0.55f, 1f), new Color(1f, 0.88f, 0.72f, 1f), pulse * 0.45f));
+            _catalyticE3Mpb.SetColor("_BaseColor", Color.Lerp(new Color(0.84f, 0.80f, 0.76f, 1f), Color.white, pulse * 0.45f));
             for (int i = 0; i < _catalyticE3Renderers.Length; i++)
                 if (_catalyticE3Renderers[i] != null) _catalyticE3Renderers[i].SetPropertyBlock(_catalyticE3Mpb);
         }
@@ -1678,11 +1776,9 @@ namespace Primordia.Gameplay
             }
 
             float pulse = 0.5f + 0.5f * Mathf.Sin(t * 2.1f);
-            Color cA = new Color(0.16f, 0.74f, 0.72f, 1f);
-            Color cB = new Color(0.92f, 0.58f, 0.14f, 1f);
-            Color emCol = Color.Lerp(cA, cB, pulse) * ((0.30f + 0.38f * pulse) * eased);
+            Color emCol = Color.Lerp(new Color(2.25f, 2.48f, 2.62f, 1f), new Color(2.95f, 2.82f, 2.90f, 1f), pulse) * eased;
             _mutagenicE3Mpb.SetColor("_EmissionColor", emCol);
-            _mutagenicE3Mpb.SetColor("_BaseColor", Color.Lerp(new Color(0.68f, 0.76f, 0.78f, 1f), new Color(0.94f, 0.84f, 0.70f, 1f), pulse * 0.4f));
+            _mutagenicE3Mpb.SetColor("_BaseColor", Color.Lerp(new Color(0.84f, 0.88f, 0.90f, 1f), Color.white, pulse * 0.45f));
             for (int i = 0; i < _mutagenicE3Renderers.Length; i++)
                 if (_mutagenicE3Renderers[i] != null) _mutagenicE3Renderers[i].SetPropertyBlock(_mutagenicE3Mpb);
         }
@@ -1827,17 +1923,41 @@ namespace Primordia.Gameplay
             }
             Vector3 pt = PickEventPoint(cfg, farFromPoint, DualEventMinSeparation);
             _detritusPos = new Vector3(pt.x, cfg.playPlaneHeight + (isEra3 ? TerrainRelief.SampleHeight(pt.x, pt.z) : 0f), pt.z);
-            _detritusFallingTimer = DetritusDropDuration;
+            _detritusIsEra3 = isEra3 && _detritusE3VisualRoot != null;
+            _detritusFallingTimer = _detritusIsEra3 ? 0f : DetritusDropDuration;
+            _detritusEmergeTimer = _detritusIsEra3 ? 0.90f : 0f;
+            _detritusConsumeTimer = 0f;
             _detritusRemaining = DetritusActiveDuration;
-            _detritusWaveTimer = 0.25f;
+            _detritusWaveTimer = _detritusIsEra3 ? 0.45f : 0.25f;
             _detritusActive = true;
             _detritusDiscoveredThisSpawn = false;
             _detritusOrder = ++_eventOrderCounter;
 
             _detritusRoot.transform.position = _detritusPos;
-            _detritusMassTf.localPosition = new Vector3(0f, 13.5f, 0f);
-            _detritusMassTf.localScale = Vector3.one * (cfg.scaleIndex >= 2 ? 1.32f : 1.0f);
-            _detritusShadowTf.localScale = Vector3.one * 0.45f;
+            _detritusRoot.transform.rotation = _detritusIsEra3 ? Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) : Quaternion.identity;
+            if (_detritusLegacyVisualGo != null) _detritusLegacyVisualGo.SetActive(!_detritusIsEra3);
+            if (_detritusE3VisualRoot != null)
+            {
+                _detritusE3VisualRoot.gameObject.SetActive(_detritusIsEra3);
+                if (_detritusIsEra3)
+                {
+                    UpdateDetritusE3ActiveVisual(0f, 1f, Time.time);
+                    if (_detritusE3Ps != null)
+                    {
+                        _detritusE3PsEm.rateOverTime = 4.5f;
+                        _detritusE3Ps.Emit(8);
+                    }
+                    ShockwavePulseEffect.Instance?.SpawnPulse(_detritusPos, 6.4f);
+                    PrimordiaAudio.Instance?.PlayDetritusImpact();
+                    ResourceNodeManager.Instance?.SpawnBurstNodesAround(_detritusPos, 6, minTier: 2, maxTier: 3, spreadRadius: 4.5f);
+                }
+            }
+            if (!_detritusIsEra3)
+            {
+                _detritusMassTf.localPosition = new Vector3(0f, 13.5f, 0f);
+                _detritusMassTf.localScale = Vector3.one * (cfg.scaleIndex >= 2 ? 1.32f : 1.0f);
+                _detritusShadowTf.localScale = Vector3.one * 0.45f;
+            }
             _detritusRoot.SetActive(true);
 
             PrimordiaAudio.Instance?.PlayEventAlert();
@@ -2004,6 +2124,11 @@ namespace Primordia.Gameplay
                 _cystE3VisualRoot.localPosition = new Vector3(0f, -0.05f, 0f);
                 _cystE3VisualRoot.localScale = new Vector3(baseScale * (1f + breath), baseScale * (1f - breath * 0.75f), baseScale * (1f + breath));
             }
+            float emPulse = 0.5f + 0.5f * Mathf.Sin(t * 2.8f);
+            Color emCol = Color.Lerp(new Color(2.20f, 2.55f, 2.70f, 1f), new Color(2.80f, 2.90f, 2.95f, 1f), Mathf.Max(emPulse * 0.7f, prog)) * Mathf.Clamp01(u * 1.4f);
+            _cystE3Mpb.SetColor("_EmissionColor", emCol);
+            for (int i = 0; i < _cystE3Renderers.Length; i++)
+                if (_cystE3Renderers[i] != null) _cystE3Renderers[i].SetPropertyBlock(_cystE3Mpb);
         }
 
         private void UpdateSporePodE3ConsumeVisual(float consume01, bool withBurst)
@@ -2136,15 +2261,25 @@ namespace Primordia.Gameplay
             _cystGo.SetActive(true);
 
             // 4. Caida de Detrito aterrizada (derecha-centro)
+            bool era3Showcase = cfg.scaleIndex >= 3;
             _detritusPos = c + fwd * 5.6f + right * 2.8f;
-            _detritusPos.y = y;
+            _detritusPos.y = era3Showcase ? (y + TerrainRelief.SampleHeight(_detritusPos.x, _detritusPos.z)) : y;
+            _detritusIsEra3 = era3Showcase && _detritusE3VisualRoot != null;
             _detritusFallingTimer = 0f;
+            _detritusEmergeTimer = 0f;
+            _detritusConsumeTimer = 0f;
             _detritusRemaining = DetritusActiveDuration;
             _detritusWaveTimer = 99f;
             _detritusActive = true;
             _detritusOrder = ++_eventOrderCounter;
             _detritusRoot.transform.position = _detritusPos;
-            _detritusMassTf.localPosition = new Vector3(0f, 0.42f, 0f);
+            if (_detritusLegacyVisualGo != null) _detritusLegacyVisualGo.SetActive(!_detritusIsEra3);
+            if (_detritusE3VisualRoot != null)
+            {
+                _detritusE3VisualRoot.gameObject.SetActive(_detritusIsEra3);
+                if (_detritusIsEra3) UpdateDetritusE3ActiveVisual(1f, 1f, Time.time);
+            }
+            if (!_detritusIsEra3) _detritusMassTf.localPosition = new Vector3(0f, 0.42f, 0f);
             _detritusRoot.SetActive(true);
 
             // 5. Corriente de Esporas + espora cometa (fondo cruzando)
@@ -2169,6 +2304,58 @@ namespace Primordia.Gameplay
         private void UpdateDetritusFallEvent(float dt)
         {
             if (_detritusRoot == null) return;
+
+            if (_detritusIsEra3 && _detritusE3VisualRoot != null)
+            {
+                if (!_detritusActive)
+                {
+                    if (_detritusConsumeTimer > 0f)
+                    {
+                        _detritusConsumeTimer = Mathf.Max(0f, _detritusConsumeTimer - dt);
+                        float cT = 1f - (_detritusConsumeTimer / 0.70f);
+                        UpdateDetritusE3ConsumeVisual(cT);
+                        if (_detritusConsumeTimer <= 0f)
+                            _detritusRoot.SetActive(false);
+                    }
+                    return;
+                }
+
+                _detritusRemaining -= dt;
+                if (_detritusRemaining <= 0f)
+                {
+                    _detritusActive = false;
+                    _detritusConsumeTimer = 0.70f;
+                    if (_detritusE3Ps != null) _detritusE3PsEm.rateOverTime = 0f;
+                    return;
+                }
+
+                _detritusEmergeTimer = Mathf.Max(0f, _detritusEmergeTimer - dt);
+                float emerge01 = 1f - (_detritusEmergeTimer / 0.90f);
+                float e3LifeFrac = Mathf.Clamp01(_detritusRemaining / DetritusActiveDuration);
+                UpdateDetritusE3ActiveVisual(emerge01, e3LifeFrac, Time.time);
+
+                if (!_detritusDiscoveredThisSpawn && PlayerOrganismController.Instance != null)
+                {
+                    float distPlayer = Vector2.Distance(
+                        new Vector2(PlayerOrganismController.Instance.transform.position.x, PlayerOrganismController.Instance.transform.position.z),
+                        new Vector2(_detritusPos.x, _detritusPos.z));
+                    float absR = EconomyManager.Instance != null ? EconomyManager.Instance.AbsorptionRadius : 2.4f;
+                    if (distPlayer <= absR + 4.5f)
+                    {
+                        _detritusDiscoveredThisSpawn = true;
+                        BiologicalCodex.Discover("f_detritus_fall");
+                    }
+                }
+
+                _detritusWaveTimer -= dt;
+                if (_detritusWaveTimer <= 0f)
+                {
+                    _detritusWaveTimer = DetritusWaveInterval;
+                    ResourceNodeManager.Instance?.SpawnBurstNodesAround(_detritusPos, 5, minTier: 2, maxTier: 3, spreadRadius: 5.2f);
+                }
+                return;
+            }
+
             ScaleConfig cfg = ScaleSpaceManager.Instance?.ActiveRig?.Config;
             float baseScale = cfg != null && cfg.scaleIndex >= 2 ? 1.32f : 1.0f;
 
@@ -2240,6 +2427,64 @@ namespace Primordia.Gameplay
                 _detritusWaveTimer = DetritusWaveInterval;
                 ResourceNodeManager.Instance?.SpawnBurstNodesAround(_detritusPos, 5, minTier: 2, maxTier: 3, spreadRadius: 5.2f);
             }
+        }
+
+        private void UpdateDetritusE3ActiveVisual(float emerge01, float lifeFrac, float t)
+        {
+            if (_detritusE3VisualRoot == null) return;
+            float u = Mathf.Clamp01(emerge01);
+            float eased = 1f - Mathf.Pow(1f - u, 3f);
+
+            if (_detritusE3RockTf != null)
+            {
+                _detritusE3RockTf.localPosition = new Vector3(0f, Mathf.Lerp(-0.95f, -0.12f, eased), 0f);
+                _detritusE3RockTf.localScale = Vector3.one * (1.55f * Mathf.Lerp(0.45f, 1.0f, eased));
+            }
+
+            _detritusE3RockMpb.SetColor("_BaseColor", new Color(0.28f, 0.24f, 0.21f, 1f));
+            for (int i = 0; i < _detritusE3RockRenderers.Length; i++)
+                if (_detritusE3RockRenderers[i] != null) _detritusE3RockRenderers[i].SetPropertyBlock(_detritusE3RockMpb);
+
+            float pulse = 0.5f + 0.5f * Mathf.Sin(t * 2.6f);
+            float breath = 1f + Mathf.Sin(t * 2.2f) * 0.045f * eased;
+            for (int s = 0; s < _detritusE3Sprouts.Length; s++)
+            {
+                Transform st = _detritusE3Sprouts[s];
+                if (st == null) continue;
+                float sg = 1f - Mathf.Pow(1f - Mathf.Clamp01((u - s * 0.07f) / 0.65f), 2f);
+                float baseS = s < 3 ? 1.05f : 0.92f;
+                st.localScale = Vector3.one * (baseS * sg * breath);
+            }
+
+            Color sproutEm = Color.Lerp(new Color(2.05f, 2.35f, 2.52f, 1f), new Color(2.48f, 2.65f, 2.80f, 1f), pulse) * (eased * Mathf.Lerp(0.55f, 1.0f, lifeFrac));
+            _detritusE3SproutMpb.SetColor("_EmissionColor", sproutEm);
+            for (int i = 0; i < _detritusE3SproutRenderers.Length; i++)
+                if (_detritusE3SproutRenderers[i] != null) _detritusE3SproutRenderers[i].SetPropertyBlock(_detritusE3SproutMpb);
+        }
+
+        private void UpdateDetritusE3ConsumeVisual(float consume01)
+        {
+            if (_detritusE3VisualRoot == null) return;
+            float u = Mathf.Clamp01(consume01);
+            float easeIn = u * u;
+
+            if (_detritusE3RockTf != null)
+            {
+                _detritusE3RockTf.localPosition = new Vector3(0f, Mathf.Lerp(-0.12f, -1.05f, easeIn), 0f);
+                _detritusE3RockTf.localScale = Vector3.one * (1.55f * Mathf.Lerp(1.0f, 0.35f, easeIn));
+            }
+
+            float sg = Mathf.Max(0.05f, 1f - easeIn);
+            for (int s = 0; s < _detritusE3Sprouts.Length; s++)
+            {
+                if (_detritusE3Sprouts[s] == null) continue;
+                float baseS = s < 3 ? 1.05f : 0.92f;
+                _detritusE3Sprouts[s].localScale = Vector3.one * (baseS * sg);
+            }
+
+            _detritusE3SproutMpb.SetColor("_EmissionColor", new Color(0.95f, 1.15f, 1.35f, 1f) * Mathf.Max(0f, 1f - u * 1.4f));
+            for (int i = 0; i < _detritusE3SproutRenderers.Length; i++)
+                if (_detritusE3SproutRenderers[i] != null) _detritusE3SproutRenderers[i].SetPropertyBlock(_detritusE3SproutMpb);
         }
 
         private void ApplyDetritusTint(float decayT, float lifeFrac)
