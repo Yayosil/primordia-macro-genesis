@@ -34,8 +34,8 @@ Ejecutar el validador de Editor (`Primordia → Fase 0 → Auditar y Generar Pre
 - **Shader y Mapas:** `Universal Render Pipeline/Lit` con `BaseMap`, `NormalMap` (`NormalMap=True`) y `MetallicGlossMap` empacado. Cero materiales `Standard` o nulos.
 - **Texturas:** Máximo `1024px` (`1K`), mipmaps + streaming activos, `ASTC_6x6` en Android/iOS y `CompressedHQ` en PC.
 - **Geometría y Colisiones:** Pivote apoyado en suelo (`prefabMinY = 0.000`), criaturas orientadas en horizontal mirando hacia `+Z`, `CapsuleCollider` alineado al eje mayor (`dir=Z` en cuadrúpedos/horizontales, `dir=Y` en props verticales).
-- **Rig (`Char_*`):** `Animation Type = Generic` y `Avatar` generado automáticamente cuando el `.FBX` incluya esqueleto.
-- **Nombres limpios:** Cero dobles extensiones (`.fbx.fbx`), cero `.meta` huérfanos.
+- **Rig y Animación Híbrida (`Char_*` y `Animations/`):** `Animation Type = Generic` y `Avatar` automático en todo `.FBX` con esqueleto. Los clips bajo `Assets/Primordia/Models/Era[3|4|5]/Animations/` deben estar exportados *In-Place*, configurados con `Loop Time = true` y `Bake Into Pose` en Root Transform (sin generar prefabs duplicados), produciendo su `AnimatorController` (`AC_E*`) enlazado y deformación `BakeMesh` verificada en Play Mode (cumpliendo [Docs/ASSET_CATALOG_TRIPO3D.md Sec. 7](file:///c:/Users/Eduardo/Documents/ProyectosUnity/MicroPlanet/Docs/ASSET_CATALOG_TRIPO3D.md)).
+- **Nombres e imágenes limpias:** Cero dobles extensiones (`.fbx.fbx`), cero `.meta` huérfanos y verificación de cabecera binaria real en texturas/imágenes antes de importar (evitar archivos WebP renombrados a `.png`/`.jpg`).
 
 ### Compuerta C — Integridad Multiplataforma
 Aplicable siempre que se modifiquen sistemas de UI, entrada, monetización, guardado o render:

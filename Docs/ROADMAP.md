@@ -19,13 +19,24 @@ El jugador controla directamente a su organismo a través de 5 Eras evolutivas c
 | :--- | :--- | :--- | :--- |
 | **Acto 1 — I. Era Procariota · Abiogénesis** | **Placa de Petri — Caldo Primordial** ($\mu\text{m}$) | Procedural (Cerrado) | Medio translúcido con paralaje y flora reactiva. **4 Formas:** *Coacervado* $\rightarrow$ *Arquea Flagelada* $\rightarrow$ *Eucariota Endosimbiótico* $\rightarrow$ *Diatomea Cristalina*. Habilidad: **Impulso Flagelar (`Shift`)**. |
 | **Acto 2 — II. Era Metazoa · Simbiogénesis** | **Charco de Laboratorio en Ruinas** ($\text{cm}$) | Procedural (Cerrado) | Orilla irregular de hormigón húmedo, tuberías oxidadas, Placa de Petri fracturada y derrame iridiscente. **4 Formas:** *Colonia Volvox* $\rightarrow$ *Medusa Cnidaria* $\rightarrow$ *Nudibranquio Abisal* $\rightarrow$ *Anomalocaris Primordial*. Habilidad: **Vórtice de Absorción (`Espacio`)**. |
-| **Acto 3 — III. Era Micorrízica · Colonización Fúngica** | **Bosque Fúngico Bioluminiscente** ($\text{m}$) | Híbrido: Terreno/Red HLSL + **8/8 `.FBX` PBR (Tripo3D)** | Suelo húmedo con relieve 3D, Suelo Ácido Estéril, 7 Nodos Madre miceliales, **Trufas de Dosel/Colosales**, **Nube Venenosa (`Espacio`)**, **Salto Anfibio / Impacto Sísmico (`E`)**, props destructibles/aplastables con regeneración y *Coloso Musgoso* con Terremoto Sísmico en 3 fases. *(Fase 1 PBR + Rigging procedural completada).* |
+| **Acto 3 — III. Era Micorrízica · Colonización Fúngica** | **Bosque Fúngico Bioluminiscente** ($\text{m}$) | Híbrido: Terreno `175m` + Horizonte 360° HLSL + **12/12 `.FBX` PBR (Tripo3D)** | Terreno height-blended (`12` texturas), Suelo Ácido agrietado, 7 Nodos Madre PBR, **Trufas de Dosel/Colosales**, **Nube Venenosa volumétrica (`Espacio`)**, **Salto Anfibio (`E`)**, animación híbrida (`Animator` `Walk` + `LateUpdate()`) y *Coloso Musgoso* con Terremoto Sísmico. *(Cierre visual y QA completados).* |
 | **Acto 4 — IV. Era Silvestre · Ruinas y Dosel** | **Ruinas Industriales Reclamadas por la Selva** (decenas de $\text{m}$) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Estructuras de concreto y vigas metálicas oxidadas tomadas por lianas y rayos de sol. **Verticalidad real y mecánica de Planeo** entre niveles con *Draco Planeador*, *Mantis Gigante* y *Guiverno Ápice*. |
 | **Acto 5 — V. Era Titánica · Escala Planetaria** | **Rascacielos Colapsados y Árboles Colosales** (escala megaplanetaria) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Clima tormentoso abriendo a luz solar, raíces bioluminiscentes gigantes, **Bifurcación Final** (*Guardián de Astas* terrestre vs. *Soberano del Cielo* aéreo), *Titán de Cascadas* y **Prestigio por Extinción Controlada (ADN Ancestral)**. |
 
 ---
 
 ## Registro de Estado Actual e Hitos
+
+### Completado — Bloques 1B, 1C y 2: Cierre Visual de Era III, Terreno Continuo, Animación Híbrida y Pulido PBR
+- [x] **Cobertura Total PBR en Era III (`12/12` Activos Tripo3D en `Era3AssetRegistry.asset`):**
+  - Integrados los 4 nuevos modelos PBR validados: `Prop_E3_MotherNode_01` (`4,662` tris, `7` nodos en escena con estado dormido/despierto por emisión MPB), `Prop_E3_StratifiedRock_01` (`4,952` tris, `6` rocas instanciadas), `Char_E3_JumpingAmphipod_01` (`11,846` tris, Forma 1 del jugador) y `Char_E3_Sovereign_01` (`11,800` tris, Forma 4 del jugador con huellas en `OnFootPlant`), junto a retratos rehorneados en `Generated/CodexIcons/`.
+- [x] **Terreno Continuo `175m`, Height-Splat Blending (`12` Texturas PBR) y Horizonte 360° de 2 Capas:**
+  - Eliminado todo borde de "plato flotante": malla exterior extendida hasta `r = 175m` con colinas FBM (`+2.0m..+9.5m`), **`44` siluetas colosales ancladas + `28` props de transición**, niebla progresiva abisal (`58m..165m`), domo panorámico de 2 capas a `182m` (`EraBackdropSilhouette.shader`) con `rim-light` atenuado, `SSAO` activo y `farClip >= 320m`.
+  - `MycelialTerrain.shader` actualizado a height-based splat blending con ruido FBM y grietas nítidas/micro-relieve mineral en *Suelo Ácido* (Zona 3, `std=0.1425`, `grad=0.0234`).
+- [x] **Sistema de Animación Híbrida (`Animator` + Capa Aditiva en `LateUpdate()`) y Pulido Visual Final:**
+  - Procesados `Char_E3_JumpingAmphipod_Walk.fbx` (`320` curvas) y `Char_E3_MossColossus_Walk.fbx` (`290` curvas) en `Models/Era3/Animations/` -> `AC_E3_JumpingAmphipod.controller` / `AC_E3_MossColossus.controller` (`Loop Time + Bake Into Pose`), verificando deformación `BakeMesh` en Play Mode (`0.1231m` Anfípodo, `0.2734m` Coloso), `OnFootPlant` y cadencia de giro del Coloso sin patinaje ni deriva de root.
+  - *Arácnido de Ceniza* migrado a quitina volcánica oscura (`Primordia/SolidPBR` con acentos brasa), *Nube Venenosa `[Espacio]`* mejorada con capas volumétricas gaussianas de humo ácido (`~33` puffs), venas micorrízicas suavizadas y *Trufas Colosales* mejor integradas.
+- [x] **Lecciones de Tripo3D Pro Documentadas:** Nueva guía permanente en `Docs/ASSET_CATALOG_TRIPO3D.md` (Sec. 7) para producir Eras IV y V sin desperdiciar créditos ni importar clips defectuosos.
 
 ### Completado — Fase 1: Migración PBR Completa de Era III, Rigging Procedural por Pesos, Nube Venenosa e IA Direccional
 - [x] **8/8 Activos Tripo3D PBR de Era III Integrados (`Era3AssetRegistry.asset`):**
@@ -150,7 +161,7 @@ El jugador controla directamente a su organismo a través de 5 Eras evolutivas c
 
 ### Próximas Fases Pendientes
 
-- [x] **Fase 1 — Migración PBR de III. Era Micorrízica (Lote Tripo3D + Integración Unity):** Completada (8/8 activos Tripo3D integrados en `Era3AssetRegistry.asset`, locomoción por `boneWeights`, props destructibles/aplastables, Nube Venenosa y QA en Play Mode aprobada).
+- [x] **Fase 1 + Cierre Visual — III. Era Micorrízica (Lote Tripo3D completo + Animación Híbrida + Terreno/Horizonte):** Completada (`12/12` activos Tripo3D + `2` clips `Walk` híbridos integrados en `Era3AssetRegistry.asset`, terreno continuo `175m` con height-blending, horizonte 360° de 2 capas, `AshArachnid` SolidPBR, Nube Venenosa volumétrica y QA en Play Mode aprobada en Eras I–III).
 - [ ] **Fase 2 — Arquitectura Multiplataforma (PC Steam + Móvil Completa + Móvil Gratis):**
   - Implementar símbolos `PRIMORDIA_STEAM`, `PRIMORDIA_MOBILE_PAID` y `PRIMORDIA_MOBILE_FREE` bajo `Assets/Primordia/Scripts/Platform/` con servicios desacoplados (`IMonetizationService`, `IPlatformInputService`, `IPlatformStoreService`).
   - Integrar controles táctiles (joystick flotante + botones diegéticos), `SafeAreaFitter` en HUD/Bichopedia y perfiles URP móvil.
