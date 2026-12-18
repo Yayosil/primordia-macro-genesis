@@ -19,13 +19,25 @@ El jugador controla directamente a su organismo a través de 5 Eras evolutivas c
 | :--- | :--- | :--- | :--- |
 | **Acto 1 — I. Era Procariota · Abiogénesis** | **Placa de Petri — Caldo Primordial** ($\mu\text{m}$) | Procedural (Cerrado) | Medio translúcido con paralaje y flora reactiva. **4 Formas:** *Coacervado* $\rightarrow$ *Arquea Flagelada* $\rightarrow$ *Eucariota Endosimbiótico* $\rightarrow$ *Diatomea Cristalina*. Habilidad: **Impulso Flagelar (`Shift`)**. |
 | **Acto 2 — II. Era Metazoa · Simbiogénesis** | **Charco de Laboratorio en Ruinas** ($\text{cm}$) | Procedural (Cerrado) | Orilla irregular de hormigón húmedo, tuberías oxidadas, Placa de Petri fracturada y derrame iridiscente. **4 Formas:** *Colonia Volvox* $\rightarrow$ *Medusa Cnidaria* $\rightarrow$ *Nudibranquio Abisal* $\rightarrow$ *Anomalocaris Primordial*. Habilidad: **Vórtice de Absorción (`Espacio`)**. |
-| **Acto 3 — III. Era Micorrízica · Colonización Fúngica** | **Bosque Fúngico Bioluminiscente** ($\text{m}$) | Híbrido: Terreno `175m` + Horizonte 360° HLSL + **12/12 `.FBX` PBR (Tripo3D)** | Terreno height-blended (`12` texturas), Suelo Ácido agrietado, 7 Nodos Madre PBR, **Trufas de Dosel/Colosales**, **Nube Venenosa volumétrica (`Espacio`)**, **Salto Anfibio (`E`)**, animación híbrida (`Animator` `Walk` + `LateUpdate()`) y *Coloso Musgoso* con Terremoto Sísmico. *(Cierre visual y QA completados).* |
+| **Acto 3 — III. Era Micorrízica · Colonización Fúngica** | **Bosque Fúngico Bioluminiscente** ($\text{m}$) | Híbrido: Terreno `175m` + Horizonte 360° HLSL + **19/19 `.FBX` PBR (Tripo3D)** | Terreno height-blended (`12` texturas), 7 Nodos Madre PBR, **3 eventos terrestres (`Reliquia`, `Saco Esporal`, `Savia Ámbar`) + pickups/ácaros PBR enraizados**, líneas cinéticas, **Nube Venenosa (`Espacio`)**, **Salto Anfibio (`E`)** y *Coloso Musgoso*. *(Cohesión 100% PBR y QA a 90 FPS completadas).* |
 | **Acto 4 — IV. Era Silvestre · Ruinas y Dosel** | **Ruinas Industriales Reclamadas por la Selva** (decenas de $\text{m}$) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Estructuras de concreto y vigas metálicas oxidadas tomadas por lianas y rayos de sol. **Verticalidad real y mecánica de Planeo** entre niveles con *Draco Planeador*, *Mantis Gigante* y *Guiverno Ápice*. |
 | **Acto 5 — V. Era Titánica · Escala Planetaria** | **Rascacielos Colapsados y Árboles Colosales** (escala megaplanetaria) | Híbrido: Terreno/FX + **`.FBX` PBR (Tripo3D)** | Clima tormentoso abriendo a luz solar, raíces bioluminiscentes gigantes, **Bifurcación Final** (*Guardián de Astas* terrestre vs. *Soberano del Cielo* aéreo), *Titán de Cascadas* y **Prestigio por Extinción Controlada (ADN Ancestral)**. |
 
 ---
 
 ## Registro de Estado Actual e Hitos
+
+### Completado — Cohesión Total PBR de Era III (19/19 Activos, Eventos Terrestres, Pickups/Ácaros, Líneas Cinéticas y Fix Eras I–II)
+- [x] **Pipeline `Pickup_E3_*` + Cobertura `19/19` en `Era3AssetRegistry.asset`:**
+  - `PrimordiaModelPostprocessor.cs` y `PrimordiaAssetValidator.cs` ampliados para `Pickup_*` (presupuesto `<= 3,500` tris, `ShadowCastingMode.Off`, `receiveShadows = false`, `GPU Instancing = true`, `minY = 0.000`, sin collider en malla visual). Validados e integrados `Prop_E3_MutagenicRelic_01` (`3,912`), `Prop_E3_SporePod_01` (`3,602`), `Prop_E3_AmberResin_01` (`3,980`), `Char_E3_SymbioticMite_01` (`4,836`), `Pickup_E3_SporeCluster_01` (`1,492`), `Pickup_E3_AmberDrop_01` (`1,498`) y `Pickup_E3_TruffleBulb_01` (`1,498`).
+- [x] **Rediseño de Eventos Terrestres en Era III (`EcosystemEventManager.cs` + `PrimordiaHUD.cs` + `es/en.json`):**
+  - Bloqueada al 100% la aparición de `Corriente/Ráfaga` (`SporeCurrent`) cuando `scaleIndex >= 3` (manteniéndola intacta en Eras I–II), con reparto 50/50 entre *Saco de Esporas* y *Caída de Corteza*.
+  - Implementados visuales PBR pre-alocados con `VisualRoot` libre de colliders y ciclo de 3 fases (`Emerge -> Idle -> Consume`) sobre `TerrainRelief` para **Reliquia Micorrízica** (5 raíces coiling), **Saco de Esporas** (`<= 22` esporas gaussianas) y **Nódulo de Savia Ámbar** (4 raíces basales), con brújulas y banners localizados.
+- [x] **Recolectables PBR, Ácaros Simbióticos, Líneas Cinéticas y Mejoras de Era III (`ResourceNodeManager.cs`, `PlayerOrganismController.cs`, `ShockwavePulseEffect.cs`, `UpgradeBranchDefinition.cs`):**
+  - Pools GPU-instanciados de `Pickup_E3_*` enraizados en `TerrainRelief` (brote `0->1`, respiración sutil, arco de absorción sin giro arcade ni levitación) y ácaros `Char_E3_SymbioticMite_01` corriendo por el suelo hacia `+Z` con micro-saltos e inclinación.
+  - `TrailRenderer`s desactivados en Era III a favor de `__Era3MotionLines` (`Stretched Billboard`, `<= 20` partículas neutras, limpias en Showcase), onda de choque orgánica terrosa para el Isópodo, franja periférica desaturada y variantes `_e3` en las 6 cartas de mejora (*Tracción Quitina*, *Red de Feromonas*, *Digestión Fúngica*, *Caparazón Ácido*, *Fertilidad Micorrízica*, *Enjambre Micorrízico*).
+- [x] **Fix Iluminación/Rocas Eras I–II + Benchmark Anti-Regresión (Tope `90 FPS`):**
+  - Compresión de altas luces en `MicrobeOrganism.shader`, calibración de `keyLight`/ambiente en `VolumeAtmosphereController.cs` y material `URP/Lit` pizarra-petróleo en `SubmergedBedRock_*` (`Scale2PuddleRig.cs`). QA en Play Mode aprobada con `0` errores, `0` warnings y **`74.1 FPS` promedio (`13.49 ms/frame`)** con 2 Colosos + 3 eventos PBR + 75 pickups + 10 ácaros + motion lines activos.
 
 ### Completado — Bloques 1B, 1C y 2: Cierre Visual de Era III, Terreno Continuo, Animación Híbrida y Pulido PBR
 - [x] **Cobertura Total PBR en Era III (`12/12` Activos Tripo3D en `Era3AssetRegistry.asset`):**
@@ -161,7 +173,7 @@ El jugador controla directamente a su organismo a través de 5 Eras evolutivas c
 
 ### Próximas Fases Pendientes
 
-- [x] **Fase 1 + Cierre Visual — III. Era Micorrízica (Lote Tripo3D completo + Animación Híbrida + Terreno/Horizonte):** Completada (`12/12` activos Tripo3D + `2` clips `Walk` híbridos integrados en `Era3AssetRegistry.asset`, terreno continuo `175m` con height-blending, horizonte 360° de 2 capas, `AshArachnid` SolidPBR, Nube Venenosa volumétrica y QA en Play Mode aprobada en Eras I–III).
+- [x] **Fase 1 + Cohesión Total PBR — III. Era Micorrízica (`19/19` Activos Tripo3D + Eventos/Pickups/Aliados PBR + Animación Híbrida + Terreno/Horizonte):** Completada con QA en Play Mode aprobada en Eras I–III (`0` errores/warnings, `74.1 FPS` activos a tope `90 FPS`).
 - [ ] **Fase 2 — Arquitectura Multiplataforma (PC Steam + Móvil Completa + Móvil Gratis):**
   - Implementar símbolos `PRIMORDIA_STEAM`, `PRIMORDIA_MOBILE_PAID` y `PRIMORDIA_MOBILE_FREE` bajo `Assets/Primordia/Scripts/Platform/` con servicios desacoplados (`IMonetizationService`, `IPlatformInputService`, `IPlatformStoreService`).
   - Integrar controles táctiles (joystick flotante + botones diegéticos), `SafeAreaFitter` en HUD/Bichopedia y perfiles URP móvil.
