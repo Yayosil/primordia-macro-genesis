@@ -1161,6 +1161,8 @@ namespace Primordia.Gameplay
         public event Action<string, string> LeviathanEntered;
         public event Action<string, string> LeviathanDuelAnnouncement;
 
+        private static readonly List<Vector3> _sharedAllyBuffer = new List<Vector3>(16);
+
         private void Awake()
         {
             Instance = this;
@@ -1534,6 +1536,7 @@ namespace Primordia.Gameplay
 
                 if (r is SkinnedMeshRenderer smr && smr.sharedMesh != null)
                 {
+                    bool prevOff = smr.updateWhenOffscreen;
                     smr.updateWhenOffscreen = true;
                     Mesh baked = new Mesh();
                     smr.BakeMesh(baked, true);
@@ -1546,6 +1549,10 @@ namespace Primordia.Gameplay
                         else b.Encapsulate(p);
                     }
                     DestroyImmediate(baked);
+                    Bounds padded = smr.localBounds;
+                    padded.Expand(Mathf.Max(0.45f, padded.size.magnitude * 0.45f));
+                    smr.localBounds = padded;
+                    smr.updateWhenOffscreen = false;
                 }
                 else
                 {
@@ -4323,13 +4330,13 @@ namespace Primordia.Gameplay
                 if (act.symbiontNibbleTimer <= 0f)
                 {
                     act.symbiontNibbleTimer = 0.5f;
-                    var allies = new List<Vector3>(14);
-                    ResourceNodeManager.Instance?.GetActiveAllyPositions(allies);
+                    _sharedAllyBuffer.Clear();
+                    ResourceNodeManager.Instance?.GetActiveAllyPositions(_sharedAllyBuffer);
                     int nearAllies = 0;
                     float allyReach = act.profile.isColossusQuadruped ? 10.6f : 8.5f;
-                    for (int a = 0; a < allies.Count; a++)
+                    for (int a = 0; a < _sharedAllyBuffer.Count; a++)
                     {
-                        if (Vector2.Distance(new Vector2(allies[a].x, allies[a].z), new Vector2(act.tf.position.x, act.tf.position.z)) <= allyReach)
+                        if (Vector2.Distance(new Vector2(_sharedAllyBuffer[a].x, _sharedAllyBuffer[a].z), new Vector2(act.tf.position.x, act.tf.position.z)) <= allyReach)
                             nearAllies++;
                     }
                     if (nearAllies > 0)

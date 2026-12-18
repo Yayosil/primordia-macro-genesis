@@ -20,6 +20,7 @@ namespace Primordia.Editor
         private const string Era3PrefabsRoot = "Assets/Primordia/Prefabs/Era3";
         private const string Era3AnimationsRoot = "Assets/Primordia/Animations/Era3";
         private const int PropTriBudget = 6500;
+        private const int PickupTriBudget = 3500;
         private const int CharTriBudget = 16500;
 
         private sealed class HybridAnimEntry
@@ -236,7 +237,13 @@ namespace Primordia.Editor
         {
             string cleanName = PrimordiaModelPostprocessor.GetCleanModelName(fbxAssetPath);
             bool isProp = cleanName.StartsWith("Prop_", StringComparison.OrdinalIgnoreCase);
-            int budget = isProp ? PropTriBudget : CharTriBudget;
+            bool isPickup = cleanName.StartsWith("Pickup_", StringComparison.OrdinalIgnoreCase);
+            bool isStaticModel = isProp || isPickup;
+            bool isSymbioticMite = string.Equals(cleanName, "Char_E3_SymbioticMite_01", StringComparison.OrdinalIgnoreCase);
+            bool isEventProp = string.Equals(cleanName, "Prop_E3_MutagenicRelic_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_SporePod_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_AmberResin_01", StringComparison.OrdinalIgnoreCase);
+            int budget = isPickup ? PickupTriBudget : (isProp ? PropTriBudget : CharTriBudget);
 
             string modelDir = Path.GetDirectoryName(fbxAssetPath)?.Replace('\\', '/') ?? Era3ModelsRoot;
 
@@ -343,22 +350,45 @@ namespace Primordia.Editor
 
                 Avatar fbxAvatar = builtFromWalkSource ? hybridEntry.avatar : FindAvatarAsset(activeSourceFbx);
                 bool hasRig = skinned.Length > 0 && boneCount > 0;
-                if (!isProp && !hasRig)
+                if (!isStaticModel && !isSymbioticMite && !hasRig)
                 {
                     Debug.LogWarning($"[PrimordiaAssetValidator] {cleanName}.fbx importado como malla estática sin SkinnedMeshRenderer ni huesos (requiere reexportar desde Tripo3D con rigging para animación).");
                 }
 
-                // Auditar materiales URP Lit y mapas
+                // Auditar materiales URP Lit, instancing, sombras y mapas
                 Renderer[] renderers = fbxInstance.GetComponentsInChildren<Renderer>(true);
                 bool allUrpLit = renderers.Length > 0;
+                bool allInstanced = renderers.Length > 0;
+                bool noShadowCaster = isPickup || isEventProp || isSymbioticMite;
+                UnityEngine.Rendering.ShadowCastingMode firstShadowMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 int matCount = 0;
                 var boundInfo = new HashSet<string>();
                 for (int r = 0; r < renderers.Length; r++)
                 {
-                    Material[] mats = renderers[r].sharedMaterials;
+                    Renderer ren = renderers[r];
+                    if (noShadowCaster)
+                        ren.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    if (isPickup)
+                        ren.receiveShadows = false;
+                    if (r == 0)
+                        firstShadowMode = ren.shadowCastingMode;
+
+                    if (ren is SkinnedMeshRenderer smr)
+                    {
+                        smr.updateWhenOffscreen = false;
+                        if (isSymbioticMite)
+                        {
+                            Bounds lb = smr.localBounds;
+                            lb.Expand(0.35f);
+                            smr.localBounds = lb;
+                        }
+                    }
+
+                    Material[] mats = ren.sharedMaterials;
                     if (mats == null || mats.Length == 0)
                     {
                         allUrpLit = false;
+                        allInstanced = false;
                         continue;
                     }
 
@@ -369,8 +399,17 @@ namespace Primordia.Editor
                         if (mat == null || mat.shader == null || mat.shader.name != "Universal Render Pipeline/Lit")
                         {
                             allUrpLit = false;
+                            allInstanced = false;
                             continue;
                         }
+
+                        if (!mat.enableInstancing)
+                        {
+                            mat.enableInstancing = true;
+                            EditorUtility.SetDirty(mat);
+                        }
+                        if (!mat.enableInstancing)
+                            allInstanced = false;
 
                         if (mat.GetTexture("_BaseMap") != null) boundInfo.Add("BaseMap");
                         if (mat.GetTexture("_BumpMap") != null) boundInfo.Add("NormalMap");
@@ -427,6 +466,18 @@ namespace Primordia.Editor
                     col.center = postBounds.center;
                     colliderDesc = $"CapsuleCollider(dir=Z, r={r:F2}, h={h:F2})";
                 }
+                else if (isPickup || isEventProp || isSymbioticMite)
+                {
+                    // Guardrail 1: eventos, pickups y ácaros animados solo mueven VisualRoot y NO llevan Collider en el prefab
+                    colliderDesc = "None (ColliderFree VisualRoot Guardrail)";
+                    if (isSymbioticMite && hasRig && fbxAvatar != null && fbxAvatar.isValid)
+                    {
+                        Animator anim = prefabRoot.AddComponent<Animator>();
+                        anim.avatar = fbxAvatar;
+                        anim.applyRootMotion = false;
+                        anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                    }
+                }
                 else if (isProp)
                 {
                     CapsuleCollider col = prefabRoot.AddComponent<CapsuleCollider>();
@@ -482,13 +533,13 @@ namespace Primordia.Editor
                 string hybridTag = hasHybrid
                     ? $", HybridAC={(hybridEntry.controller != null ? hybridEntry.controller.name : "NONE")}, Src={(builtFromWalkSource ? "WalkFBX" : $"BaseFBX({compatRatio:P0})")}"
                     : string.Empty;
-                string rigTag = isProp
-                    ? "Prop_Static (None)"
+                string rigTag = isStaticModel
+                    ? "Static_Mesh (None)"
                     : (hasRig ? $"Rigged (Skinned={skinned.Length}, Bones={boneCount}, Avatar={(fbxAvatar != null && fbxAvatar.isValid ? fbxAvatar.name : "NONE")}{hybridTag})"
-                              : "ESTATICA_SIN_HUESOS (Skinned=0, Bones=0 -> Reexportar Tripo3D)");
+                              : (isSymbioticMite ? "Static_Ally (VisualRoot Animated)" : "ESTATICA_SIN_HUESOS (Skinned=0, Bones=0 -> Reexportar Tripo3D)"));
 
                 return string.Format(
-                    "ASSET={0} | Tris={1} [{2}] | URPLit={3} (Mats={4}, Maps={5}, NormalType={6}) | Tex1K_ASTC6x6={7} | Standalone1K_HQ={8} | Rig={9} | PrefabBounds={10:F2}x{11:F2}x{12:F2}m (rot={13} -> prefabMinY={14:F3}) | {15} | Collider={16} | Prefab={17}",
+                    "ASSET={0} | Tris={1} [{2}] | URPLit={3} (Mats={4}, Maps={5}, NormalType={6}, Instancing={7}, Shadows={8}) | Tex1K_ASTC6x6={9} | Standalone1K_HQ={10} | Rig={11} | PrefabBounds={12:F2}x{13:F2}x{14:F2}m (rot={15} -> prefabMinY={16:F3}) | {17} | Collider={18} | Prefab={19}",
                     cleanName,
                     totalTris,
                     budgetTag,
@@ -496,6 +547,8 @@ namespace Primordia.Editor
                     matCount,
                     string.Join("+", boundInfo),
                     normalMarkedAsNormal,
+                    allInstanced,
+                    firstShadowMode,
                     allTexMobileAstc1K,
                     allTexStandalone1K,
                     rigTag,
@@ -585,8 +638,12 @@ namespace Primordia.Editor
             if (string.Equals(cleanName, "Prop_E3_StratifiedRock_01", StringComparison.OrdinalIgnoreCase))
                 return SolveStratifiedRockOrientation(fbxInstance, out diag);
 
-            if (string.Equals(cleanName, "Prop_E3_MotherNode_01", StringComparison.OrdinalIgnoreCase))
-                return SolveMotherNodeOrientation(fbxInstance, out diag);
+            if (string.Equals(cleanName, "Prop_E3_MotherNode_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_MutagenicRelic_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_SporePod_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_AmberResin_01", StringComparison.OrdinalIgnoreCase)
+                || cleanName.StartsWith("Pickup_E3_", StringComparison.OrdinalIgnoreCase))
+                return SolveUprightPropOrientation(fbxInstance, cleanName, out diag);
 
             if (!cleanName.StartsWith("Char_", StringComparison.OrdinalIgnoreCase))
             {
@@ -978,29 +1035,40 @@ namespace Primordia.Editor
             return Quaternion.Euler(bestEuler);
         }
 
-        private static Quaternion SolveMotherNodeOrientation(GameObject fbxInstance, out string diag)
+        private static Quaternion SolveUprightPropOrientation(GameObject fbxInstance, string cleanName, out string diag)
         {
             List<Vector3> verts = CollectMeshVerticesWorld(fbxInstance);
-            if (verts.Count == 0) { diag = "Orient=MotherNodeFallback"; return Quaternion.identity; }
+            if (verts.Count == 0) { diag = $"Orient={cleanName}Fallback"; return Quaternion.identity; }
 
             ComputeVertexBounds(verts, Quaternion.identity, out Vector3 rMin, out Vector3 rMax);
             Vector3 rSize = rMax - rMin;
-            // Si ya es vertical (+Y), mantener Identity; si vino acostado en Z/X, levantar al eje +Y con base mas ancha abajo
-            if (rSize.y >= Mathf.Min(rSize.x, rSize.z) * 0.85f)
+            // Si ya viene vertical (+Y) o con proporciones equilibradas, priorizar Identity para no volcar props esféricos/bulbosos
+            bool isMother = string.Equals(cleanName, "Prop_E3_MotherNode_01", StringComparison.OrdinalIgnoreCase);
+            if (isMother && rSize.y >= Mathf.Min(rSize.x, rSize.z) * 0.85f)
             {
                 diag = $"Orient=MotherNodeIdentity(size={rSize.x:F2}x{rSize.y:F2}x{rSize.z:F2})";
                 return Quaternion.identity;
             }
+
             Vector3 bestEuler = Vector3.zero;
-            float bestH = rSize.y;
+            float bestScore = float.MinValue;
             for (int c = 0; c < CardinalUpEulers.Length; c++)
             {
                 Quaternion q = Quaternion.Euler(CardinalUpEulers[c]);
                 ComputeVertexBounds(verts, q, out Vector3 min, out Vector3 max);
-                float h = max.y - min.y;
-                if (h > bestH) { bestH = h; bestEuler = CardinalUpEulers[c]; }
+                Vector3 sz = max - min;
+                float botSpan = SliceSpanXZ(verts, q, min.y, sz.y, 0.00f, 0.25f, out int botCnt, out _);
+                float topSpan = SliceSpanXZ(verts, q, min.y, sz.y, 0.72f, 1.00f, out int topCnt, out _);
+                float uprightBonus = sz.y >= Mathf.Min(sz.x, sz.z) * 0.85f ? 220f : 0f;
+                float identityBias = c == 0 ? 45f : 0f;
+                float score = uprightBonus + identityBias + (botSpan - topSpan) * 450f + (botCnt - topCnt) * 0.45f;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestEuler = CardinalUpEulers[c];
+                }
             }
-            diag = $"Orient=MotherNode(rot={bestEuler})";
+            diag = $"Orient=UprightProp(rot={bestEuler})";
             return Quaternion.Euler(bestEuler);
         }
 
@@ -1032,6 +1100,9 @@ namespace Primordia.Editor
             reg.propMossyLog = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_MossyLog_01.prefab");
             reg.propMotherNode = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_MotherNode_01.prefab");
             reg.propStratifiedRock = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_StratifiedRock_01.prefab");
+            reg.propMutagenicRelic = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_MutagenicRelic_01.prefab");
+            reg.propSporePod = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_SporePod_01.prefab");
+            reg.propAmberResin = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_AmberResin_01.prefab");
 
             reg.charArmoredIsopod = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_ArmoredIsopod_01.prefab");
             reg.charFungalSalamander = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_FungalSalamander_01.prefab");
@@ -1039,6 +1110,11 @@ namespace Primordia.Editor
             reg.charMossColossus = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_MossColossus_01.prefab");
             reg.charJumpingAmphipod = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_JumpingAmphipod_01.prefab");
             reg.charSovereign = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_Sovereign_01.prefab");
+            reg.charSymbioticMite = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_SymbioticMite_01.prefab");
+
+            reg.pickupSporeCluster = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Pickup_E3_SporeCluster_01.prefab");
+            reg.pickupAmberDrop = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Pickup_E3_AmberDrop_01.prefab");
+            reg.pickupTruffleBulb = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Pickup_E3_TruffleBulb_01.prefab");
 
             reg.acMossColossus = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>($"{Era3AnimationsRoot}/AC_E3_MossColossus.controller");
             reg.acSovereign = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>($"{Era3AnimationsRoot}/AC_E3_Sovereign.controller");
@@ -1053,15 +1129,22 @@ namespace Primordia.Editor
             if (reg.propMossyLog != null) count++;
             if (reg.propMotherNode != null) count++;
             if (reg.propStratifiedRock != null) count++;
+            if (reg.propMutagenicRelic != null) count++;
+            if (reg.propSporePod != null) count++;
+            if (reg.propAmberResin != null) count++;
             if (reg.charArmoredIsopod != null) count++;
             if (reg.charFungalSalamander != null) count++;
             if (reg.charGiantCentipede != null) count++;
             if (reg.charMossColossus != null) count++;
             if (reg.charJumpingAmphipod != null) count++;
             if (reg.charSovereign != null) count++;
+            if (reg.charSymbioticMite != null) count++;
+            if (reg.pickupSporeCluster != null) count++;
+            if (reg.pickupAmberDrop != null) count++;
+            if (reg.pickupTruffleBulb != null) count++;
 
             int acCount = (reg.acMossColossus != null ? 1 : 0) + (reg.acSovereign != null ? 1 : 0);
-            return $"REGISTRY={count}/12 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} | HybridAC={acCount}/2 ({Era3AssetRegistry.AssetFilePath})";
+            return $"REGISTRY={count}/19 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} | HybridAC={acCount}/2 ({Era3AssetRegistry.AssetFilePath})";
         }
 
         private static Bounds ComputeAccurateWorldBounds(GameObject root)

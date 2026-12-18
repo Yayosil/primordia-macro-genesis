@@ -305,6 +305,10 @@ Shader "Primordia/MycelialTerrain"
                 float3 geoN = normalize(IN.normalWS);
                 float dist = length(wp);
 
+                float3 horizonFogCol = dot(unity_FogColor.rgb, 1.0) > 0.02 ? unity_FogColor.rgb : _OuterFogColor.rgb;
+                if (dist > _OuterFogEnd + 4.0)
+                    return half4(horizonFogCol, 1.0);
+
                 // Rotated macro UVs (~37 deg) + offset to eliminate any grid repetition
                 float2 uvMicro = wp * _MicroTileScale;
                 float2 wpRot = float2(wp.x * 0.7986355 - wp.y * 0.6018150, wp.x * 0.6018150 + wp.y * 0.7986355);
@@ -315,70 +319,9 @@ Shader "Primordia/MycelialTerrain"
                 float macroHumid = fbm3(wp * 0.036 + float2(14.2, -7.8));
                 float macroWarm = fbm3(wp * 0.048 + float2(-9.1, 12.6));
                 float macroMix = smoothstep(0.24, 0.76, fbm3(wp * 0.052 + float2(3.4, 8.9))) * 0.16 + 0.12;
-
-                float3 soilAlb, soilN, mossAlb, mossN, acidAlb, acidN, ashAlb, ashN;
-                float soilRgh, soilH, mossRgh, mossH, acidRgh, acidH, ashRgh, ashH;
-
-                SamplePbrLayer(TEXTURE2D_ARGS(_SoilAlbedo, sampler_SoilAlbedo), TEXTURE2D_ARGS(_SoilNormal, sampler_SoilNormal), TEXTURE2D_ARGS(_SoilRoughness, sampler_SoilRoughness),
-                    uvMicro, uvMacro, macroMix, 1.00, soilAlb, soilN, soilRgh, soilH);
-                SamplePbrLayer(TEXTURE2D_ARGS(_MossAlbedo, sampler_MossAlbedo), TEXTURE2D_ARGS(_MossNormal, sampler_MossNormal), TEXTURE2D_ARGS(_MossRoughness, sampler_MossRoughness),
-                    uvMicro * 1.15, uvMacro * 1.10, macroMix, 1.22, mossAlb, mossN, mossRgh, mossH);
-                SamplePbrLayer(TEXTURE2D_ARGS(_AcidAlbedo, sampler_AcidAlbedo), TEXTURE2D_ARGS(_AcidNormal, sampler_AcidNormal), TEXTURE2D_ARGS(_AcidRoughness, sampler_AcidRoughness),
-                    uvMicro * 1.05, uvMacro * 0.96, macroMix, 1.85, acidAlb, acidN, acidRgh, acidH);
-                SamplePbrLayer(TEXTURE2D_ARGS(_AshAlbedo, sampler_AshAlbedo), TEXTURE2D_ARGS(_AshNormal, sampler_AshNormal), TEXTURE2D_ARGS(_AshRoughness, sampler_AshRoughness),
-                    uvMicro * 0.88, uvMacro * 0.85, macroMix, 1.08, ashAlb, ashN, ashRgh, ashH);
-
-                // Variacion macro de humedad/albedo en Soil y Moss (rompe monotonia visual sin lavar relieve)
                 float lifeFactor = saturate(_TerraformProgress * 0.72 + _ActiveNodeRatio * 0.45);
-                float3 soilTint = lerp(float3(1.38, 1.32, 1.24), float3(1.74, 1.60, 1.44), saturate(lifeFactor * 0.55 + macroWarm * 0.45));
-                soilTint *= lerp(float3(0.76, 0.84, 0.82), float3(1.08, 1.02, 0.95), macroHumid);
-                soilAlb *= soilTint;
-                soilRgh = saturate(soilRgh - (1.0 - macroHumid) * 0.14);
 
-                mossAlb = pow(max(mossAlb, 1e-4), 1.12);
-                float3 mossTint = lerp(float3(0.96, 1.20, 0.88), float3(1.18, 1.42, 1.02), saturate(lifeFactor * 0.75 + macroHumid * 0.25));
-                mossTint *= lerp(float3(0.84, 0.94, 0.92), float3(1.12, 1.04, 0.82), macroWarm);
-                mossAlb *= mossTint;
-                mossRgh = saturate(mossRgh - (1.0 - macroHumid) * 0.10);
-
-                // Calibracion PBR de Suelo Acido (grietas organicas Voronoi, costra mineral, charcos humedos contenidos, cero pastel)
-                float2 acidWarp = float2(fbm3(wp * 0.24 + float2(2.3, 7.1)), fbm3(wp * 0.24 + float2(8.7, 1.9))) - 0.5;
-                float2 acidWarpJagged = float2(fbm3(wp * 1.45 + float2(5.1, 3.2)), fbm3(wp * 1.45 + float2(1.4, 9.6))) - 0.5;
-                float2 acidWarpMicro = float2(vnoise(wp * 3.4 + float2(9.2, 1.7)), vnoise(wp * 3.4 + float2(3.8, 7.5))) - 0.5;
-                float4 vorLarge = voronoiCrack(wp * 0.46 + acidWarp * 1.45 + acidWarpJagged * 0.44 + acidWarpMicro * 0.14);
-                float4 vorFine  = voronoiCrack(wp * 1.28 - acidWarp * 0.85 + acidWarpJagged * 0.36 + acidWarpMicro * 0.16);
-                float crackBreakup = smoothstep(0.18, 0.72, fineNoise * 0.60 + macroNoise * 0.40);
-                float crackLarge = (1.0 - smoothstep(0.012, 0.095, vorLarge.x)) * lerp(0.55, 1.0, crackBreakup);
-                float crackFine  = 1.0 - smoothstep(0.010, 0.080, vorFine.x);
-                float crackMask  = saturate(crackLarge * 0.90 + crackFine * 0.52);
-                float deepCrack  = 1.0 - smoothstep(0.004, 0.042, min(vorLarge.x, vorFine.x * 1.20));
-                float crustRim   = smoothstep(0.06, 0.14, vorLarge.x) * (1.0 - smoothstep(0.14, 0.25, vorLarge.x));
-                float crustPlate = saturate(1.0 - crackMask);
-                float acidPoolMask = smoothstep(0.60, 0.82, macroHumid * 0.55 + fineNoise * 0.45) * (1.0 - crackMask * 0.55);
-
-                float mineralGrit = vnoise(wp * 4.8) * 0.62 + vnoise(wp * 9.5 + float2(3.1, 6.4)) * 0.38;
-                float gritDx = vnoise((wp + float2(0.06, 0.0)) * 4.8) - vnoise((wp - float2(0.06, 0.0)) * 4.8);
-                float gritDz = vnoise((wp + float2(0.0, 0.06)) * 4.8) - vnoise((wp - float2(0.0, 0.06)) * 4.8);
-
-                acidAlb = pow(max(acidAlb, 1e-4), 1.12) * lerp(float3(1.12, 1.20, 0.78), float3(1.34, 1.36, 0.90), vorLarge.y * 0.55 + fineNoise * 0.45);
-                acidAlb *= lerp(0.84, 1.16, mineralGrit);
-                acidAlb = lerp(acidAlb, _AcidCrustColor.rgb * 1.15, crustRim * 0.68);
-                acidAlb = lerp(acidAlb, _AcidMudColor.rgb * 0.54, acidPoolMask * 0.48);
-                acidAlb = lerp(acidAlb, float3(0.022, 0.032, 0.012), crackMask * 0.94);
-
-                float edgeSlopeL = smoothstep(0.005, 0.11, vorLarge.x) * (1.0 - smoothstep(0.11, 0.19, vorLarge.x));
-                float edgeSlopeF = smoothstep(0.005, 0.09, vorFine.x) * (1.0 - smoothstep(0.09, 0.16, vorFine.x));
-                float2 crackNormalOffset = vorLarge.zw * (edgeSlopeL * 1.15) + vorFine.zw * (edgeSlopeF * 0.72) - float2(gritDx, gritDz) * 0.65;
-                acidN = normalize(float3(acidN.xy + crackNormalOffset, acidN.z));
-                acidN = normalize(lerp(acidN, float3(0.0, 0.0, 1.0), acidPoolMask * 0.45));
-
-                acidRgh = lerp(0.76, 0.14, max(crackMask * 0.92, acidPoolMask * 0.88));
-                acidH = saturate(acidH * 0.45 + crustPlate * 0.55 - crackMask * 0.45);
-
-                // Levantar respuesta lineal de AshRock para que taludes exteriores muestren relieve rocoso sin hundirse a negro
-                ashAlb = pow(max(ashAlb, 1e-4), 0.62) * lerp(float3(1.48, 1.46, 1.42), float3(1.72, 1.66, 1.56), macroWarm);
-
-                // Mascaras zonales organicas con perimetro de Zona 3 fuertemente deformado por FBM (cero anillos)
+                // Mascaras zonales organicas ANTES del sampleo PBR para omitir texturas y Voronoi en pixeles fuera de cada capa
                 float organicJitter = (macroNoise - 0.5) * 5.8 + (fineNoise - 0.5) * 2.2;
                 float dMod = dist + organicJitter;
 
@@ -401,6 +344,90 @@ Shader "Primordia/MycelialTerrain"
                 float ashWeightTarget = saturate(ashZone * (0.72 + slopeMask * 0.28) + slopeMask * 0.48 + highRidgeMask * 0.30 * (1.0 - mossWeightTarget));
                 float acidWeightTarget = acidPatch * (1.0 - ashZone * 0.85);
                 float soilWeightTarget = max(0.08, 1.0 - mossWeightTarget * 0.82 - acidWeightTarget * 0.86 - ashWeightTarget * 0.88);
+
+                float3 soilAlb, soilN;
+                float soilRgh, soilH;
+                SamplePbrLayer(TEXTURE2D_ARGS(_SoilAlbedo, sampler_SoilAlbedo), TEXTURE2D_ARGS(_SoilNormal, sampler_SoilNormal), TEXTURE2D_ARGS(_SoilRoughness, sampler_SoilRoughness),
+                    uvMicro, uvMacro, macroMix, 1.00, soilAlb, soilN, soilRgh, soilH);
+
+                // Variacion macro de humedad/albedo en Soil
+                float3 soilTint = lerp(float3(1.38, 1.32, 1.24), float3(1.74, 1.60, 1.44), saturate(lifeFactor * 0.55 + macroWarm * 0.45));
+                soilTint *= lerp(float3(0.76, 0.84, 0.82), float3(1.08, 1.02, 0.95), macroHumid);
+                soilAlb *= soilTint;
+                soilRgh = saturate(soilRgh - (1.0 - macroHumid) * 0.14);
+
+                float3 mossAlb = float3(0.0, 0.0, 0.0);
+                float3 mossN = float3(0.0, 0.0, 1.0);
+                float mossRgh = 0.75;
+                float mossH = 0.0;
+                if (mossWeightTarget > 0.005)
+                {
+                    SamplePbrLayer(TEXTURE2D_ARGS(_MossAlbedo, sampler_MossAlbedo), TEXTURE2D_ARGS(_MossNormal, sampler_MossNormal), TEXTURE2D_ARGS(_MossRoughness, sampler_MossRoughness),
+                        uvMicro * 1.15, uvMacro * 1.10, macroMix, 1.22, mossAlb, mossN, mossRgh, mossH);
+                    mossAlb = pow(max(mossAlb, 1e-4), 1.12);
+                    float3 mossTint = lerp(float3(0.96, 1.20, 0.88), float3(1.18, 1.42, 1.02), saturate(lifeFactor * 0.75 + macroHumid * 0.25));
+                    mossTint *= lerp(float3(0.84, 0.94, 0.92), float3(1.12, 1.04, 0.82), macroWarm);
+                    mossAlb *= mossTint;
+                    mossRgh = saturate(mossRgh - (1.0 - macroHumid) * 0.10);
+                }
+
+                float3 acidAlb = float3(0.0, 0.0, 0.0);
+                float3 acidN = float3(0.0, 0.0, 1.0);
+                float acidRgh = 0.5;
+                float acidH = 0.0;
+                float acidPoolMask = 0.0;
+                float deepCrack = 0.0;
+                if (acidWeightTarget > 0.005)
+                {
+                    SamplePbrLayer(TEXTURE2D_ARGS(_AcidAlbedo, sampler_AcidAlbedo), TEXTURE2D_ARGS(_AcidNormal, sampler_AcidNormal), TEXTURE2D_ARGS(_AcidRoughness, sampler_AcidRoughness),
+                        uvMicro * 1.05, uvMacro * 0.96, macroMix, 1.85, acidAlb, acidN, acidRgh, acidH);
+
+                    // Calibracion PBR de Suelo Acido (grietas organicas Voronoi, costra mineral, charcos humedos contenidos, cero pastel)
+                    float2 acidWarp = float2(fbm3(wp * 0.24 + float2(2.3, 7.1)), fbm3(wp * 0.24 + float2(8.7, 1.9))) - 0.5;
+                    float2 acidWarpJagged = float2(fbm3(wp * 1.45 + float2(5.1, 3.2)), fbm3(wp * 1.45 + float2(1.4, 9.6))) - 0.5;
+                    float2 acidWarpMicro = float2(vnoise(wp * 3.4 + float2(9.2, 1.7)), vnoise(wp * 3.4 + float2(3.8, 7.5))) - 0.5;
+                    float4 vorLarge = voronoiCrack(wp * 0.46 + acidWarp * 1.45 + acidWarpJagged * 0.44 + acidWarpMicro * 0.14);
+                    float4 vorFine  = voronoiCrack(wp * 1.28 - acidWarp * 0.85 + acidWarpJagged * 0.36 + acidWarpMicro * 0.16);
+                    float crackBreakup = smoothstep(0.18, 0.72, fineNoise * 0.60 + macroNoise * 0.40);
+                    float crackLarge = (1.0 - smoothstep(0.012, 0.095, vorLarge.x)) * lerp(0.55, 1.0, crackBreakup);
+                    float crackFine  = 1.0 - smoothstep(0.010, 0.080, vorFine.x);
+                    float crackMask  = saturate(crackLarge * 0.90 + crackFine * 0.52);
+                    deepCrack  = 1.0 - smoothstep(0.004, 0.042, min(vorLarge.x, vorFine.x * 1.20));
+                    float crustRim   = smoothstep(0.06, 0.14, vorLarge.x) * (1.0 - smoothstep(0.14, 0.25, vorLarge.x));
+                    float crustPlate = saturate(1.0 - crackMask);
+                    acidPoolMask = smoothstep(0.60, 0.82, macroHumid * 0.55 + fineNoise * 0.45) * (1.0 - crackMask * 0.55);
+
+                    float mineralGrit = vnoise(wp * 4.8) * 0.62 + vnoise(wp * 9.5 + float2(3.1, 6.4)) * 0.38;
+                    float gritDx = vnoise((wp + float2(0.06, 0.0)) * 4.8) - vnoise((wp - float2(0.06, 0.0)) * 4.8);
+                    float gritDz = vnoise((wp + float2(0.0, 0.06)) * 4.8) - vnoise((wp - float2(0.0, 0.06)) * 4.8);
+
+                    acidAlb = pow(max(acidAlb, 1e-4), 1.12) * lerp(float3(1.12, 1.20, 0.78), float3(1.34, 1.36, 0.90), vorLarge.y * 0.55 + fineNoise * 0.45);
+                    acidAlb *= lerp(0.84, 1.16, mineralGrit);
+                    acidAlb = lerp(acidAlb, _AcidCrustColor.rgb * 1.15, crustRim * 0.68);
+                    acidAlb = lerp(acidAlb, _AcidMudColor.rgb * 0.54, acidPoolMask * 0.48);
+                    acidAlb = lerp(acidAlb, float3(0.022, 0.032, 0.012), crackMask * 0.94);
+
+                    float edgeSlopeL = smoothstep(0.005, 0.11, vorLarge.x) * (1.0 - smoothstep(0.11, 0.19, vorLarge.x));
+                    float edgeSlopeF = smoothstep(0.005, 0.09, vorFine.x) * (1.0 - smoothstep(0.09, 0.16, vorFine.x));
+                    float2 crackNormalOffset = vorLarge.zw * (edgeSlopeL * 1.15) + vorFine.zw * (edgeSlopeF * 0.72) - float2(gritDx, gritDz) * 0.65;
+                    acidN = normalize(float3(acidN.xy + crackNormalOffset, acidN.z));
+                    acidN = normalize(lerp(acidN, float3(0.0, 0.0, 1.0), acidPoolMask * 0.45));
+
+                    acidRgh = lerp(0.76, 0.14, max(crackMask * 0.92, acidPoolMask * 0.88));
+                    acidH = saturate(acidH * 0.45 + crustPlate * 0.55 - crackMask * 0.45);
+                }
+
+                float3 ashAlb = float3(0.0, 0.0, 0.0);
+                float3 ashN = float3(0.0, 0.0, 1.0);
+                float ashRgh = 0.7;
+                float ashH = 0.0;
+                if (ashWeightTarget > 0.005)
+                {
+                    SamplePbrLayer(TEXTURE2D_ARGS(_AshAlbedo, sampler_AshAlbedo), TEXTURE2D_ARGS(_AshNormal, sampler_AshNormal), TEXTURE2D_ARGS(_AshRoughness, sampler_AshRoughness),
+                        uvMicro * 0.88, uvMacro * 0.85, macroMix, 1.08, ashAlb, ashN, ashRgh, ashH);
+                    // Levantar respuesta lineal de AshRock para que taludes exteriores muestren relieve rocoso sin hundirse a negro
+                    ashAlb = pow(max(ashAlb, 1e-4), 0.62) * lerp(float3(1.48, 1.46, 1.42), float3(1.72, 1.66, 1.56), macroWarm);
+                }
 
                 // Height-Based Splat Blending real (bordes quebrados y organicos por altura derivada de textura + FBM)
                 float hDetail = (fineNoise - 0.5) * 0.22;
@@ -430,7 +457,7 @@ Shader "Primordia/MycelialTerrain"
 
                 // Humedad sutil y brillo tenue en el suelo inmediato bajo filamentos micorrizicos activos
                 float veinUnderGlow = 0.0;
-                if (_PrimordiaActiveVeinCount > 0)
+                if (_PrimordiaActiveVeinCount > 0 && dist < 46.0)
                 {
                     float2 veinWp = wp + (float2(fineNoise, macroNoise) - 0.5) * 0.32;
                     int segCount = min(_PrimordiaActiveVeinCount, 24);
@@ -484,12 +511,18 @@ Shader "Primordia/MycelialTerrain"
                 float pulse = 0.5 + 0.5 * sin(_Time.y * 2.1 + dist * 0.28);
                 float3 veinCol = lerp(_AmberCrackColor.rgb, _VeinGlowColor.rgb, 0.45 + 0.35 * pulse);
                 lit += veinCol * (veinLine * (0.06 + lifeFactor * 0.36)) * indirectAO;
-                lit += lerp(_AmberCrackColor.rgb, _VeinGlowColor.rgb, 0.55 + 0.30 * pulse)
-                    * (veinUnderGlow * (0.06 + 0.09 * (1.0 - soilH))) * indirectAO;
+                if (veinUnderGlow > 0.001)
+                {
+                    lit += lerp(_AmberCrackColor.rgb, _VeinGlowColor.rgb, 0.55 + 0.30 * pulse)
+                        * (veinUnderGlow * (0.06 + 0.09 * (1.0 - soilH))) * indirectAO;
+                }
 
                 // Hervor contenido estrictamente dentro de las grietas profundas del Suelo Acido (sin lavado pastel plano)
-                float acidBubble = smoothstep(0.76, 0.94, vnoise(wp * 1.35 + float2(0.0, _Time.y * 0.32))) * wAcid;
-                lit += float3(0.16, 0.26, 0.04) * (deepCrack * 0.16 * wAcid + acidBubble * 0.10);
+                if (wAcid > 0.005)
+                {
+                    float acidBubble = smoothstep(0.76, 0.94, vnoise(wp * 1.35 + float2(0.0, _Time.y * 0.32))) * wAcid;
+                    lit += float3(0.16, 0.26, 0.04) * (deepCrack * 0.16 * wAcid + acidBubble * 0.10);
+                }
 
                 // Niebla de altura sutil en depresiones exteriores (Era III)
                 float hfStrength = _PrimordiaHeightFogParams.w;
@@ -509,7 +542,6 @@ Shader "Primordia/MycelialTerrain"
                 float mistDrift = 0.88 + 0.24 * macroNoise;
                 float outerFog = saturate(outerDistT * mistDrift);
                 outerFog = max(outerFog, smoothstep(_OuterFogEnd - 10.0, _OuterFogEnd + 4.0, dist));
-                float3 horizonFogCol = dot(unity_FogColor.rgb, 1.0) > 0.02 ? unity_FogColor.rgb : _OuterFogColor.rgb;
                 lit = lerp(lit, horizonFogCol, outerFog);
                 return half4(lit, 1.0);
             }

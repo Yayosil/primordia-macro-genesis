@@ -243,15 +243,16 @@ Shader "Primordia/SolidPBR"
                 float wrapDiffuse = saturate((dot(N, L) + 0.35) / 1.35);
                 float atten = mainLight.shadowAttenuation * mainLight.distanceAttenuation;
 
-                // Ground contact AO near playPlane floor + URP SSAO
+                // Ground contact AO near playPlane floor + URP SSAO (solo Era III)
+                float era3Blend = saturate(_PrimordiaHeightFogParams.w);
                 AmbientOcclusionFactor aoFactor = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(IN.positionCS));
                 float heightAboveGround = max(0.0, IN.positionWS.y - _GroundY);
-                float groundAO = lerp(1.0 - _GroundAOStrength * 0.65, 1.0, saturate(heightAboveGround / 0.85)) * aoFactor.indirectAmbientOcclusion;
-                float directAO = lerp(1.0, aoFactor.directAmbientOcclusion, 0.55);
+                float rawGroundAO = lerp(1.0 - _GroundAOStrength * 0.65, 1.0, saturate(heightAboveGround / 0.85)) * aoFactor.indirectAmbientOcclusion;
+                float groundAO = lerp(1.0, rawGroundAO, era3Blend);
+                float directAO = lerp(1.0, aoFactor.directAmbientOcclusion, 0.55 * era3Blend);
 
-                float3 defaultSky = float3(0.30, 0.40, 0.34);
-                float3 defaultGround = float3(0.18, 0.20, 0.15);
-                float era3Blend = saturate(_PrimordiaHeightFogParams.w);
+                float3 defaultSky = float3(0.40, 0.44, 0.48);
+                float3 defaultGround = float3(0.24, 0.26, 0.28);
                 float3 skyAmbient = lerp(defaultSky, unity_AmbientSky.rgb * 1.15, era3Blend);
                 float3 groundBounce = lerp(defaultGround, unity_AmbientGround.rgb * 1.15, era3Blend);
                 float hemi = geoN.y * 0.5 + 0.5;

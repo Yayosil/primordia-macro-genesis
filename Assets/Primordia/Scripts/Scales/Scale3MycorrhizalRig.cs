@@ -155,6 +155,11 @@ namespace Primordia.Scales
         private readonly float[] _activeVeinPowers = new float[24];
         private readonly Dictionary<LineRenderer, AnimationCurve> _filamentWidthCurves = new Dictionary<LineRenderer, AnimationCurve>();
         private float[] _veinBaseWidths;
+        private float _lastTerraApplied = -1f;
+        private float _lastNetRatioApplied = -1f;
+        private Color _lastFogColorApplied = new Color(-1f, -1f, -1f, -1f);
+        private float _lastAppliedFernScale = -1f;
+        private readonly bool[] _dormantNodePainted = new bool[16];
 
         public int PbrGiantMushroomsCount { get; private set; }
         public int PbrRootArchesCount { get; private set; }
@@ -1040,18 +1045,47 @@ namespace Primordia.Scales
             float terra = CurrentTerraformProgress;
             float netRatio = ActiveNodeRatio;
 
-            if (terrainRenderer != null && _terrainMpb != null)
+            if (Mathf.Abs(terra - _lastTerraApplied) > 0.001f || Mathf.Abs(netRatio - _lastNetRatioApplied) > 0.001f)
             {
-                _terrainMpb.SetFloat("_TerraformProgress", terra);
-                _terrainMpb.SetFloat("_ActiveNodeRatio", netRatio);
-                terrainRenderer.SetPropertyBlock(_terrainMpb);
+                _lastTerraApplied = terra;
+                _lastNetRatioApplied = netRatio;
+
+                if (terrainRenderer != null && _terrainMpb != null)
+                {
+                    _terrainMpb.SetFloat("_TerraformProgress", terra);
+                    _terrainMpb.SetFloat("_ActiveNodeRatio", netRatio);
+                    terrainRenderer.SetPropertyBlock(_terrainMpb);
+                }
+
+                if (terrainMaterial != null)
+                {
+                    terrainMaterial.SetFloat("_TerraformProgress", terra);
+                    terrainMaterial.SetFloat("_ActiveNodeRatio", netRatio);
+                }
+
+                if (livingSporeParticles != null)
+                {
+                    var em = livingSporeParticles.emission;
+                    em.rateOverTime = Mathf.Lerp(4f, 36f, terra);
+                }
+                if (ashEmberParticles != null)
+                {
+                    var em = ashEmberParticles.emission;
+                    em.rateOverTime = Mathf.Lerp(28f, 14f, terra);
+                }
             }
 
-            if (terrainMaterial != null)
+            Color fogCol = RenderSettings.fogColor;
+            if (fogCol != _lastFogColorApplied)
             {
-                terrainMaterial.SetFloat("_TerraformProgress", terra);
-                terrainMaterial.SetFloat("_ActiveNodeRatio", netRatio);
+                _lastFogColorApplied = fogCol;
+                if (_backdropRingMat != null) _backdropRingMat.SetColor("_FogColor", fogCol);
+                if (_backdropDomeMat != null) _backdropDomeMat.SetColor("_FogColor", fogCol);
             }
+
+            // Pausar animaciones ambientales y consultas de proximidad cuando timeScale == 0 (Pausa/Bichopedia/Modales)
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
 
             // Actualizar vectores globales de vegetacion reactiva (_PrimordiaBendActor0..2)
             PlayerOrganismController player = PlayerOrganismController.Instance;
@@ -1079,7 +1113,7 @@ namespace Primordia.Scales
 
             // Crecimiento vivo de helechos con terraformacion e interaccion fisica de props (aplastamiento/rotura/regeneracion)
             float fernScale = Mathf.Lerp(0.42f, 1.35f, terra);
-            UpdateInteractiveProps(Time.deltaTime, fernScale);
+            UpdateInteractiveProps(dt, fernScale);
 
             // Despertar nodos madre al pasar cerca en modo Jugando
             if (player != null && !player.IsRespawning && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing))
@@ -1095,7 +1129,7 @@ namespace Primordia.Scales
             // Generacion periodica de nutrientes valiosos sobre venas encendidas
             if (AwakeMotherNodeCount > 0 && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing))
             {
-                _veinNutrientTimer -= Time.deltaTime;
+                _veinNutrientTimer -= dt;
                 if (_veinNutrientTimer <= 0f)
                 {
                     _veinNutrientTimer = Mathf.Lerp(5.5f, 2.8f, netRatio);
@@ -1105,21 +1139,6 @@ namespace Primordia.Scales
 
             // Actualizar brillo pulsante en nodos madre y venas
             UpdateNodeGlowVisuals();
-
-            if (livingSporeParticles != null)
-            {
-                var em = livingSporeParticles.emission;
-                em.rateOverTime = Mathf.Lerp(4f, 36f, terra);
-            }
-            if (ashEmberParticles != null)
-            {
-                var em = ashEmberParticles.emission;
-                em.rateOverTime = Mathf.Lerp(28f, 14f, terra);
-            }
-
-            Color fogCol = RenderSettings.fogColor;
-            if (_backdropRingMat != null) _backdropRingMat.SetColor("_FogColor", fogCol);
-            if (_backdropDomeMat != null) _backdropDomeMat.SetColor("_FogColor", fogCol);
         }
 
         public void EnsureExtendedTerrainMesh()
@@ -1498,10 +1517,16 @@ namespace Primordia.Scales
                     bool useSilhouetteShader = radius >= 48.0f;
                     if (useSilhouetteShader)
                     {
-                        float tintShade = Mathf.Lerp(0.88f, 1.18f, (float)rng.NextDouble());
-                        float glowMult = Mathf.Lerp(0.50f, 0.95f, (float)rng.NextDouble());
-                        mpb.SetColor("_InstanceTint", new Color(tintShade, tintShade * 1.04f, tintShade, 1f));
+                        float tintShade = Mathf.Lerp(0.76f, 0.96f, (float)rng.NextDouble());
+                        float glowMult = Mathf.Lerp(0.26f, 0.52f, (float)rng.NextDouble());
+                        mpb.SetColor("_InstanceTint", new Color(tintShade * 0.72f, tintShade * 0.86f, tintShade * 0.92f, 1f));
                         mpb.SetFloat("_InstanceGlow", glowMult);
+                    }
+                    else
+                    {
+                        // Desaturar levemente los tonos amarillo-oliva del cinturon interno para fundirlos con el bosque abisal
+                        float cooler = Mathf.Lerp(0.64f, 0.76f, (float)rng.NextDouble());
+                        mpb.SetColor("_BaseColor", new Color(cooler * 0.86f, cooler * 0.96f, cooler * 1.02f, 1f));
                     }
 
                     MeshRenderer[] mrs = inst.GetComponentsInChildren<MeshRenderer>(true);
@@ -1518,6 +1543,7 @@ namespace Primordia.Scales
                         else
                         {
                             mrs[m].receiveShadows = true;
+                            mrs[m].SetPropertyBlock(mpb);
                         }
                     }
                     TransitionFringeCount++;
@@ -2037,6 +2063,10 @@ namespace Primordia.Scales
             float clampedDt = Mathf.Max(0f, dt);
             float windT = Time.time;
 
+            bool fernScaleDirty = Mathf.Abs(fernTerraScale - _lastAppliedFernScale) > 0.002f;
+            if (fernScaleDirty)
+                _lastAppliedFernScale = fernTerraScale;
+
             for (int i = 0; i < _interactiveProps.Count; i++)
             {
                 InteractivePropEntry prop = _interactiveProps[i];
@@ -2044,18 +2074,14 @@ namespace Primordia.Scales
 
                 if (prop.state == Era3PropState.Intact)
                 {
-                    // Balanceo ambiental sutil por viento en hongos gigantes y helechos + flora reactiva al paso de cualquier criatura
+                    // GiantMushrooms llevan colliders: no rotar su root cada frame (evita re-sincronizacion PhysX cada frame)
                     if (prop.kind == Era3PropKind.GiantMushroom)
-                    {
-                        float wx = Mathf.Sin(windT * 0.72f + i * 1.13f) * 1.35f;
-                        float wz = Mathf.Cos(windT * 0.58f + i * 0.87f) * 1.15f;
-                        prop.rootTf.localRotation = Quaternion.Euler(wx, 0f, wz) * prop.baseLocalRot;
                         continue;
-                    }
+
                     if (prop.kind == Era3PropKind.FernCluster || prop.kind == Era3PropKind.MushroomCluster)
                     {
-                        float extraScale = prop.kind == Era3PropKind.FernCluster ? fernTerraScale : 1f;
-                        prop.rootTf.localScale = prop.baseLocalScale * extraScale;
+                        if (fernScaleDirty && prop.kind == Era3PropKind.FernCluster)
+                            prop.rootTf.localScale = prop.baseLocalScale * fernTerraScale;
                         ApplyIntactFloraWindAndActorBend(prop, pl, windT, i);
                         continue;
                     }
@@ -2183,34 +2209,37 @@ namespace Primordia.Scales
 
         private void ApplyIntactFloraWindAndActorBend(InteractivePropEntry prop, PlayerOrganismController pl, float windT, int seed)
         {
-            float windX = prop.kind == Era3PropKind.FernCluster ? Mathf.Sin(windT * 1.15f + seed * 0.9f) * 1.45f : 0f;
-            float windZ = prop.kind == Era3PropKind.FernCluster ? Mathf.Cos(windT * 0.95f + seed * 1.3f) * 1.25f : 0f;
-            Quaternion targetRot = Quaternion.Euler(windX, 0f, windZ) * prop.baseLocalRot;
-
             Vector2 bestPush = Vector2.zero;
             float bestBend01 = 0f;
+            float playerDistSq = 99999f;
 
             if (pl != null && !pl.IsLeaping && !pl.IsRespawning)
             {
                 Vector3 pp = pl.transform.position;
                 Vector2 diff = prop.worldXZ - new Vector2(pp.x, pp.z);
-                float d = diff.magnitude;
+                playerDistSq = diff.sqrMagnitude;
                 float reactR = 1.95f + prop.propRadius;
-                if (d < reactR)
+                if (playerDistSq < reactR * reactR)
                 {
+                    float d = Mathf.Sqrt(playerDistSq);
                     bestBend01 = 1f - (d / reactR);
                     bestPush = d > 0.001f ? diff / d : Vector2.right;
                 }
             }
 
+            // Omitir oscilacion por viento en helechos lejanos fuera del area visible del jugador si no estan inclinados
+            if (playerDistSq > 1156f && bestBend01 <= 0.01f && _sharedPredatorBuffer.Count == 0)
+                return;
+
             for (int r = 0; r < _sharedPredatorBuffer.Count; r++)
             {
                 Vector3 rp = _sharedPredatorBuffer[r];
                 Vector2 diff = prop.worldXZ - new Vector2(rp.x, rp.z);
-                float d = diff.magnitude;
+                float dSq = diff.sqrMagnitude;
                 float reactR = 1.85f + prop.propRadius;
-                if (d < reactR)
+                if (dSq < reactR * reactR)
                 {
+                    float d = Mathf.Sqrt(dSq);
                     float b01 = 1f - (d / reactR);
                     if (b01 > bestBend01)
                     {
@@ -2219,6 +2248,13 @@ namespace Primordia.Scales
                     }
                 }
             }
+
+            if (playerDistSq > 1156f && bestBend01 <= 0.01f)
+                return;
+
+            float windX = prop.kind == Era3PropKind.FernCluster ? Mathf.Sin(windT * 1.15f + seed * 0.9f) * 1.45f : 0f;
+            float windZ = prop.kind == Era3PropKind.FernCluster ? Mathf.Cos(windT * 0.95f + seed * 1.3f) * 1.25f : 0f;
+            Quaternion targetRot = Quaternion.Euler(windX, 0f, windZ) * prop.baseLocalRot;
 
             if (bestBend01 > 0.01f)
             {
@@ -2384,6 +2420,13 @@ namespace Primordia.Scales
             for (int i = 0; i < motherNodes.Count; i++)
             {
                 MotherNodeData node = motherNodes[i];
+                if (!node.awake && i < _dormantNodePainted.Length && _dormantNodePainted[i])
+                    continue;
+                if (node.awake && i < _dormantNodePainted.Length)
+                    _dormantNodePainted[i] = false;
+                else if (!node.awake && i < _dormantNodePainted.Length)
+                    _dormantNodePainted[i] = true;
+
                 float pulse = 0.5f + 0.5f * Mathf.Sin(t * (node.awake ? 3.4f : 1.4f) + i);
 
                 if (i < _pbrMotherNodeRenderers.Count && _pbrMotherNodeRenderers[i] != null && _pbrMotherNodeRenderers[i].Length > 0)

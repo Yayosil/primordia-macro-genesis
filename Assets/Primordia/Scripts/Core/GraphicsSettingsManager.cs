@@ -27,9 +27,9 @@ namespace Primordia.Core
     [Serializable]
     public class GraphicsSettingsData
     {
-        public int settingsVersion = 1;
-        public bool vSyncEnabled = true;
-        public int fpsLimit = 60;
+        public int settingsVersion = 2;
+        public bool vSyncEnabled = false;
+        public int fpsLimit = 90;
         public QualityPreset qualityPreset = QualityPreset.High;
         public float renderScale = 1.0f;
         public bool bloomEnabled = true;
@@ -218,9 +218,9 @@ namespace Primordia.Core
 
             return new GraphicsSettingsData
             {
-                settingsVersion = 1,
-                vSyncEnabled = true,
-                fpsLimit = 60,
+                settingsVersion = 2,
+                vSyncEnabled = false,
+                fpsLimit = 90,
                 qualityPreset = QualityPreset.High,
                 renderScale = 1.0f,
                 bloomEnabled = true,
@@ -239,7 +239,13 @@ namespace Primordia.Core
 
         private GraphicsSettingsData SanitizeData(GraphicsSettingsData d)
         {
-            d.settingsVersion = 1;
+            if (d.settingsVersion < 2)
+            {
+                d.settingsVersion = 2;
+                d.vSyncEnabled = false;
+                d.fpsLimit = 90;
+            }
+            d.settingsVersion = 2;
             d.renderScale = Mathf.Clamp(d.renderScale, 0.70f, 1.00f);
             d.masterVolume = Mathf.Clamp01(d.masterVolume);
             d.ambientVolume = Mathf.Clamp01(d.ambientVolume);
@@ -254,7 +260,7 @@ namespace Primordia.Core
                 }
             }
             if (!validFps)
-                d.fpsLimit = 60;
+                d.fpsLimit = 90;
 
             if (!Enum.IsDefined(typeof(QualityPreset), d.qualityPreset))
                 d.qualityPreset = QualityPreset.High;

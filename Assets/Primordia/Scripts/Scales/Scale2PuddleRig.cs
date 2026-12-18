@@ -80,6 +80,33 @@ namespace Primordia.Scales
                 if (mossPatches[i] != null && mossPatches[i].TryGetComponent<MeshRenderer>(out var mr))
                     _mossRenderers.Add(mr);
             }
+
+            // Reemplazar Mat_AbyssalBed (Unlit casi #000000) por URP/Lit pizarra-petroleo para que las rocas de Era II lean facetas y relieve
+            if (parallaxBedRoot != null)
+            {
+                Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+                if (urpLit != null)
+                {
+                    Material rockLitMat = new Material(urpLit)
+                    {
+                        enableInstancing = true
+                    };
+                    rockLitMat.SetColor("_BaseColor", new Color(0.12f, 0.20f, 0.24f, 1f));
+                    rockLitMat.SetFloat("_Metallic", 0.04f);
+                    rockLitMat.SetFloat("_Smoothness", 0.26f);
+
+                    MeshRenderer[] bedMrs = parallaxBedRoot.GetComponentsInChildren<MeshRenderer>(true);
+                    for (int i = 0; i < bedMrs.Length; i++)
+                    {
+                        if (bedMrs[i] != null && bedMrs[i].gameObject.name.StartsWith("SubmergedBedRock_"))
+                        {
+                            bedMrs[i].sharedMaterial = rockLitMat;
+                            bedMrs[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                            bedMrs[i].receiveShadows = true;
+                        }
+                    }
+                }
+            }
         }
 
         private void Update()

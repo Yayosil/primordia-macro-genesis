@@ -949,6 +949,12 @@ namespace Primordia.Visuals
         private void LateUpdate()
         {
             if (!_initialized) return;
+            if (Time.timeScale <= 0f)
+            {
+                if (_hybridAnimator != null && _hybridAnimator.speed != 0f)
+                    _hybridAnimator.speed = 0f;
+                return;
+            }
             SuppressControllerlessAnimators();
 
             if (_hasTickedThisFrame)

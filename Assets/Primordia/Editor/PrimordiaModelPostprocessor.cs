@@ -177,7 +177,8 @@ namespace Primordia.Editor
                 importer.importAnimation = true;
                 ConfigureLoopingInPlaceClips(importer, "Walk");
             }
-            else if (cleanName.StartsWith("Prop_", StringComparison.OrdinalIgnoreCase))
+            else if (cleanName.StartsWith("Prop_", StringComparison.OrdinalIgnoreCase)
+                     || cleanName.StartsWith("Pickup_", StringComparison.OrdinalIgnoreCase))
             {
                 importer.animationType = ModelImporterAnimationType.None;
                 importer.importAnimation = false;

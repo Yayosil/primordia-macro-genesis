@@ -173,6 +173,32 @@ namespace Primordia.Visuals
 
         public void SpawnPulse(Vector3 worldPos, float maxRadius)
         {
+            if (Primordia.Scales.ScaleSpaceManager.Instance != null && Primordia.Scales.ScaleSpaceManager.Instance.ActiveScaleIndex >= 3)
+            {
+                if (_burstParticles != null)
+                {
+                    _burstParticles.transform.position = worldPos + Vector3.up * 0.10f;
+                    const int e3RingParticles = 18;
+                    Color dustBrown = new Color(0.32f, 0.25f, 0.17f, 0.44f);
+                    Color sporeTeal = new Color(0.24f, 0.56f, 0.46f, 0.38f);
+                    for (int i = 0; i < e3RingParticles; i++)
+                    {
+                        float ang = (i / (float)e3RingParticles) * Mathf.PI * 2f + Random.Range(-0.14f, 0.14f);
+                        Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                        var ep = new ParticleSystem.EmitParams
+                        {
+                            position = worldPos + Vector3.up * Random.Range(0.08f, 0.24f) + dir * 0.45f,
+                            velocity = dir * Mathf.Clamp(maxRadius * Random.Range(0.55f, 0.85f), 2.0f, 6.2f) + Vector3.up * Random.Range(0.35f, 1.15f),
+                            startSize = Random.Range(0.36f, 0.68f),
+                            startLifetime = Random.Range(0.45f, 0.72f),
+                            startColor = (i % 3 == 0) ? sporeTeal : dustBrown
+                        };
+                        _burstParticles.Emit(ep, 1);
+                    }
+                }
+                return;
+            }
+
             SpawnEtherealWave(worldPos, maxRadius, 0.58f, PrimordiaPalette.S1BioCyan, 1.4f);
 
             // Anillo secundario tenue de 20 micro-particulas circulares alrededor del perimetro
@@ -268,6 +294,29 @@ namespace Primordia.Visuals
             Vector3 d = new Vector3(dir.x, 0f, dir.z);
             if (d.sqrMagnitude < 0.0001f) d = Vector3.forward;
             d.Normalize();
+
+            if (Primordia.Scales.ScaleSpaceManager.Instance != null && Primordia.Scales.ScaleSpaceManager.Instance.ActiveScaleIndex >= 3)
+            {
+                if (_burstParticles == null) return;
+                Vector3 e3Side = new Vector3(-d.z, 0f, d.x);
+                Color humusDust = new Color(0.34f, 0.27f, 0.18f, 0.48f);
+                Color mossSpore = new Color(0.36f, 0.48f, 0.28f, 0.40f);
+                for (int i = 0; i < 16; i++)
+                {
+                    float spread = Random.Range(-1f, 1f);
+                    Vector3 vel = (d * Random.Range(2.2f, 5.4f)) + (e3Side * spread * 3.2f) + Vector3.up * Random.Range(0.45f, 1.85f);
+                    var ep = new ParticleSystem.EmitParams
+                    {
+                        position = worldPos + Vector3.up * Random.Range(0.10f, 0.26f),
+                        velocity = vel,
+                        startSize = Random.Range(0.34f, 0.66f),
+                        startLifetime = Random.Range(0.36f, 0.62f),
+                        startColor = i % 2 == 0 ? humusDust : mossSpore
+                    };
+                    _burstParticles.Emit(ep, 1);
+                }
+                return;
+            }
 
             SpawnEtherealWave(worldPos + d * 0.2f, 3.8f, 0.36f, tint, 1.9f);
             SpawnCavitationRing(worldPos + Vector3.up * 0.18f, d, 2.5f, 0.32f, Color.Lerp(tint, Color.white, 0.25f), 0f);

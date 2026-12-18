@@ -219,6 +219,18 @@ namespace Primordia.UI
         private float _xpElasticTimer;
         private float _levelUpGlowTimer;
         private int _lastObservedLevel = 1;
+        private long _lastRateXp = -1;
+        private long _lastRateReq = -1;
+        private long _lastRatePerSecTenths = -1;
+        private string _lastRateLang;
+        private int _lastFlowMultHundredths = -1;
+        private int _lastFlowAbilityLvl = -1;
+        private string _lastFlowKey;
+        private string _lastFlowLang;
+        private int _lastToxicSpdPct = -1;
+        private string _lastToxicPrefix;
+        private int _lastLethalScale = -1;
+        private string _lastLethalLang;
 
         // Selector Secuencial de 3 Cartas por Nivel (Modal limpio sin franja de activas)
         private TextMeshProUGUI _levelUpTitleText;
@@ -435,6 +447,9 @@ namespace Primordia.UI
             public float baseScale = 1f;
             public float flashTimer;
             public float prevReady = 1f;
+            public int lastAbilityLevel = -1;
+            public int lastCooldownTenths = -1;
+            public string lastLang;
         }
         private GameObject _abilityClusterRootObj;
         private RectTransform _abilityClusterRt;
@@ -737,10 +752,23 @@ namespace Primordia.UI
             if (eco != null)
             {
                 if (_rateValueText != null)
-                    _rateValueText.text = LocalizationManager.Format("hud.xp_rate",
-                        NumberFormatter.Format(eco.CurrentLevelXp),
-                        NumberFormatter.Format(eco.CurrentLevelXpRequired),
-                        NumberFormatter.FormatRate(eco.RecentBiomassPerSecond));
+                {
+                    long xpFloor = (long)System.Math.Floor(eco.CurrentLevelXp);
+                    long reqFloor = (long)System.Math.Floor(eco.CurrentLevelXpRequired);
+                    long rateTenths = (long)System.Math.Round(eco.RecentBiomassPerSecond * 10.0);
+                    string curLang = LocalizationManager.CurrentLanguageCode;
+                    if (xpFloor != _lastRateXp || reqFloor != _lastRateReq || rateTenths != _lastRatePerSecTenths || !string.Equals(curLang, _lastRateLang, System.StringComparison.Ordinal))
+                    {
+                        _lastRateXp = xpFloor;
+                        _lastRateReq = reqFloor;
+                        _lastRatePerSecTenths = rateTenths;
+                        _lastRateLang = curLang;
+                        _rateValueText.text = LocalizationManager.Format("hud.xp_rate",
+                            NumberFormatter.Format(eco.CurrentLevelXp),
+                            NumberFormatter.Format(eco.CurrentLevelXpRequired),
+                            NumberFormatter.FormatRate(eco.RecentBiomassPerSecond));
+                    }
+                }
 
                 if (_xpBarFill != null)
                 {
@@ -787,9 +815,19 @@ namespace Primordia.UI
                     string key = eco.HasMilestoneFlowVortex && eco.IsHighFlow
                         ? (useVenom ? "hud.flow_venom" : "hud.flow_vortex")
                         : "hud.flow";
-                    _flowText.text = (eco.HasMilestoneFlowVortex && eco.IsHighFlow && useVenom)
-                        ? LocalizationManager.Format(key, mult, eco.VortexAbilityLevel)
-                        : LocalizationManager.Format(key, mult);
+                    int multHundredths = Mathf.RoundToInt(mult * 100f);
+                    int abilityLvl = (eco.HasMilestoneFlowVortex && eco.IsHighFlow && useVenom) ? eco.VortexAbilityLevel : -1;
+                    string curLang = LocalizationManager.CurrentLanguageCode;
+                    if (multHundredths != _lastFlowMultHundredths || abilityLvl != _lastFlowAbilityLvl || !string.Equals(key, _lastFlowKey, System.StringComparison.Ordinal) || !string.Equals(curLang, _lastFlowLang, System.StringComparison.Ordinal))
+                    {
+                        _lastFlowMultHundredths = multHundredths;
+                        _lastFlowAbilityLvl = abilityLvl;
+                        _lastFlowKey = key;
+                        _lastFlowLang = curLang;
+                        _flowText.text = abilityLvl >= 0
+                            ? LocalizationManager.Format(key, mult, abilityLvl)
+                            : LocalizationManager.Format(key, mult);
+                    }
                     Color fCol = eco.IsHighFlow
                         ? (useVenom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.UiAccentEmerald)
                         : PrimordiaPalette.UiAccentCyan;
@@ -986,8 +1024,15 @@ namespace Primordia.UI
                         ? PrimordiaPalette.Hex("#D97706")
                         : (eraOne ? PrimordiaPalette.Hex("#FF6B4A") : PrimordiaPalette.Hex("#F43F5E"));
                     _lethalBannerBorder.color = Color.Lerp(warnCol, PrimordiaPalette.AnomalocarisGold, pulse * 0.35f);
-                    _lethalBannerText.text = LocalizationManager.Get(
-                        eraThree ? "hud.lethal_era3" : (eraOne ? "hud.lethal_era1" : "hud.lethal_era2"));
+                    int lethalScale = eraThree ? 3 : (eraOne ? 1 : 2);
+                    string curLang = LocalizationManager.CurrentLanguageCode;
+                    if (lethalScale != _lastLethalScale || !string.Equals(curLang, _lastLethalLang, System.StringComparison.Ordinal))
+                    {
+                        _lastLethalScale = lethalScale;
+                        _lastLethalLang = curLang;
+                        _lethalBannerText.text = LocalizationManager.Get(
+                            eraThree ? "hud.lethal_era3" : (eraOne ? "hud.lethal_era1" : "hud.lethal_era2"));
+                    }
                 }
             }
 
@@ -1017,7 +1062,12 @@ namespace Primordia.UI
                     string prefix = LocalizationManager.Get(curScale >= 3
                         ? "hud.zone_acid_soil"
                         : (curScale >= 2 ? "hud.zone_corrosive" : "hud.zone_amber_toxic"));
-                    _toxicWarningText.text = LocalizationManager.Format("hud.toxic_speed", prefix, spdPct);
+                    if (spdPct != _lastToxicSpdPct || !string.Equals(prefix, _lastToxicPrefix, System.StringComparison.Ordinal))
+                    {
+                        _lastToxicSpdPct = spdPct;
+                        _lastToxicPrefix = prefix;
+                        _toxicWarningText.text = LocalizationManager.Format("hud.toxic_speed", prefix, spdPct);
+                    }
                 }
             }
         }
@@ -1191,12 +1241,14 @@ namespace Primordia.UI
 
         private void OnCatalyticEnzymePickedUp(int mult, Vector3 worldPos)
         {
-            SpawnTextPopup(LocalizationManager.Format("event.catalytic_popup", mult), worldPos + Vector3.up * 1.4f, PrimordiaPalette.Hex("#34F5B2"), 1.65f, 22f);
+            int scale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+            SpawnTextPopup(LocalizationManager.Format(scale >= 3 ? "event.catalytic_e3.popup" : "event.catalytic_popup", mult), worldPos + Vector3.up * 1.4f, PrimordiaPalette.Hex("#34F5B2"), 1.65f, 22f);
         }
 
         private void UpdateCatalyticEnzymeUI()
         {
             EconomyManager eco = EconomyManager.Instance;
+            int scale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
             if (_catalyticBannerObj != null)
             {
                 bool active = eco != null && eco.IsCatalyticEnzymeActive;
@@ -1208,7 +1260,7 @@ namespace Primordia.UI
                     int mins = sec / 60;
                     int remSec = sec % 60;
                     if (_catalyticBannerText != null)
-                        _catalyticBannerText.text = LocalizationManager.Format("event.catalytic_banner", eco.CatalyticEnzymeMultiplier, mins, remSec);
+                        _catalyticBannerText.text = LocalizationManager.Format(scale >= 3 ? "event.catalytic_e3.banner" : "event.catalytic_banner", eco.CatalyticEnzymeMultiplier, mins, remSec);
                     if (_catalyticProgressFill != null)
                         _catalyticProgressFill.fillAmount = Mathf.Clamp01(eco.CatalyticEnzymeRemaining / EconomyManager.CatalyticEnzymeDuration);
                     if (_catalyticBannerBorder != null)
@@ -1282,7 +1334,7 @@ namespace Primordia.UI
             if (_catalyticDistText != null && PlayerOrganismController.Instance != null)
             {
                 float dist = Vector3.Distance(PlayerOrganismController.Instance.transform.position, worldPos);
-                _catalyticDistText.text = LocalizationManager.Format("event.catalytic_compass", dist);
+                _catalyticDistText.text = LocalizationManager.Format(scale >= 3 ? "event.catalytic_e3.compass" : "event.catalytic_compass", dist);
             }
         }
 
@@ -1410,7 +1462,10 @@ namespace Primordia.UI
             int mins = sec / 60;
             int remSec = sec % 60;
             if (_frenzyBannerText != null)
-                _frenzyBannerText.text = LocalizationManager.Format("event.frenzy_banner", mins, remSec);
+            {
+                int scale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+                _frenzyBannerText.text = LocalizationManager.Format(scale >= 3 ? "event.frenzy_e3.banner" : "event.frenzy_banner", mins, remSec);
+            }
             if (_frenzyProgressFill != null)
                 _frenzyProgressFill.fillAmount = Mathf.Clamp01(eco.MutagenicFrenzyRemaining / EconomyManager.MutagenicFrenzyDuration);
             if (_frenzyBannerBorder != null)
@@ -1502,8 +1557,9 @@ namespace Primordia.UI
             if (_mutagenicArrowImg != null) _mutagenicArrowImg.color = pulseCol;
             if (_mutagenicDistText != null && PlayerOrganismController.Instance != null)
             {
+                int scale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
                 float dist = Vector3.Distance(PlayerOrganismController.Instance.transform.position, worldPos);
-                _mutagenicDistText.text = LocalizationManager.Format("event.mutagenic_compass", dist);
+                _mutagenicDistText.text = LocalizationManager.Format(scale >= 3 ? "event.mutagenic_e3.compass" : "event.mutagenic_compass", dist);
             }
         }
 
@@ -1716,6 +1772,7 @@ namespace Primordia.UI
 
         private void SpawnFloatingPopup(double amount, Vector3 worldPos, int tier)
         {
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.IsTransitioning) return;
             if (_popupLayer == null || _cam == null) return;
 
             FloatingPopup p = null;
@@ -1834,6 +1891,7 @@ namespace Primordia.UI
 
         private void SpawnTextPopup(string text, Vector3 worldPos, Color color, float duration, float fontSize)
         {
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.IsTransitioning) return;
             if (_popupLayer == null || _cam == null || _popups.Count == 0) return;
 
             FloatingPopup p = null;
@@ -3077,8 +3135,13 @@ namespace Primordia.UI
                     abilityLvl = player.LeapAbilityLevel;
                 }
 
-                if (slot.levelText != null)
+                string curLang = LocalizationManager.CurrentLanguageCode;
+                if (slot.levelText != null && (slot.lastAbilityLevel != abilityLvl || !string.Equals(curLang, slot.lastLang, System.StringComparison.Ordinal)))
+                {
+                    slot.lastAbilityLevel = abilityLvl;
+                    slot.lastLang = curLang;
                     slot.levelText.text = LocalizationManager.Format("hud.ability_lvl", abilityLvl);
+                }
 
                 bool venomMode = slot.index == 1 && player.IsVenomCloudMode;
                 Color slotAccent = venomMode ? PrimordiaPalette.Hex("#6BFF3B") : slot.accentColor;
@@ -3108,7 +3171,18 @@ namespace Primordia.UI
                     if (slot.cooldownText.gameObject.activeSelf != onCooldown)
                         slot.cooldownText.gameObject.SetActive(onCooldown);
                     if (onCooldown)
-                        slot.cooldownText.text = string.Format(CultureInfo.InvariantCulture, "{0:0.0}s", cdRem);
+                    {
+                        int cdTenths = Mathf.RoundToInt(cdRem * 10f);
+                        if (slot.lastCooldownTenths != cdTenths)
+                        {
+                            slot.lastCooldownTenths = cdTenths;
+                            slot.cooldownText.text = string.Format(CultureInfo.InvariantCulture, "{0:0.0}s", cdTenths * 0.1f);
+                        }
+                    }
+                    else
+                    {
+                        slot.lastCooldownTenths = -1;
+                    }
                 }
 
                 if (slot.iconImage != null)
@@ -5360,7 +5434,7 @@ namespace Primordia.UI
             tmp.fontSizeMin = minSize;
             tmp.fontSizeMax = maxSize;
             if (ellipsis && !wrap)
-                tmp.overflowMode = TextOverflowModes.Ellipsis;
+                tmp.overflowMode = TextOverflowModes.Truncate;
         }
 
         private TextMeshProUGUI CreateText(string name, Transform parent, string text, float fontSize, FontStyles style, Color color,

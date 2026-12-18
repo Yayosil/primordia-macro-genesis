@@ -65,6 +65,12 @@ namespace Primordia.Economy
         public string GetDisplayName(int scaleIndex)
         {
             string key = $"branch.{GetBranchLocalizationKey(id)}.name";
+            if (scaleIndex >= 3)
+            {
+                string e3Key = key + "_e3";
+                if (Primordia.Core.LocalizationManager.HasKey(e3Key))
+                    return Primordia.Core.LocalizationManager.Get(e3Key);
+            }
             string fallback = scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Name)
                 ? scale3Name
                 : (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Name) ? scale2Name : scale1Name);
@@ -74,6 +80,12 @@ namespace Primordia.Economy
         public string GetDescription(int scaleIndex)
         {
             string key = $"branch.{GetBranchLocalizationKey(id)}.desc";
+            if (scaleIndex >= 3)
+            {
+                string e3Key = key + "_e3";
+                if (Primordia.Core.LocalizationManager.HasKey(e3Key))
+                    return Primordia.Core.LocalizationManager.Get(e3Key);
+            }
             string fallback = scaleIndex >= 3 && !string.IsNullOrEmpty(scale3Description)
                 ? scale3Description
                 : (scaleIndex >= 2 && !string.IsNullOrEmpty(scale2Description) ? scale2Description : scale1Description);

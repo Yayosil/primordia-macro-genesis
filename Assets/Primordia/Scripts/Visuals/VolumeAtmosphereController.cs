@@ -1,3 +1,4 @@
+using System.Reflection;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -22,6 +23,11 @@ namespace Primordia.Visuals
         private DepthOfField _dof;
         private Vignette _vignette;
         private ColorAdjustments _colorAdj;
+
+        private ScriptableRendererFeature _ssaoFeature;
+        private bool _ssaoCached;
+        private bool _origSsaoActive = true;
+        private bool _hasOrigSsaoState;
 
         private ScaleConfig _fromConfig;
         private ScaleConfig _toConfig;
@@ -52,8 +58,39 @@ namespace Primordia.Visuals
 
         private void OnDestroy()
         {
+            if (_ssaoFeature != null && _hasOrigSsaoState)
+                _ssaoFeature.SetActive(_origSsaoActive);
             if (Instance == this)
                 Instance = null;
+        }
+
+        private void EnsureSsaoFeatureCached()
+        {
+            if (_ssaoCached) return;
+            _ssaoCached = true;
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset
+                ?? QualitySettings.renderPipeline as UniversalRenderPipelineAsset
+                ?? GraphicsSettings.defaultRenderPipeline as UniversalRenderPipelineAsset;
+            if (urp == null) return;
+            var field = typeof(UniversalRenderPipelineAsset).GetField("m_RendererDataList", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (field?.GetValue(urp) is ScriptableRendererData[] arr)
+            {
+                for (int i = 0; i < arr.Length; i++)
+                {
+                    if (arr[i] == null) continue;
+                    var feats = arr[i].rendererFeatures;
+                    for (int f = 0; f < feats.Count; f++)
+                    {
+                        if (feats[f] != null && feats[f].GetType().Name.Contains("AmbientOcclusion"))
+                        {
+                            _ssaoFeature = feats[f];
+                            _origSsaoActive = _ssaoFeature.isActive;
+                            _hasOrigSsaoState = true;
+                            return;
+                        }
+                    }
+                }
+            }
         }
 
         public void BindReferences(Volume vol, Camera cam, Light dirLight)
@@ -133,10 +170,37 @@ namespace Primordia.Visuals
             float tutorialFog = _tutorialIsolation01 * 0.068f;
             RenderSettings.fogDensity = baseFogDensity + _transitionFogSurge + tutorialFog;
 
+            bool era3A = a.scaleIndex >= 3;
+            bool era3B = b.scaleIndex >= 3;
+            float t3 = Mathf.Lerp(era3A ? 1f : 0f, era3B ? 1f : 0f, _blend);
+            bool era2A = a.scaleIndex == 2;
+            bool era2B = b.scaleIndex == 2;
+            float t2 = Mathf.Lerp(era2A ? 1f : 0f, era2B ? 1f : 0f, _blend);
+
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Color.Lerp(a.ambientSky, b.ambientSky, _blend);
-            RenderSettings.ambientEquatorColor = Color.Lerp(a.ambientEquator, b.ambientEquator, _blend);
-            RenderSettings.ambientGroundColor = Color.Lerp(a.ambientGround, b.ambientGround, _blend);
+            Color ambSky = Color.Lerp(a.ambientSky, b.ambientSky, _blend);
+            Color ambEq = Color.Lerp(a.ambientEquator, b.ambientEquator, _blend);
+            Color ambGr = Color.Lerp(a.ambientGround, b.ambientGround, _blend);
+            if (t2 > 0.01f)
+            {
+                ambSky = Color.Lerp(ambSky, new Color(Mathf.Max(ambSky.r, 0.15f), Mathf.Max(ambSky.g, 0.25f), Mathf.Max(ambSky.b, 0.28f), 1f), t2);
+                ambEq = Color.Lerp(ambEq, new Color(Mathf.Max(ambEq.r, 0.10f), Mathf.Max(ambEq.g, 0.16f), Mathf.Max(ambEq.b, 0.19f), 1f), t2);
+                ambGr = Color.Lerp(ambGr, new Color(Mathf.Max(ambGr.r, 0.06f), Mathf.Max(ambGr.g, 0.09f), Mathf.Max(ambGr.b, 0.11f), 1f), t2);
+            }
+            RenderSettings.ambientSkyColor = ambSky;
+            RenderSettings.ambientEquatorColor = ambEq;
+            RenderSettings.ambientGroundColor = ambGr;
+
+            if (Application.isPlaying)
+            {
+                EnsureSsaoFeatureCached();
+                if (_ssaoFeature != null)
+                {
+                    bool wantSsao = t3 > 0.35f;
+                    if (_ssaoFeature.isActive != wantSsao)
+                        _ssaoFeature.SetActive(wantSsao);
+                }
+            }
 
             if (targetCamera != null)
             {
@@ -183,13 +247,10 @@ namespace Primordia.Visuals
 
             if (keyLight != null)
             {
-                bool era3A = a.scaleIndex >= 3;
-                bool era3B = b.scaleIndex >= 3;
-                float t3 = Mathf.Lerp(era3A ? 1f : 0f, era3B ? 1f : 0f, _blend);
                 if (targetCamera != null && t3 > 0.05f && targetCamera.farClipPlane < 320f)
                     targetCamera.farClipPlane = 320f;
                 keyLight.color = Color.Lerp(new Color(0.65f, 0.88f, 0.96f, 1f), new Color(1.0f, 0.93f, 0.78f, 1f), t3);
-                keyLight.intensity = Mathf.Lerp(1.25f, 2.70f, t3);
+                keyLight.intensity = Mathf.Lerp(1.08f + t2 * 0.18f, 2.70f, t3);
                 keyLight.shadowStrength = Mathf.Lerp(0.45f, 0.78f, t3);
                 if (t3 > 0.05f)
                     keyLight.shadows = LightShadows.Soft;

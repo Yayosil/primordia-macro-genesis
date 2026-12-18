@@ -113,6 +113,11 @@ namespace Primordia.Player
         private MaterialPropertyBlock _vortexArcMpb;
         private MaterialPropertyBlock _leapArcMpb;
         private MaterialPropertyBlock _leapShadowMpb;
+        private ParticleSystem _e3MotionLinesPs;
+        private Material _e3MotionLineMat;
+        private float _e3MotionLinesTimer;
+        public int Era3MotionLinesMaxParticlesDebug => _e3MotionLinesPs != null ? _e3MotionLinesPs.main.maxParticles : 0;
+        public bool IsEra3MotionLinesActiveDebug => _e3MotionLinesPs != null && _e3MotionLinesPs.particleCount > 0;
         private float _dashBowSparkTimer;
         private float _dashGlintTimer;
         private float _vortexGlintTimer;
@@ -138,6 +143,13 @@ namespace Primordia.Player
         private bool _era3PbrFormsInstalled;
         private readonly bool[] _era3FormIsPbr = new bool[4];
         private readonly ProceduralRigLocomotion[] _era3PbrLocomotions = new ProceduralRigLocomotion[4];
+        private bool _era12FallbacksCached;
+        private Transform _coacervateMembraneTf;
+        private Transform _eukaryoteMembraneTf;
+        private Transform _diatomSecondaryTf;
+        private Transform _volvoxOuterTf;
+        private Transform _nudibranchBodyTf;
+        private Transform[] _anomalocarisBodyParts;
 
         public bool IsEra3FormPbr(int stage) => stage >= 0 && stage < _era3FormIsPbr.Length && _era3FormIsPbr[stage];
         public ProceduralRigLocomotion GetEra3PbrLocomotion(int stage) => (stage >= 0 && stage < _era3PbrLocomotions.Length) ? _era3PbrLocomotions[stage] : null;
@@ -279,7 +291,7 @@ namespace Primordia.Player
             }
         }
         private bool _trailsSuppressed;
-        public bool AreTrailsEmittingDebug => (liquidTrail != null && liquidTrail.emitting) || (outerLiquidTrail != null && outerLiquidTrail.emitting);
+        public bool AreTrailsEmittingDebug => (liquidTrail != null && liquidTrail.enabled && liquidTrail.emitting) || (outerLiquidTrail != null && outerLiquidTrail.enabled && outerLiquidTrail.emitting);
 
         public void SetTrailsSuppressed(bool suppressed)
         {
@@ -288,6 +300,10 @@ namespace Primordia.Player
             {
                 if (liquidTrail != null) { liquidTrail.emitting = false; liquidTrail.Clear(); }
                 if (outerLiquidTrail != null) { outerLiquidTrail.emitting = false; outerLiquidTrail.Clear(); }
+                if (_e3MotionLinesPs != null)
+                {
+                    _e3MotionLinesPs.Clear();
+                }
             }
         }
         public bool ShowWorldDiegeticAbilityArcs => showWorldDiegeticAbilityArcs;
@@ -344,7 +360,89 @@ namespace Primordia.Player
             _leapArcMpb = new MaterialPropertyBlock();
             _leapShadowMpb = new MaterialPropertyBlock();
             _footprintMpb = new MaterialPropertyBlock();
+            CacheEra1And2FormFallbacks();
             EnsureEra3PbrFormsInstalled();
+        }
+
+        private void CacheEra1And2FormFallbacks()
+        {
+            if (_era12FallbacksCached) return;
+            _era12FallbacksCached = true;
+
+            if (era1Forms != null)
+            {
+                if (era1Forms.Length > 0 && era1Forms[0] != null)
+                {
+                    for (int i = 0; i < era1Forms[0].childCount; i++)
+                    {
+                        Transform c = era1Forms[0].GetChild(i);
+                        if (c != coacervateCore) { _coacervateMembraneTf = c; break; }
+                    }
+                }
+                if (era1Forms.Length > 2 && era1Forms[2] != null)
+                {
+                    for (int i = 0; i < era1Forms[2].childCount; i++)
+                    {
+                        Transform c = era1Forms[2].GetChild(i);
+                        if (c != eukaryoteNucleus && (eukaryoteMitochondria == null || System.Array.IndexOf(eukaryoteMitochondria, c) < 0))
+                        {
+                            _eukaryoteMembraneTf = c;
+                            break;
+                        }
+                    }
+                }
+                if (era1Forms.Length > 3 && era1Forms[3] != null)
+                {
+                    for (int i = 0; i < era1Forms[3].childCount; i++)
+                    {
+                        Transform c = era1Forms[3].GetChild(i);
+                        if (diatomCrystalMesh == null) diatomCrystalMesh = c;
+                        else if (c != diatomCrystalMesh && _diatomSecondaryTf == null) _diatomSecondaryTf = c;
+                    }
+                }
+            }
+
+            if (era2Forms != null)
+            {
+                if (era2Forms.Length > 0 && era2Forms[0] != null)
+                {
+                    for (int i = 0; i < era2Forms[0].childCount; i++)
+                    {
+                        Transform c = era2Forms[0].GetChild(i);
+                        if (volvoxSubSpheres == null || System.Array.IndexOf(volvoxSubSpheres, c) < 0)
+                        {
+                            _volvoxOuterTf = c;
+                            break;
+                        }
+                    }
+                    if (_volvoxOuterTf == null) _volvoxOuterTf = era2Forms[0];
+                }
+                if (era2Forms.Length > 2 && era2Forms[2] != null)
+                {
+                    for (int i = 0; i < era2Forms[2].childCount; i++)
+                    {
+                        Transform c = era2Forms[2].GetChild(i);
+                        if (nudibranchCerata == null || System.Array.IndexOf(nudibranchCerata, c) < 0)
+                        {
+                            _nudibranchBodyTf = c;
+                            break;
+                        }
+                    }
+                }
+                if (era2Forms.Length > 3 && era2Forms[3] != null)
+                {
+                    var bodyParts = new List<Transform>(4);
+                    for (int i = 0; i < era2Forms[3].childCount; i++)
+                    {
+                        Transform c = era2Forms[3].GetChild(i);
+                        bool isFin = anomalocarisFins != null && System.Array.IndexOf(anomalocarisFins, c) >= 0;
+                        bool isApp = anomalocarisAppendages != null && System.Array.IndexOf(anomalocarisAppendages, c) >= 0;
+                        if (!isFin && !isApp)
+                            bodyParts.Add(c);
+                    }
+                    _anomalocarisBodyParts = bodyParts.ToArray();
+                }
+            }
         }
 
         public void BindBaseHalo(MeshRenderer haloRenderer)
@@ -632,7 +730,12 @@ namespace Primordia.Player
                 rends[i].shadowCastingMode = ShadowCastingMode.On;
                 rends[i].receiveShadows = true;
                 if (rends[i] is SkinnedMeshRenderer smr)
-                    smr.updateWhenOffscreen = true;
+                {
+                    Bounds padded = smr.localBounds;
+                    padded.Expand(Mathf.Max(0.45f, padded.size.magnitude * 0.45f));
+                    smr.localBounds = padded;
+                    smr.updateWhenOffscreen = false;
+                }
             }
 
             ProceduralRigLocomotion loco = pbrGo.GetComponent<ProceduralRigLocomotion>();
@@ -2437,6 +2540,61 @@ namespace Primordia.Player
             _squashTimer = 0.24f;
         }
 
+        private void EnsureEra3MotionLines()
+        {
+            if (_e3MotionLinesPs != null) return;
+            var mlGo = new GameObject("__Era3MotionLines");
+            mlGo.transform.SetParent(transform, false);
+            mlGo.transform.localPosition = new Vector3(0f, 0.36f, 0f);
+
+            _e3MotionLinesPs = mlGo.AddComponent<ParticleSystem>();
+            var main = _e3MotionLinesPs.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.prewarm = true;
+            main.maxParticles = 20;
+            main.startLifetime = 0.22f;
+            main.startSpeed = 0f;
+            main.startSize = 0.042f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(0.76f, 0.80f, 0.74f, 0.26f),
+                new Color(0.58f, 0.65f, 0.60f, 0.16f));
+
+            var em = _e3MotionLinesPs.emission;
+            em.rateOverTime = 0f;
+
+            var colOverLife = _e3MotionLinesPs.colorOverLifetime;
+            colOverLife.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.9f, 0.25f), new GradientAlphaKey(0f, 1f) });
+            colOverLife.color = new ParticleSystem.MinMaxGradient(grad);
+
+            var psr = mlGo.GetComponent<ParticleSystemRenderer>();
+            psr.renderMode = ParticleSystemRenderMode.Stretch;
+            psr.velocityScale = 0.16f;
+            psr.lengthScale = 3.8f;
+            psr.cameraVelocityScale = 0f;
+            psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            psr.receiveShadows = false;
+            if (_e3MotionLineMat == null)
+            {
+                Shader sp = Shader.Find("Primordia/SoftParticle");
+                if (sp != null)
+                {
+                    _e3MotionLineMat = new Material(sp);
+                    _e3MotionLineMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(64));
+                    _e3MotionLineMat.SetColor("_BaseColor", Color.white);
+                    _e3MotionLineMat.SetFloat("_HdrScale", 0.65f);
+                    _e3MotionLineMat.SetFloat("_MaxHdr", 0.85f);
+                }
+            }
+            if (_e3MotionLineMat != null) psr.sharedMaterial = _e3MotionLineMat;
+            _e3MotionLinesPs.Play();
+        }
+
         private void ApplyProgressiveMorphology(float dt)
         {
             EconomyManager eco = EconomyManager.Instance;
@@ -2560,28 +2718,41 @@ namespace Primordia.Player
                 }
             }
 
-            // Halo base de contraste bajo el protagonista (en Era III halo sutil terroso/ambar en reposo)
+            // Halo base de contraste bajo el protagonista (en Era III desactivado sobre formas PBR para no ensuciar el humus)
             if (playerBaseHaloRenderer != null && _haloMpb != null)
             {
                 if (_activeScale >= 3)
                 {
-                    float absPulse = _absorbFlashTimer > 0f ? Mathf.Clamp01(_absorbFlashTimer / 0.35f) : 0f;
-                    float haloAlpha = Mathf.Lerp(0.14f, 0.38f, absPulse);
-                    if (_invulnTimer > 0f) haloAlpha = 0.12f;
-                    Color haloCol = Color.Lerp(PrimordiaPalette.Hex("#5B7834"), PrimordiaPalette.Hex("#EAB308"), 0.32f + absPulse * 0.55f);
-                    haloCol.a = haloAlpha;
-                    _haloMpb.SetColor("_BaseColor", haloCol);
+                    if (IsEra3FormPbr(stage))
+                    {
+                        if (playerBaseHaloRenderer.gameObject.activeSelf)
+                            playerBaseHaloRenderer.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        if (!playerBaseHaloRenderer.gameObject.activeSelf)
+                            playerBaseHaloRenderer.gameObject.SetActive(true);
+                        float absPulse = _absorbFlashTimer > 0f ? Mathf.Clamp01(_absorbFlashTimer / 0.35f) : 0f;
+                        float haloAlpha = Mathf.Lerp(0.03f, 0.08f, absPulse);
+                        if (_invulnTimer > 0f) haloAlpha = 0.03f;
+                        Color haloCol = Color.Lerp(PrimordiaPalette.Hex("#3C4B24"), PrimordiaPalette.Hex("#B88424"), 0.25f + absPulse * 0.45f);
+                        haloCol.a = haloAlpha;
+                        _haloMpb.SetColor("_BaseColor", haloCol);
+                        playerBaseHaloRenderer.SetPropertyBlock(_haloMpb);
+                    }
                 }
                 else
                 {
+                    if (!playerBaseHaloRenderer.gameObject.activeSelf)
+                        playerBaseHaloRenderer.gameObject.SetActive(true);
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.2f);
                     float haloAlpha = 0.30f + pulse * 0.08f + (IsSlipstreaming ? 0.12f : 0f);
                     if (_invulnTimer > 0f) haloAlpha = 0.20f;
                     Color haloCol = Color.Lerp(speciesPrimary, speciesAccent, 0.25f);
                     haloCol.a = haloAlpha;
                     _haloMpb.SetColor("_BaseColor", haloCol);
+                    playerBaseHaloRenderer.SetPropertyBlock(_haloMpb);
                 }
-                playerBaseHaloRenderer.SetPropertyBlock(_haloMpb);
             }
 
             // Cuticula Fresnel externa (Resistencia Nvl 1+): oculta sobre formas PBR Era III para no tapar sus texturas
@@ -2603,35 +2774,67 @@ namespace Primordia.Player
                 }
             }
 
-            // Doble estela cromatica reactiva (nucleo primario + velo exterior acento; compacta/terrosa en Era III y apagada en Showcase)
+            // Estelas fluidas en Eras I-II; en Era III se desactiva TrailRenderer y se usan lineas cineticas ligeras (<= 20 particulas)
             if (_trailsSuppressed)
             {
-                if (liquidTrail != null) liquidTrail.emitting = false;
-                if (outerLiquidTrail != null) outerLiquidTrail.emitting = false;
+                if (liquidTrail != null) { liquidTrail.emitting = false; liquidTrail.enabled = false; }
+                if (outerLiquidTrail != null) { outerLiquidTrail.emitting = false; outerLiquidTrail.enabled = false; }
             }
             else if (_activeScale >= 3)
             {
                 if (liquidTrail != null)
                 {
-                    liquidTrail.emitting = true;
-                    liquidTrail.time = IsDashing ? 0.26f : 0.16f;
-                    liquidTrail.widthMultiplier = IsDashing ? 0.26f : 0.15f;
-                    liquidTrail.startColor = new Color(0.42f, 0.36f, 0.24f, IsDashing ? 0.28f : 0.12f);
-                    liquidTrail.endColor = new Color(0.28f, 0.24f, 0.16f, 0f);
+                    if (liquidTrail.emitting || liquidTrail.enabled)
+                    {
+                        liquidTrail.emitting = false;
+                        liquidTrail.Clear();
+                        liquidTrail.enabled = false;
+                    }
                 }
                 if (outerLiquidTrail != null)
                 {
-                    outerLiquidTrail.emitting = IsDashing || IsSlipstreaming;
-                    outerLiquidTrail.time = 0.22f;
-                    outerLiquidTrail.widthMultiplier = 0.30f;
-                    outerLiquidTrail.startColor = new Color(0.30f, 0.48f, 0.26f, 0.18f);
-                    outerLiquidTrail.endColor = new Color(0.22f, 0.36f, 0.20f, 0f);
+                    if (outerLiquidTrail.emitting || outerLiquidTrail.enabled)
+                    {
+                        outerLiquidTrail.emitting = false;
+                        outerLiquidTrail.Clear();
+                        outerLiquidTrail.enabled = false;
+                    }
+                }
+
+                if (dt > 0f)
+                {
+                    EnsureEra3MotionLines();
+                    float spd = new Vector2(_velocity.x, _velocity.z).magnitude;
+                    float baseMove = eco != null ? eco.MoveSpeed : 6f;
+                    bool emitFast = IsDashing || IsLeaping || spd >= baseMove * 0.72f;
+                    if (emitFast && _e3MotionLinesPs != null)
+                    {
+                        _e3MotionLinesTimer -= dt;
+                        if (_e3MotionLinesTimer <= 0f)
+                        {
+                            _e3MotionLinesTimer = (IsDashing || IsLeaping) ? 0.024f : 0.048f;
+                            Vector3 fwd = _velocity.sqrMagnitude > 0.05f ? _velocity.normalized : transform.forward;
+                            Vector3 side = new Vector3(-fwd.z, 0f, fwd.x);
+                            float lateral = Random.Range(-0.72f, 0.72f);
+                            float vert = Random.Range(0.10f, 0.55f);
+                            var ep = new ParticleSystem.EmitParams
+                            {
+                                position = transform.position + side * lateral + Vector3.up * vert + fwd * 0.15f,
+                                velocity = -fwd * Mathf.Clamp(spd * 0.65f, 3.8f, 9.5f),
+                                startSize = IsDashing ? 0.052f : 0.038f,
+                                startLifetime = IsDashing ? 0.24f : 0.18f,
+                                startColor = new Color(0.74f, 0.79f, 0.72f, IsDashing ? 0.28f : 0.18f)
+                            };
+                            _e3MotionLinesPs.Emit(ep, 1);
+                        }
+                    }
                 }
             }
             else
             {
                 if (liquidTrail != null)
                 {
+                    if (!liquidTrail.enabled) liquidTrail.enabled = true;
                     liquidTrail.emitting = true;
                     float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
                     float dashWidthFactor = IsDashing ? Mathf.Lerp(1.75f, 2.75f, dashLvlT) : (highFlow ? 1.55f : 1.0f);
@@ -2649,6 +2852,7 @@ namespace Primordia.Player
 
                 if (outerLiquidTrail != null)
                 {
+                    if (!outerLiquidTrail.enabled) outerLiquidTrail.enabled = true;
                     outerLiquidTrail.emitting = true;
                     float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
                     float outerWidth = IsSlipstreaming ? Mathf.Lerp(1.1f, 2.2f, dashLvlT) : (highFlow ? 1.05f : 0.65f);
@@ -2785,17 +2989,26 @@ namespace Primordia.Player
             }
             else if (_activeScale == 1)
             {
+                CacheEra1And2FormFallbacks();
                 switch (stage)
                 {
-                    case 0: // Coacervado: pulso respiratorio del nucleo
+                    case 0: // Coacervado: pulso respiratorio del nucleo + oscilacion viscoelastica de la membrana
+                        float coacWave = Mathf.Sin(t * (3.4f + combinedFactor * 2.4f));
                         if (coacervateCore != null)
                         {
-                            float s = 1.0f + Mathf.Sin(t * (3.2f + combinedFactor * 2.0f)) * 0.12f;
+                            float s = 1.0f + coacWave * 0.14f;
                             coacervateCore.localScale = Vector3.one * (0.48f * s);
+                        }
+                        if (_coacervateMembraneTf != null)
+                        {
+                            float stretchZ = 1.0f + combinedFactor * 0.08f - coacWave * 0.055f;
+                            float stretchX = 1.0f - combinedFactor * 0.04f + coacWave * 0.055f;
+                            _coacervateMembraneTf.localScale = new Vector3(stretchX, 1.0f + coacWave * 0.04f, stretchZ);
+                            _coacervateMembraneTf.localRotation = Quaternion.Euler(0f, Mathf.Sin(t * 2.2f) * (5f + combinedFactor * 7f) - turnBias, 0f);
                         }
                         break;
 
-                    case 1: // Arquea Flagelada: 6 flagelos largos tipo latigo ondulante (se pliegan y azotan en Dash)
+                    case 1: // Arquea Flagelada: 6 flagelos largos tipo latigo ondulante + cabeceo natatorio del cuerpo
                         if (archaeaFlagella != null)
                         {
                             float fold = IsDashing ? 0.25f : 1.0f;
@@ -2811,11 +3024,16 @@ namespace Primordia.Player
                                 f.localRotation = Quaternion.Euler(0f, yaw, 0f);
                             }
                         }
+                        if (era1Forms != null && era1Forms.Length > 1 && era1Forms[1] != null)
+                        {
+                            float swimYaw = Mathf.Sin(t * Mathf.Lerp(5.5f, 12f, combinedFactor)) * (4f + combinedFactor * 6f);
+                            era1Forms[1].localRotation = Quaternion.Euler(0f, swimYaw, 0f);
+                        }
                         break;
 
-                    case 2: // Eucariota Endosimbiotico: nucleo rotando + 5 mitocondrias orbitales
+                    case 2: // Eucariota Endosimbiotico: nucleo rotando + 5 mitocondrias orbitales + pulso membranoso
                         if (eukaryoteNucleus != null)
-                            eukaryoteNucleus.Rotate(new Vector3(14f, 38f, 10f) * dt, Space.Self);
+                            eukaryoteNucleus.Rotate(new Vector3(14f, 44f, 12f) * dt, Space.Self);
                         if (eukaryoteMitochondria != null)
                         {
                             for (int i = 0; i < eukaryoteMitochondria.Length; i++)
@@ -2829,27 +3047,59 @@ namespace Primordia.Player
                                 m.LookAt(m.position + new Vector3(-Mathf.Sin(ang), 0f, Mathf.Cos(ang)));
                             }
                         }
+                        if (_eukaryoteMembraneTf != null)
+                        {
+                            float eukPulse = Mathf.Sin(t * (2.8f + combinedFactor * 1.8f)) * 0.05f;
+                            _eukaryoteMembraneTf.localScale = new Vector3(1f + eukPulse, 1f - eukPulse * 0.6f, 1f + eukPulse);
+                        }
                         break;
 
-                    case 3: // Diatomea Cristalina: coraza estrellada girando majestuosamente
+                    case 3: // Diatomea Cristalina: giro prismatico multi-eje, precesion axial, pulso radial y contragiro de nucleo
+                        float diatomRate = Mathf.Lerp(62f, 138f, combinedFactor) * (highFlow ? 1.35f : 1.0f) * (IsDashing ? 1.6f : 1.0f);
                         if (diatomCrystalMesh != null)
-                            diatomCrystalMesh.Rotate(Vector3.up, dt * (highFlow ? 58f : 28f), Space.Self);
+                        {
+                            diatomCrystalMesh.Rotate(new Vector3(12f * dt, diatomRate * dt, 8f * dt), Space.Self);
+                            float crystalPulse = 1.0f + Mathf.Sin(t * (3.6f + combinedFactor * 3.0f)) * 0.055f;
+                            diatomCrystalMesh.localScale = Vector3.one * crystalPulse;
+                        }
+                        if (_diatomSecondaryTf != null)
+                        {
+                            _diatomSecondaryTf.Rotate(Vector3.up, -dt * diatomRate * 1.25f, Space.Self);
+                            float innerPulse = 1.0f + Mathf.Cos(t * (4.4f + combinedFactor * 2.5f)) * 0.09f;
+                            _diatomSecondaryTf.localScale = Vector3.one * innerPulse;
+                        }
+                        if (era1Forms != null && era1Forms.Length > 3 && era1Forms[3] != null)
+                        {
+                            float tiltPitch = Mathf.Sin(t * 2.3f) * (5f + combinedFactor * 6f);
+                            float tiltRoll = Mathf.Cos(t * 1.9f) * (4f + combinedFactor * 5f) - turnBias * 0.7f;
+                            era1Forms[3].localRotation = Quaternion.Euler(tiltPitch, 0f, tiltRoll);
+                        }
                         break;
                 }
             }
             else
             {
+                CacheEra1And2FormFallbacks();
                 switch (stage)
                 {
-                    case 0: // Colonia Volvox: micro-esferas hijas rotando dentro de la esfera colonial
+                    case 0: // Colonia Volvox: rotacion colonial rodante + micro-esferas hijas orbitando en contrafase
+                        if (_volvoxOuterTf != null)
+                        {
+                            float rollRate = Mathf.Lerp(26f, 84f, combinedFactor) * (IsDashing ? 1.6f : 1.0f);
+                            _volvoxOuterTf.Rotate(new Vector3(rollRate * 0.65f, rollRate * 0.90f, rollRate * 0.35f) * dt, Space.Self);
+                            float vPulse = 1.0f + Mathf.Sin(t * 2.8f) * 0.04f;
+                            if (_volvoxOuterTf != era2Forms[0])
+                                _volvoxOuterTf.localScale = Vector3.one * vPulse;
+                        }
                         if (volvoxSubSpheres != null)
                         {
+                            float subRate = Mathf.Lerp(1.5f, 3.2f, combinedFactor);
                             for (int i = 0; i < volvoxSubSpheres.Length; i++)
                             {
                                 Transform s = volvoxSubSpheres[i];
                                 if (s == null) continue;
-                                float ang = t * 1.4f + (i / 8f) * Mathf.PI * 2f;
-                                float phi = (i % 3 - 1) * 0.55f + Mathf.Sin(t * 1.1f + i) * 0.25f;
+                                float ang = t * subRate + (i / 8f) * Mathf.PI * 2f;
+                                float phi = (i % 3 - 1) * 0.55f + Mathf.Sin(t * 1.4f + i) * 0.25f;
                                 float r = 0.46f * Mathf.Cos(phi);
                                 s.localPosition = new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(phi) * 0.36f, Mathf.Sin(ang) * r);
                             }
@@ -2879,7 +3129,7 @@ namespace Primordia.Player
                         }
                         break;
 
-                    case 2: // Nudibranquio Abisal: 10 cerata laterales bioluminiscentes ondeando (plegados hidrodinamicos en Dash)
+                    case 2: // Nudibranquio Abisal: 10 cerata laterales ondeando + ondulacion sinuosa del cuerpo
                         if (nudibranchCerata != null)
                         {
                             float rate = IsDashing ? 16f : (5.5f + combinedFactor * 4.5f);
@@ -2894,22 +3144,30 @@ namespace Primordia.Player
                                 c.localRotation = Quaternion.Euler(IsDashing ? -18f : 14f, side * (swept + flap) - turnBias * 0.6f, side * (-28f + flap * 0.6f));
                             }
                         }
+                        if (_nudibranchBodyTf != null)
+                        {
+                            float bodyRate = IsDashing ? 14f : (4.8f + combinedFactor * 4.0f);
+                            float yawFlex = Mathf.Sin(t * bodyRate) * (5.5f + combinedFactor * 6.5f) - turnBias * 0.65f;
+                            float rollFlex = Mathf.Cos(t * bodyRate) * 4.5f;
+                            _nudibranchBodyTf.localRotation = Quaternion.Euler(0f, yawFlex, rollFlex);
+                        }
                         break;
 
-                    case 3: // Anomalocaris Primordial: onda viajera por 5 pares de aletas + apendices frontales
+                    case 3: // Anomalocaris Primordial: onda viajera 3D en 5 pares de lobulos + apendices prensiles + ondulacion de tronco y cola
+                        float anomRate = IsDashing ? 19f : (7.2f + combinedFactor * 6.2f);
                         if (anomalocarisFins != null)
                         {
-                            float finRate = IsDashing ? 19f : (7.5f + combinedFactor * 5.8f);
-                            float finAmp = IsDashing ? 36f : (24f + turnEnergy * 6f);
+                            float finAmp = IsDashing ? 38f : (24f + combinedFactor * 10f);
                             for (int i = 0; i < anomalocarisFins.Length; i++)
                             {
                                 Transform fin = anomalocarisFins[i];
                                 if (fin == null) continue;
                                 float side = (i % 2 == 0) ? -1f : 1f;
                                 int pair = i / 2;
-                                float asym = side * turnBias * 0.8f;
-                                float flapZ = Mathf.Sin(t * finRate - pair * 0.85f) * finAmp + asym;
-                                fin.localRotation = Quaternion.Euler(0f, side * (IsDashing ? 24f : 8f), side * flapZ);
+                                float wave = Mathf.Sin(t * anomRate - pair * 0.85f);
+                                float yawSweep = side * ((IsDashing ? 26f : 12f) + wave * (11f + combinedFactor * 7f)) - turnBias * 0.8f;
+                                float flapZ = wave * finAmp + side * turnBias * 0.8f;
+                                fin.localRotation = Quaternion.Euler(wave * 8f, yawSweep, side * flapZ);
                             }
                         }
                         if (anomalocarisAppendages != null)
@@ -2920,9 +3178,27 @@ namespace Primordia.Player
                                 Transform arm = anomalocarisAppendages[i];
                                 if (arm == null) continue;
                                 float side = i == 0 ? -1f : 1f;
-                                float osc = Mathf.Sin(t * 8f * snapMult + i) * 14f * snapMult;
-                                arm.localRotation = Quaternion.Euler(0f, side * ((IsDashing ? 4f : 16f) + osc), 0f);
+                                float oscYaw = Mathf.Sin(t * 7.5f * snapMult + i * 0.9f) * (14f + combinedFactor * 8f) * snapMult;
+                                float oscPitch = Mathf.Cos(t * 6.0f * snapMult + i) * 10f;
+                                arm.localRotation = Quaternion.Euler(oscPitch, side * ((IsDashing ? 4f : 16f) + oscYaw), 0f);
                             }
+                        }
+                        if (_anomalocarisBodyParts != null)
+                        {
+                            for (int b = 0; b < _anomalocarisBodyParts.Length; b++)
+                            {
+                                Transform bp = _anomalocarisBodyParts[b];
+                                if (bp == null) continue;
+                                float pitchWave = Mathf.Sin(t * anomRate - b * 0.9f) * (6.5f + combinedFactor * 5.5f);
+                                float yawWave = Mathf.Cos(t * (anomRate * 0.5f) + b * 0.7f) * (4.5f + combinedFactor * 4.5f) - turnBias * 0.5f;
+                                bp.localRotation = Quaternion.Euler(pitchWave, yawWave, 0f);
+                            }
+                        }
+                        if (era2Forms != null && era2Forms.Length > 3 && era2Forms[3] != null)
+                        {
+                            float trunkYaw = Mathf.Sin(t * anomRate * 0.5f) * (4.0f + combinedFactor * 4.0f);
+                            float trunkPitch = Mathf.Cos(t * anomRate * 0.5f) * (3.0f + combinedFactor * 3.0f);
+                            era2Forms[3].localRotation = Quaternion.Euler(trunkPitch, trunkYaw, 0f);
                         }
                         break;
                 }
@@ -3137,15 +3413,16 @@ namespace Primordia.Player
 
             if (absorptionAuraRenderer != null && _auraMpb != null)
             {
+                bool era3 = _activeScale >= 3;
                 _auraMpb.SetFloat("_ToxicPulse", toxicPulse);
-                _auraMpb.SetFloat("_FlowBoost", flowBoost);
-                _auraMpb.SetFloat("_AscensionGlow", ascensionGlow);
-                if (_activeScale >= 3)
+                _auraMpb.SetFloat("_FlowBoost", era3 ? flowBoost * 0.16f : flowBoost);
+                _auraMpb.SetFloat("_AscensionGlow", era3 ? 0f : ascensionGlow);
+                if (era3)
                 {
                     float absPulse = _absorbFlashTimer > 0f ? Mathf.Clamp01(_absorbFlashTimer / 0.35f) : 0f;
-                    Color auraCol = Color.Lerp(PrimordiaPalette.Hex("#6B8E23"), PrimordiaPalette.Hex("#F59E0B"), 0.35f + absPulse * 0.55f);
+                    Color auraCol = Color.Lerp(PrimordiaPalette.Hex("#4A5D28"), PrimordiaPalette.Hex("#B88424"), 0.25f + absPulse * 0.45f);
                     _auraMpb.SetColor("_BaseColor", auraCol);
-                    _auraMpb.SetFloat("_AlphaScale", Mathf.Lerp(0.22f, 0.62f, Mathf.Max(absPulse, flowBoost * 0.35f)));
+                    _auraMpb.SetFloat("_AlphaScale", Mathf.Lerp(0.06f, 0.15f, Mathf.Max(absPulse, flowBoost * 0.25f)));
                 }
                 else
                 {
@@ -3157,11 +3434,15 @@ namespace Primordia.Player
 
             if (auraSensorMotes != null)
             {
+                bool showMotes = _activeScale < 3;
                 float t = Time.time * (flowBoost > 0.5f ? 1.45f : 0.75f);
                 for (int i = 0; i < auraSensorMotes.Length; i++)
                 {
                     Transform m = auraSensorMotes[i];
                     if (m == null) continue;
+                    if (m.gameObject.activeSelf != showMotes)
+                        m.gameObject.SetActive(showMotes);
+                    if (!showMotes) continue;
                     float ang = t + (i / (float)auraSensorMotes.Length) * Mathf.PI * 2f;
                     float r = radius * (0.94f + 0.04f * Mathf.Sin(Time.time * 3f + i));
                     m.position = new Vector3(transform.position.x + Mathf.Cos(ang) * r, auraY + 0.04f, transform.position.z + Mathf.Sin(ang) * r);

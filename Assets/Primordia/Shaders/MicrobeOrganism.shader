@@ -135,14 +135,20 @@ Shader "Primordia/MicrobeOrganism"
                 float3 coreCol = lerp(_CoreColor.rgb, instTint.rgb, 0.45 * saturate(_TintStrength));
                 float hdrGain = (_EmissionGain * 0.85) + boost * 0.40;
 
-                float3 color = bodyTint * (0.58 + 0.56 * ndotv);
-                color += lerp(_RimColor.rgb, instTint.rgb, 0.75 * saturate(_TintStrength) * (1.0 - wingGrad)) * fresnel * (0.95 + boost * 0.28);
-                color += _WingTipColor.rgb * wingGrad * 0.52;
-                color += coreCol * coreMask * hdrGain;
+                float3 color = bodyTint * (0.48 + 0.44 * ndotv);
+                color += lerp(_RimColor.rgb, instTint.rgb, 0.75 * saturate(_TintStrength) * (1.0 - wingGrad)) * fresnel * (0.72 + boost * 0.22);
+                color += _WingTipColor.rgb * wingGrad * 0.45;
+                color += coreCol * coreMask * (hdrGain * 0.65);
 
-                // Tope HDR configurable para preservar tono vibrante sin quemar a blanco
+                // Compresion suave preservando matiz (evita recortar canales por separado a blanco plano)
                 float maxHdr = max(0.75, _MaxHdr);
-                color = min(color, float3(maxHdr, maxHdr, maxHdr));
+                float softCap = min(maxHdr, 1.08);
+                float peak = max(color.r, max(color.g, color.b));
+                if (peak > 0.72)
+                {
+                    float compressed = 0.72 + (softCap - 0.72) * (1.0 - exp(-(peak - 0.72) / max(0.15, softCap - 0.72)));
+                    color *= compressed / peak;
+                }
 
                 float coreOpacity = saturate(dot(_CoreColor.rgb, float3(1.0, 1.0, 1.0)));
                 float alpha = saturate(_MembraneColor.a * 0.88 + fresnel * 0.42 + coreMask * 0.30 * coreOpacity);

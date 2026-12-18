@@ -124,6 +124,15 @@ namespace Primordia.Editor
             rimLight.intensity = 0.82f;
             rimLight.cullingMask = 1 << StudioLayer;
 
+            var fillGo = new GameObject("StudioFillLight");
+            fillGo.transform.SetParent(studioRoot.transform, false);
+            fillGo.transform.rotation = Quaternion.Euler(18f, 38f, 0f);
+            var fillLight = fillGo.AddComponent<Light>();
+            fillLight.type = LightType.Directional;
+            fillLight.color = new Color(1.0f, 0.86f, 0.68f, 1f);
+            fillLight.intensity = 0.78f;
+            fillLight.cullingMask = 1 << StudioLayer;
+
             var rt = new RenderTexture(IconSize, IconSize, 24, RenderTextureFormat.ARGB32)
             {
                 antiAliasing = 4,
@@ -638,12 +647,12 @@ namespace Primordia.Editor
                 case "p3_arachnid":
                 {
                     var root = new GameObject(id);
-                    root.transform.localRotation = Quaternion.Euler(32f, -34f, 0f);
+                    root.transform.localRotation = Quaternion.Euler(28f, -38f, 0f);
                     Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
                     Mesh bodyM = a.arachnidBodyMesh != null ? a.arachnidBodyMesh : a.amoebaCoreMesh;
-                    Color bodyCol = PrimordiaPalette.Hex("#252229");
-                    Color legCol = PrimordiaPalette.Hex("#1B191E");
-                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, bodyCol, 0.22f, 0.10f);
+                    Color bodyCol = PrimordiaPalette.Hex("#383340");
+                    Color legCol = PrimordiaPalette.Hex("#2C2833");
+                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, bodyCol, 0.36f, 0.14f);
                     if (a.articulatedLegMesh != null)
                     {
                         for (int l = 0; l < 8; l++)
@@ -653,7 +662,7 @@ namespace Primordia.Editor
                             float zOff = Mathf.Lerp(0.32f, -0.34f, pair / 3f);
                             float yaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
                             AddPiece(root.transform, $"Leg_{l}", a.articulatedLegMesh, mat,
-                                new Vector3(side * 0.28f, 0f, zOff), Quaternion.Euler(0f, yaw, side * -14f), Vector3.one, legCol, 0.12f, 0.04f);
+                                new Vector3(side * 0.28f, 0f, zOff), Quaternion.Euler(0f, yaw, side * -14f), Vector3.one, legCol, 0.30f, 0.10f);
                         }
                     }
                     return root;
@@ -769,12 +778,15 @@ namespace Primordia.Editor
             if (a.matSolidPBR != null)
             {
                 var arachMat = new Material(a.matSolidPBR);
-                arachMat.SetColor("_BaseColor", PrimordiaPalette.Hex("#211F24"));
-                arachMat.SetFloat("_OrganicMicroBump", 1.35f);
-                arachMat.SetFloat("_VeinPatternStrength", 0.82f);
-                arachMat.SetColor("_VeinColor", PrimordiaPalette.Hex("#D96B1B"));
-                arachMat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#C45112"));
-                arachMat.SetFloat("_EmissionGain", 0.12f);
+                arachMat.SetColor("_BaseColor", PrimordiaPalette.Hex("#2E2A35"));
+                arachMat.SetFloat("_Smoothness", 0.64f);
+                arachMat.SetFloat("_WetSpecStrength", 0.95f);
+                arachMat.SetFloat("_GroundAOStrength", 0.08f);
+                arachMat.SetFloat("_OrganicMicroBump", 0.72f);
+                arachMat.SetFloat("_VeinPatternStrength", 1.15f);
+                arachMat.SetColor("_VeinColor", PrimordiaPalette.Hex("#F97316"));
+                arachMat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#EA580C"));
+                arachMat.SetFloat("_EmissionGain", 0.22f);
                 a.matSolidPBR = arachMat;
             }
             return a;

@@ -24,19 +24,27 @@ namespace Primordia.Gameplay
             public GameObject go;
             public MeshFilter mf;
             public MeshRenderer mr;
+            public Transform pbrHolderTf;
+            public Transform pbrMeshTf;
+            public MeshFilter pbrMf;
+            public MeshRenderer pbrMr;
             public GameObject haloInnerGo;
             public GameObject haloOuterGo;
             public Transform orbitRig;
             public MaterialPropertyBlock mpb;
             public bool active;
+            public bool usingE3Pbr;
             public int tier;
             public Vector3 homePos;
             public Vector3 driftDir;
             public float driftPhase;
             public Color baseColor;
             public float baseScale;
+            public float sproutTimer;
             public float channelTimer;
             public bool pulled;
+            public Vector3 pullStartPos;
+            public float pullProgress;
             public Transform pullTarget;
             public bool pulledByPlayer;
             public float pullSpeed;
@@ -61,6 +69,7 @@ namespace Primordia.Gameplay
             public MeshFilter mf;
             public MeshRenderer mr;
             public Transform flagellumPivot;
+            public Transform miteVisualRoot;
             public TrailRenderer trail;
             public MaterialPropertyBlock mpb;
             public Vector3 wanderDir;
@@ -71,6 +80,13 @@ namespace Primordia.Gameplay
             public float prevYaw;
             public int appliedVisualTier = -1;
         }
+
+        private readonly Mesh[] _e3PickupMeshes = new Mesh[3];
+        private readonly Material[] _e3PickupMats = new Material[3];
+        private readonly Vector3[] _e3PickupRelPos = new Vector3[3];
+        private readonly Quaternion[] _e3PickupRelRot = new Quaternion[3];
+        private readonly Vector3[] _e3PickupRelScale = new Vector3[3];
+        private bool _e3PickupsCached;
 
         private const int PoolSize = 340;
         private const int MaxAllies = 14;
@@ -269,16 +285,58 @@ namespace Primordia.Gameplay
             }
         }
 
+        private void CacheEra3PickupPrefabs()
+        {
+            if (_e3PickupsCached) return;
+            _e3PickupsCached = true;
+            Era3AssetRegistry reg = Era3AssetRegistry.Load();
+            if (reg == null) return;
+
+            ExtractPickupVisual(0, reg.pickupSporeCluster);
+            ExtractPickupVisual(1, reg.pickupAmberDrop);
+            ExtractPickupVisual(2, reg.pickupTruffleBulb);
+        }
+
+        private void ExtractPickupVisual(int index, GameObject prefab)
+        {
+            if (prefab == null) return;
+            MeshFilter mf = prefab.GetComponentInChildren<MeshFilter>(true);
+            MeshRenderer mr = prefab.GetComponentInChildren<MeshRenderer>(true);
+            if (mf == null || mr == null || mf.sharedMesh == null || mr.sharedMaterial == null) return;
+
+            Matrix4x4 rel = Matrix4x4.identity;
+            Transform cur = mf.transform;
+            while (cur != null && cur != prefab.transform)
+            {
+                rel = Matrix4x4.TRS(cur.localPosition, cur.localRotation, cur.localScale) * rel;
+                cur = cur.parent;
+            }
+
+            _e3PickupMeshes[index] = mf.sharedMesh;
+            mr.sharedMaterial.enableInstancing = true;
+            _e3PickupMats[index] = mr.sharedMaterial;
+            _e3PickupRelPos[index] = rel.MultiplyPoint3x4(Vector3.zero);
+            _e3PickupRelRot[index] = rel.rotation;
+            _e3PickupRelScale[index] = rel.lossyScale;
+        }
+
         private void BuildPools()
         {
+            CacheEra3PickupPrefabs();
+            Era3AssetRegistry era3Reg = Era3AssetRegistry.Load();
+
             if (_nodesRoot == null)
             {
+                Transform staleNodes = transform.Find("ResourceNodesPool");
+                if (staleNodes != null) DestroyImmediate(staleNodes.gameObject);
                 var nr = new GameObject("ResourceNodesPool");
                 nr.transform.SetParent(transform, false);
                 _nodesRoot = nr.transform;
             }
             if (_alliesRoot == null)
             {
+                Transform staleAllies = transform.Find("SymbioticAlliesPool");
+                if (staleAllies != null) DestroyImmediate(staleAllies.gameObject);
                 var ar = new GameObject("SymbioticAlliesPool");
                 ar.transform.SetParent(transform, false);
                 _alliesRoot = ar.transform;
@@ -299,6 +357,20 @@ namespace Primordia.Gameplay
                     mr.sharedMaterial = _nodeMaterial;
                     mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     mr.receiveShadows = false;
+
+                    // Contenedor visual PBR Era III sin colliders (GPU Instancing, sin sombras)
+                    var pbrHolder = new GameObject("PbrPickupHolder");
+                    pbrHolder.transform.SetParent(go.transform, false);
+                    var pbrMeshGo = new GameObject("PbrPickupMesh");
+                    pbrMeshGo.transform.SetParent(pbrHolder.transform, false);
+                    var pbrMf = pbrMeshGo.AddComponent<MeshFilter>();
+                    var pbrMr = pbrMeshGo.AddComponent<MeshRenderer>();
+                    pbrMf.sharedMesh = _e3PickupMeshes[0] != null ? _e3PickupMeshes[0] : _sporeMesh;
+                    pbrMr.sharedMaterial = _e3PickupMats[0] != null ? _e3PickupMats[0] : (_solidNodeMaterial != null ? _solidNodeMaterial : _nodeMaterial);
+                    pbrMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    pbrMr.receiveShadows = false;
+                    pbrMr.enabled = false;
+                    pbrHolder.SetActive(false);
 
                     // Doble halo concentrico suave para ATP Tier 1
                     var haloIn = CreateQuadChild("HaloInner", go.transform, quadMesh, _haloSoftMaterial, 2.2f);
@@ -326,6 +398,10 @@ namespace Primordia.Gameplay
                         go = go,
                         mf = mf,
                         mr = mr,
+                        pbrHolderTf = pbrHolder.transform,
+                        pbrMeshTf = pbrMeshGo.transform,
+                        pbrMf = pbrMf,
+                        pbrMr = pbrMr,
                         haloInnerGo = haloIn,
                         haloOuterGo = haloOut,
                         orbitRig = orbitRig.transform,
@@ -360,6 +436,35 @@ namespace Primordia.Gameplay
                     fmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     fmr.SetPropertyBlock(mpb);
 
+                    Transform miteVisualTf = null;
+                    if (era3Reg != null && era3Reg.charSymbioticMite != null)
+                    {
+                        var miteGo = Instantiate(era3Reg.charSymbioticMite, go.transform);
+                        miteGo.name = "MitePbrVisualRoot";
+                        Collider[] mCols = miteGo.GetComponentsInChildren<Collider>(true);
+                        for (int c = 0; c < mCols.Length; c++)
+                            if (mCols[c] != null) DestroyImmediate(mCols[c]);
+                        Animator[] anims = miteGo.GetComponentsInChildren<Animator>(true);
+                        for (int a = 0; a < anims.Length; a++)
+                            if (anims[a] != null) anims[a].enabled = false;
+                        Renderer[] mRenderers = miteGo.GetComponentsInChildren<Renderer>(true);
+                        for (int r = 0; r < mRenderers.Length; r++)
+                        {
+                            if (mRenderers[r] == null) continue;
+                            mRenderers[r].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                            mRenderers[r].receiveShadows = true;
+                            if (mRenderers[r] is SkinnedMeshRenderer smr)
+                            {
+                                smr.updateWhenOffscreen = false;
+                                Bounds lb = smr.localBounds;
+                                lb.Expand(0.35f);
+                                smr.localBounds = lb;
+                            }
+                        }
+                        miteGo.SetActive(false);
+                        miteVisualTf = miteGo.transform;
+                    }
+
                     var trail = go.AddComponent<TrailRenderer>();
                     trail.time = 0.58f;
                     trail.startWidth = 0.24f;
@@ -376,6 +481,7 @@ namespace Primordia.Gameplay
                         mf = mf,
                         mr = mr,
                         flagellumPivot = tailGo.transform,
+                        miteVisualRoot = miteVisualTf,
                         trail = trail,
                         mpb = mpb,
                         wanderDir = UnityEngine.Random.onUnitSphere,
@@ -724,6 +830,8 @@ namespace Primordia.Gameplay
         {
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode != PrimordiaMode.Playing)
                 return;
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.IsTransitioning)
+                return;
 
             float dt = Time.deltaTime;
             if (dt <= 0f || _cfg == null) return;
@@ -804,10 +912,19 @@ namespace Primordia.Gameplay
                 Transform tf = n.go.transform;
                 if (!n.pulled)
                 {
+                    if (n.sproutTimer > 0f)
+                        n.sproutTimer = Mathf.Max(0f, n.sproutTimer - dt);
+
                     if (n.burstSlideTimer > 0f)
                     {
                         n.burstSlideTimer = Mathf.Max(0f, n.burstSlideTimer - dt);
-                        tf.position = Vector3.Lerp(tf.position, n.burstTargetPos, dt * 10f);
+                        Vector3 slid = Vector3.Lerp(tf.position, n.burstTargetPos, dt * 10f);
+                        if (n.usingE3Pbr)
+                        {
+                            n.homePos = slid;
+                            slid.y = GroundYAt(slid.x, slid.z) - 0.03f;
+                        }
+                        tf.position = slid;
                     }
                     else if (n.isStreaming)
                     {
@@ -827,8 +944,15 @@ namespace Primordia.Gameplay
                     }
                     else if (n.isElevatedCanopy)
                     {
-                        float bob = Mathf.Sin(Time.time * 2.6f + n.driftPhase) * 0.10f;
-                        tf.position = new Vector3(n.homePos.x, n.homePos.y + bob, n.homePos.z);
+                        if (n.usingE3Pbr)
+                        {
+                            tf.position = new Vector3(n.homePos.x, n.homePos.y - 0.04f, n.homePos.z);
+                        }
+                        else
+                        {
+                            float bob = Mathf.Sin(Time.time * 2.6f + n.driftPhase) * 0.10f;
+                            tf.position = new Vector3(n.homePos.x, n.homePos.y + bob, n.homePos.z);
+                        }
                     }
                     else if (n.isDescendingFromBrokenCap)
                     {
@@ -839,6 +963,11 @@ namespace Primordia.Gameplay
                             n.homePos.y = n.descendTargetY;
                             n.isDescendingFromBrokenCap = false;
                         }
+                    }
+                    else if (n.usingE3Pbr)
+                    {
+                        // Pickups PBR de Era III: enraizados al relieve de TerrainRelief, sin flotar ni vagar en bloque
+                        tf.position = new Vector3(n.homePos.x, GroundYAt(n.homePos.x, n.homePos.z) - 0.03f, n.homePos.z);
                     }
                     else
                     {
@@ -874,10 +1003,29 @@ namespace Primordia.Gameplay
                         }
                     }
 
-                    // Animacion de Joyas Biologicas (solo no-streaming para no romper orientacion de espora cometa)
+                    // Animacion de recolectables: en Era III PBR brotan del humus y respiran suavemente sin giro arcade
                     if (!n.isStreaming)
                     {
-                        if (n.tier == 3)
+                        if (n.usingE3Pbr && n.pbrHolderTf != null)
+                        {
+                            float sproutU = 1f - Mathf.Clamp01(n.sproutTimer / 0.45f);
+                            float bounceScale;
+                            if (sproutU < 1f)
+                            {
+                                float inv = sproutU - 1f;
+                                bounceScale = 1f + 2.15f * inv * inv * inv + 1.15f * inv * inv;
+                            }
+                            else
+                            {
+                                bounceScale = 1f;
+                            }
+                            float breath = Mathf.Sin(Time.time * 2.2f + n.driftPhase) * 0.04f;
+                            n.pbrHolderTf.localScale = new Vector3(
+                                bounceScale * (1f - breath * 0.45f),
+                                bounceScale * (1f + breath),
+                                bounceScale * (1f - breath * 0.45f));
+                        }
+                        else if (n.tier == 3)
                         {
                             tf.Rotate(Vector3.up, dt * 62f, Space.World);
                             if (n.orbitRig != null)
@@ -940,28 +1088,50 @@ namespace Primordia.Gameplay
 
                     n.pullSpeed += dt * 18.0f;
                     Vector3 dest = n.pullTarget.position;
-                    Vector3 toDest = dest - tf.position;
-                    float dist = toDest.magnitude;
-                    if (dist < 0.75f)
+                    if (n.usingE3Pbr)
                     {
-                        n.vortexSpiralTimer = 0f;
-                        CompleteNodeCollection(n, dest);
+                        // Se arranca del humus y vuela en arco parabolico limpio hacia el organismo
+                        float totalSpan = Mathf.Max(0.8f, Vector3.Distance(n.pullStartPos, dest));
+                        n.pullProgress = Mathf.Min(1f, n.pullProgress + (n.pullSpeed * dt) / totalSpan);
+                        if (n.pullProgress >= 0.96f || Vector3.Distance(tf.position, dest) < 0.75f)
+                        {
+                            n.vortexSpiralTimer = 0f;
+                            CompleteNodeCollection(n, dest);
+                        }
+                        else
+                        {
+                            Vector3 arcPos = Vector3.Lerp(n.pullStartPos, dest + Vector3.up * 0.25f, n.pullProgress);
+                            arcPos.y += Mathf.Sin(n.pullProgress * Mathf.PI) * 1.45f;
+                            tf.position = arcPos;
+                            float shrink = Mathf.Lerp(1.0f, 0.48f, n.pullProgress);
+                            tf.localScale = Vector3.one * (n.baseScale * shrink);
+                        }
                     }
                     else
                     {
-                        Vector3 step = toDest.normalized * Mathf.Min(dist, n.pullSpeed * dt);
-                        if (n.vortexSpiralTimer > 0f)
+                        Vector3 toDest = dest - tf.position;
+                        float dist = toDest.magnitude;
+                        if (dist < 0.75f)
                         {
-                            // Trayectoria en espiral del Vortice: componente tangencial que decae al acercarse
-                            n.vortexSpiralTimer = Mathf.Max(0f, n.vortexSpiralTimer - dt);
-                            Vector3 flat = new Vector3(toDest.x, 0f, toDest.z).normalized;
-                            Vector3 tangent = new Vector3(-flat.z, 0f, flat.x) * n.vortexSpiralSign;
-                            float swirl = Mathf.Clamp01(dist / 4.5f) * n.pullSpeed * 0.85f * dt;
-                            step += tangent * swirl;
+                            n.vortexSpiralTimer = 0f;
+                            CompleteNodeCollection(n, dest);
                         }
-                        tf.position += step;
-                        float shrink = Mathf.Lerp(0.55f, 1.0f, Mathf.Clamp01(dist / 2.2f));
-                        tf.localScale = Vector3.one * (n.baseScale * shrink);
+                        else
+                        {
+                            Vector3 step = toDest.normalized * Mathf.Min(dist, n.pullSpeed * dt);
+                            if (n.vortexSpiralTimer > 0f)
+                            {
+                                // Trayectoria en espiral del Vortice: componente tangencial que decae al acercarse
+                                n.vortexSpiralTimer = Mathf.Max(0f, n.vortexSpiralTimer - dt);
+                                Vector3 flat = new Vector3(toDest.x, 0f, toDest.z).normalized;
+                                Vector3 tangent = new Vector3(-flat.z, 0f, flat.x) * n.vortexSpiralSign;
+                                float swirl = Mathf.Clamp01(dist / 4.5f) * n.pullSpeed * 0.85f * dt;
+                                step += tangent * swirl;
+                            }
+                            tf.position += step;
+                            float shrink = Mathf.Lerp(0.55f, 1.0f, Mathf.Clamp01(dist / 2.2f));
+                            tf.localScale = Vector3.one * (n.baseScale * shrink);
+                        }
                     }
                 }
 
@@ -1002,6 +1172,8 @@ namespace Primordia.Gameplay
         private void DetachNode(PooledNode n, Transform target, bool byPlayer, float speed)
         {
             n.pulled = true;
+            n.pullStartPos = n.go != null ? n.go.transform.position : Vector3.zero;
+            n.pullProgress = 0f;
             n.isStreaming = false;
             n.pullTarget = target;
             n.pulledByPlayer = byPlayer;
@@ -1140,6 +1312,9 @@ namespace Primordia.Gameplay
         {
             if (_scaleIndex == 1)
             {
+                if (ally.miteVisualRoot != null) ally.miteVisualRoot.gameObject.SetActive(false);
+                ally.mr.enabled = true;
+                if (ally.trail != null) ally.trail.enabled = true;
                 ally.mr.sharedMaterial = _nodeMaterial;
                 ally.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 ally.mr.receiveShadows = false;
@@ -1169,6 +1344,9 @@ namespace Primordia.Gameplay
             }
             else if (_scaleIndex == 2)
             {
+                if (ally.miteVisualRoot != null) ally.miteVisualRoot.gameObject.SetActive(false);
+                ally.mr.enabled = true;
+                if (ally.trail != null) ally.trail.enabled = true;
                 ally.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 ally.mr.receiveShadows = false;
                 if (visualTier == 0)
@@ -1210,10 +1388,27 @@ namespace Primordia.Gameplay
             }
             else
             {
+                if (_scaleIndex >= 3 && ally.miteVisualRoot != null)
+                {
+                    ally.mr.enabled = false;
+                    if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
+                    ally.miteVisualRoot.gameObject.SetActive(true);
+                    if (ally.trail != null)
+                    {
+                        ally.trail.Clear();
+                        ally.trail.enabled = false;
+                    }
+                    BiologicalCodex.Discover(visualTier >= 2 ? "a3_beetle" : "a3_springtail");
+                    return;
+                }
+
+                if (ally.miteVisualRoot != null) ally.miteVisualRoot.gameObject.SetActive(false);
+                ally.mr.enabled = true;
                 ally.mr.sharedMaterial = _solidNodeMaterial != null ? _solidNodeMaterial : _nodeMaterial;
-                ally.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                ally.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 ally.mr.receiveShadows = true;
                 if (ally.flagellumPivot != null) ally.flagellumPivot.gameObject.SetActive(false);
+                if (ally.trail != null) ally.trail.enabled = true;
                 if (visualTier >= 2)
                 {
                     // Escarabajo Esporifero solido PBR
@@ -1302,10 +1497,18 @@ namespace Primordia.Gameplay
                     moveDir = ally.wanderDir.sqrMagnitude > 0.01f ? ally.wanderDir.normalized : Vector3.forward;
                 }
 
+                bool isE3Mite = _scaleIndex >= 3 && ally.miteVisualRoot != null;
                 float tPhase = Time.time * ally.freqScale + ally.phase;
                 Vector3 nextPos = atf.position + moveDir * (allySpeed * dt);
                 float gBase = GroundYAt(nextPos.x, nextPos.z);
-                if (isSpringtail)
+                float miteHopPhase = 0f;
+                if (isE3Mite)
+                {
+                    float s = Mathf.Sin(tPhase * 6.8f);
+                    miteHopPhase = Mathf.Max(0f, s) * (targetIdx >= 0 ? 0.24f : 0.14f);
+                    nextPos.y = gBase - 0.02f + miteHopPhase;
+                }
+                else if (isSpringtail)
                 {
                     float hop = Mathf.Abs(Mathf.Sin(tPhase * 4.4f));
                     nextPos.y = gBase + 0.14f + hop * hop * 0.36f;
@@ -1331,8 +1534,17 @@ namespace Primordia.Gameplay
                     if (isManta) targetBank += Mathf.Sin(tPhase * 5.2f) * 14f;
                     else if (isTardigrade) targetBank += Mathf.Sin(tPhase * 7.0f) * 7f;
                     ally.bankRoll = Mathf.Lerp(ally.bankRoll, targetBank, 1f - Mathf.Exp(-7.5f * dt));
-                    Quaternion bankedLook = desiredLook * Quaternion.Euler(0f, 0f, ally.bankRoll);
-                    atf.rotation = Quaternion.Slerp(atf.rotation, bankedLook, 1f - Mathf.Exp(-7.2f * dt));
+                    if (isE3Mite)
+                    {
+                        atf.rotation = Quaternion.Slerp(atf.rotation, desiredLook, 1f - Mathf.Exp(-9.5f * dt));
+                        float hopPitch = -miteHopPhase * 42f + Mathf.Sin(tPhase * 15f) * 3.5f;
+                        ally.miteVisualRoot.localRotation = Quaternion.Euler(hopPitch, 0f, ally.bankRoll);
+                    }
+                    else
+                    {
+                        Quaternion bankedLook = desiredLook * Quaternion.Euler(0f, 0f, ally.bankRoll);
+                        atf.rotation = Quaternion.Slerp(atf.rotation, bankedLook, 1f - Mathf.Exp(-7.2f * dt));
+                    }
                 }
 
                 if (isManta)
@@ -1614,15 +1826,22 @@ namespace Primordia.Gameplay
                 if (free == null) break;
                 Vector3 canopyPos = new Vector3(cap.centerXZ.x, cap.capTopY + 0.36f, cap.centerXZ.y);
                 ConfigureNodeAppearance(free, 3, canopyPos);
-                free.mr.sharedMaterial = _truffleMaterial != null ? _truffleMaterial : _solidNodeMaterial;
                 free.isElevatedCanopy = true;
                 free.canopyCapIndex = capIdx;
-                free.baseScale = 0.96f;
-                free.baseColor = PrimordiaPalette.Hex("#B47228");
-                free.mpb.SetColor("_InstanceTint", free.baseColor);
-                free.mpb.SetFloat("_InstanceBoost", 0.22f);
-                free.mpb.SetFloat("_InstanceEmission", 0.24f);
-                free.mr.SetPropertyBlock(free.mpb);
+                if (free.usingE3Pbr)
+                {
+                    free.baseScale = 1.32f;
+                }
+                else
+                {
+                    free.mr.sharedMaterial = _truffleMaterial != null ? _truffleMaterial : _solidNodeMaterial;
+                    free.baseScale = 0.96f;
+                    free.baseColor = PrimordiaPalette.Hex("#B47228");
+                    free.mpb.SetColor("_InstanceTint", free.baseColor);
+                    free.mpb.SetFloat("_InstanceBoost", 0.22f);
+                    free.mpb.SetFloat("_InstanceEmission", 0.24f);
+                    free.mr.SetPropertyBlock(free.mpb);
+                }
                 free.go.transform.localScale = Vector3.one * free.baseScale;
                 activeCanopyCount++;
             }
@@ -1632,7 +1851,10 @@ namespace Primordia.Gameplay
         {
             float scaleUnit = _scaleIndex >= 2 ? 1.35f : 1.0f;
             free.active = true;
+            free.usingE3Pbr = false;
             free.pulled = false;
+            free.pullProgress = 0f;
+            free.sproutTimer = 0.45f;
             free.isStreaming = false;
             free.isElevatedCanopy = false;
             free.canopyCapIndex = -1;
@@ -1649,11 +1871,45 @@ namespace Primordia.Gameplay
 
             if (_scaleIndex >= 3)
             {
+                CacheEra3PickupPrefabs();
+                int pIdx = tier >= 3 ? 2 : (tier == 2 ? 1 : 0);
+                if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
+                if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
+                if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
+
+                if (free.pbrHolderTf != null && _e3PickupMeshes[pIdx] != null && _e3PickupMats[pIdx] != null)
+                {
+                    free.usingE3Pbr = true;
+                    free.mr.enabled = false;
+                    free.pbrHolderTf.gameObject.SetActive(true);
+                    free.pbrHolderTf.localScale = Vector3.one * 0.01f;
+                    free.pbrMeshTf.localPosition = _e3PickupRelPos[pIdx];
+                    free.pbrMeshTf.localRotation = _e3PickupRelRot[pIdx];
+                    free.pbrMeshTf.localScale = _e3PickupRelScale[pIdx];
+                    free.pbrMf.sharedMesh = _e3PickupMeshes[pIdx];
+                    free.pbrMr.sharedMaterial = _e3PickupMats[pIdx];
+                    free.pbrMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    free.pbrMr.receiveShadows = false;
+                    free.pbrMr.SetPropertyBlock(null);
+                    free.pbrMr.enabled = true;
+                    free.baseScale = tier >= 3 ? 1.12f : (tier == 2 ? 0.92f : 0.72f);
+                    free.baseColor = tier >= 3
+                        ? PrimordiaPalette.Hex("#8B5A2B")
+                        : (tier == 2 ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.Hex("#34D399"));
+                    free.go.transform.position = new Vector3(pos.x, GroundYAt(pos.x, pos.z) - 0.03f, pos.z);
+                    free.go.transform.rotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
+                    free.go.transform.localScale = Vector3.one * free.baseScale;
+                    free.go.SetActive(true);
+                    return;
+                }
+
+                if (free.pbrHolderTf != null) free.pbrHolderTf.gameObject.SetActive(false);
+                free.mr.enabled = true;
                 free.mr.sharedMaterial = (tier == 3 && _truffleMaterial != null)
                     ? _truffleMaterial
                     : (_solidNodeMaterial != null ? _solidNodeMaterial : _nodeMaterial);
-                free.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                free.mr.receiveShadows = true;
+                free.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                free.mr.receiveShadows = false;
                 if (tier == 3)
                 {
                     free.mf.sharedMesh = _truffleMesh != null ? _truffleMesh : _crystalMesh;
@@ -1661,8 +1917,6 @@ namespace Primordia.Gameplay
                     free.baseColor = (UnityEngine.Random.value > 0.40f)
                         ? PrimordiaPalette.Hex("#3F7A52")
                         : PrimordiaPalette.Hex("#A86A22");
-                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
-                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
                     if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(true);
                 }
                 else if (tier == 2)
@@ -1670,18 +1924,12 @@ namespace Primordia.Gameplay
                     free.mf.sharedMesh = _hyphaMesh != null ? _hyphaMesh : _rnaHelixMesh;
                     free.baseScale = 0.78f;
                     free.baseColor = PrimordiaPalette.Hex("#2DD4BF");
-                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
-                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
-                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
                 }
                 else
                 {
                     free.mf.sharedMesh = _sporeClusterMesh != null ? _sporeClusterMesh : _sporeMesh;
                     free.baseScale = 0.68f;
                     free.baseColor = PrimordiaPalette.Hex("#FBBF24");
-                    if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
-                    if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
-                    if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(false);
                 }
                 free.mpb.SetColor("_InstanceTint", free.baseColor);
                 free.mpb.SetFloat("_InstanceBoost", tier == 3 ? 0.36f : (tier == 2 ? 0.28f : 0.22f));
@@ -1689,6 +1937,8 @@ namespace Primordia.Gameplay
             }
             else
             {
+                if (free.pbrHolderTf != null) free.pbrHolderTf.gameObject.SetActive(false);
+                free.mr.enabled = true;
                 free.mr.sharedMaterial = _nodeMaterial;
                 free.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 free.mr.receiveShadows = false;

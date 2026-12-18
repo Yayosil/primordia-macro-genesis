@@ -19,6 +19,9 @@ namespace Primordia.Core
         public GameObject propMossyLog;
         public GameObject propMotherNode;
         public GameObject propStratifiedRock;
+        public GameObject propMutagenicRelic;
+        public GameObject propSporePod;
+        public GameObject propAmberResin;
 
         [Header("Criaturas Rigged Era III")]
         public GameObject charArmoredIsopod;
@@ -27,6 +30,12 @@ namespace Primordia.Core
         public GameObject charMossColossus;
         public GameObject charJumpingAmphipod;
         public GameObject charSovereign;
+        public GameObject charSymbioticMite;
+
+        [Header("Recolectables PBR Era III")]
+        public GameObject pickupSporeCluster;
+        public GameObject pickupAmberDrop;
+        public GameObject pickupTruffleBulb;
 
         [Header("Animaciones Hibridas Era III")]
         public RuntimeAnimatorController acMossColossus;
@@ -58,12 +67,19 @@ namespace Primordia.Core
                 && propMossyLog != null
                 && propMotherNode != null
                 && propStratifiedRock != null
+                && propMutagenicRelic != null
+                && propSporePod != null
+                && propAmberResin != null
                 && charArmoredIsopod != null
                 && charFungalSalamander != null
                 && charGiantCentipede != null
                 && charMossColossus != null
                 && charJumpingAmphipod != null
-                && charSovereign != null;
+                && charSovereign != null
+                && charSymbioticMite != null
+                && pickupSporeCluster != null
+                && pickupAmberDrop != null
+                && pickupTruffleBulb != null;
         }
     }
 }
