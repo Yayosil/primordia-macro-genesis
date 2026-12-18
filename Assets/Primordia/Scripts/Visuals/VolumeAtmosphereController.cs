@@ -186,13 +186,22 @@ namespace Primordia.Visuals
                 bool era3A = a.scaleIndex >= 3;
                 bool era3B = b.scaleIndex >= 3;
                 float t3 = Mathf.Lerp(era3A ? 1f : 0f, era3B ? 1f : 0f, _blend);
-                keyLight.color = Color.Lerp(new Color(0.65f, 0.88f, 0.96f, 1f), new Color(1.0f, 0.94f, 0.78f, 1f), t3);
-                keyLight.intensity = Mathf.Lerp(1.25f, 1.92f, t3);
-                keyLight.shadowStrength = Mathf.Lerp(0.45f, 0.82f, t3);
+                if (targetCamera != null && t3 > 0.05f && targetCamera.farClipPlane < 320f)
+                    targetCamera.farClipPlane = 320f;
+                keyLight.color = Color.Lerp(new Color(0.65f, 0.88f, 0.96f, 1f), new Color(1.0f, 0.93f, 0.78f, 1f), t3);
+                keyLight.intensity = Mathf.Lerp(1.25f, 2.70f, t3);
+                keyLight.shadowStrength = Mathf.Lerp(0.45f, 0.78f, t3);
+                if (t3 > 0.05f)
+                    keyLight.shadows = LightShadows.Soft;
                 keyLight.transform.rotation = Quaternion.Slerp(
                     Quaternion.Euler(52f, -34f, 0f),
-                    Quaternion.Euler(40f, -45f, 0f),
+                    Quaternion.Euler(44f, -42f, 0f),
                     t3);
+                Shader.SetGlobalVector("_PrimordiaHeightFogParams", new Vector4(0.25f, 0.10f, 0.34f * t3, t3));
+            }
+            else
+            {
+                Shader.SetGlobalVector("_PrimordiaHeightFogParams", Vector4.zero);
             }
         }
     }

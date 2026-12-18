@@ -266,6 +266,7 @@ namespace Primordia.Core
             _activeDef = null;
             _climaxTriggered = false;
             PlayerOrganismController.Instance?.SetEvolutionShowcaseStageOverride(-1);
+            PlayerOrganismController.Instance?.SetTrailsSuppressed(false);
             PrimordiaHUD.Instance?.HideEvolutionShowcaseCard();
             OrbitalCameraRig.Instance?.CancelSpotlightImmediate();
             PrimordiaGameController.Instance?.ExitEvolutionShowcase();
@@ -380,6 +381,7 @@ namespace Primordia.Core
             Transform playerTf = player != null ? player.transform : null;
             Vector3 playerPos = playerTf != null ? playerTf.position : Vector3.zero;
             player?.SetEvolutionShowcaseStageOverride(Mathf.Max(0, def.StageIndex - 1));
+            player?.SetTrailsSuppressed(true);
             player?.GrantSilentProtection(4.0f);
 
             PrimordiaGameController.Instance?.EnterEvolutionShowcase();
@@ -430,6 +432,7 @@ namespace Primordia.Core
             _state = ShowcaseState.Inactive;
             _activeDef = null;
             _climaxTriggered = false;
+            PlayerOrganismController.Instance?.SetTrailsSuppressed(false);
             PlayerOrganismController.Instance?.SetEvolutionShowcaseStageOverride(-1);
             PrimordiaGameController.Instance?.ExitEvolutionShowcase();
         }

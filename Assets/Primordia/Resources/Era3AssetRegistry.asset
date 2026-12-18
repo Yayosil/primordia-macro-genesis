@@ -16,7 +16,15 @@ MonoBehaviour:
   propMossyRootArch: {fileID: 805526502035436737, guid: 0840f61e40577c34b8664c9566461b98, type: 3}
   propMushroomCluster: {fileID: 2671208481170974418, guid: 191ea53b210fd624da943fac6fb373ef, type: 3}
   propMossyLog: {fileID: 8402032357013106458, guid: a14547f6d50df0d488a2cdced4d25fa5, type: 3}
+  propMotherNode: {fileID: 4036473374477754886, guid: 89a2fc3c38e005b46ab38e22837418f0, type: 3}
+  propStratifiedRock: {fileID: 6891329788325173908, guid: cffe8c3989b8b9541af47ea6d43c6a77, type: 3}
   charArmoredIsopod: {fileID: 1598488180729833559, guid: 6c00a9eeeaedf974e933d74d0e4eda4d, type: 3}
   charFungalSalamander: {fileID: 3262367180292450091, guid: 0c33f304f003baa41b60a4c3fefd8185, type: 3}
   charGiantCentipede: {fileID: 7055570527473690701, guid: ddf28241859b00049a0e0e32d7faad0f, type: 3}
   charMossColossus: {fileID: 773241160417518094, guid: 83e38951a3af17b44bfe153353f8b11d, type: 3}
+  charJumpingAmphipod: {fileID: 5430478568186599747, guid: 3b3c5cdf98507304cbd5c471cae3617e, type: 3}
+  charSovereign: {fileID: 694391956238405098, guid: 811dbfed549064540b748b9924f5de00, type: 3}
+  acMossColossus: {fileID: 9100000, guid: 66a277e40ef9a0643a37670ac21814f6, type: 2}
+  acSovereign: {fileID: 9100000, guid: 28a1674df35d89b4a8f752b0a18c7906, type: 2}
+  backdropPanorama: {fileID: 2800000, guid: dc4edf74981a6af41901c4b97cf89e08, type: 3}
+  backdropSilhouetteShader: {fileID: 4800000, guid: 7bd2370a75cee0548adda9324758f951, type: 3}

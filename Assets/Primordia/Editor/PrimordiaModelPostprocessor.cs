@@ -23,6 +23,13 @@ namespace Primordia.Editor
             "Assets/Primordia/Models/Era5/"
         };
 
+        private static readonly string[] TerrainTextureRoots =
+        {
+            "Assets/Primordia/Textures/Era3Terrain/",
+            "Assets/Primordia/Textures/Era4Terrain/",
+            "Assets/Primordia/Textures/Era5Terrain/"
+        };
+
         private static readonly HashSet<string> ActiveReimportPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static bool IsTargetEraAsset(string assetPath)
@@ -34,6 +41,59 @@ namespace Primordia.Editor
             for (int i = 0; i < TargetRoots.Length; i++)
             {
                 if (norm.StartsWith(TargetRoots[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsAnimationSourceAsset(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath))
+                return false;
+
+            string norm = assetPath.Replace('\\', '/');
+            return norm.IndexOf("/Animations/", StringComparison.OrdinalIgnoreCase) >= 0
+                   || norm.IndexOf("/Animation/", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static bool ConfigureLoopingInPlaceClips(ModelImporter importer, string defaultClipName = "Walk")
+        {
+            if (importer == null) return false;
+            ModelImporterClipAnimation[] defaults = importer.defaultClipAnimations;
+            ModelImporterClipAnimation[] clips = (importer.clipAnimations != null && importer.clipAnimations.Length > 0)
+                ? importer.clipAnimations
+                : defaults;
+            if (clips == null || clips.Length == 0)
+                return false;
+
+            for (int i = 0; i < clips.Length; i++)
+            {
+                ModelImporterClipAnimation c = clips[i];
+                if (clips.Length == 1 && !string.IsNullOrEmpty(defaultClipName))
+                    c.name = defaultClipName;
+                c.loopTime = true;
+                c.loopPose = true;
+                c.lockRootRotation = true;
+                c.keepOriginalOrientation = true;
+                c.lockRootHeightY = true;
+                c.keepOriginalPositionY = true;
+                c.lockRootPositionXZ = true;
+                c.keepOriginalPositionXZ = true;
+                clips[i] = c;
+            }
+            importer.clipAnimations = clips;
+            return true;
+        }
+
+        public static bool IsTerrainTextureAsset(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath))
+                return false;
+
+            string norm = assetPath.Replace('\\', '/');
+            for (int i = 0; i < TerrainTextureRoots.Length; i++)
+            {
+                if (norm.StartsWith(TerrainTextureRoots[i], StringComparison.OrdinalIgnoreCase))
                     return true;
             }
             return false;
@@ -110,7 +170,14 @@ namespace Primordia.Editor
             importer.materialLocation = ModelImporterMaterialLocation.InPrefab;
 
             string cleanName = GetCleanModelName(assetPath);
-            if (cleanName.StartsWith("Prop_", StringComparison.OrdinalIgnoreCase))
+            if (IsAnimationSourceAsset(assetPath))
+            {
+                importer.animationType = ModelImporterAnimationType.Generic;
+                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                importer.importAnimation = true;
+                ConfigureLoopingInPlaceClips(importer, "Walk");
+            }
+            else if (cleanName.StartsWith("Prop_", StringComparison.OrdinalIgnoreCase))
             {
                 importer.animationType = ModelImporterAnimationType.None;
                 importer.importAnimation = false;
@@ -128,7 +195,9 @@ namespace Primordia.Editor
 
         private void OnPreprocessTexture()
         {
-            if (!IsTargetEraAsset(assetPath))
+            bool isModelTex = IsTargetEraAsset(assetPath);
+            bool isTerrainTex = IsTerrainTextureAsset(assetPath);
+            if (!isModelTex && !isTerrainTex)
                 return;
 
             var importer = assetImporter as TextureImporter;
@@ -156,6 +225,21 @@ namespace Primordia.Editor
             importer.mipmapEnabled = true;
             importer.streamingMipmaps = true;
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
+
+            if (isTerrainTex)
+            {
+                importer.filterMode = FilterMode.Trilinear;
+                importer.anisoLevel = 8;
+                if (fileLower.Contains("backdrop") || fileLower.Contains("panorama"))
+                {
+                    importer.wrapModeU = TextureWrapMode.Mirror;
+                    importer.wrapModeV = TextureWrapMode.Clamp;
+                }
+                else
+                {
+                    importer.wrapMode = TextureWrapMode.Repeat;
+                }
+            }
 
             var android = importer.GetPlatformTextureSettings("Android");
             android.name = "Android";
@@ -195,6 +279,7 @@ namespace Primordia.Editor
         {
             return fileLower.Contains("metallic")
                    || fileLower.Contains("roughness")
+                   || fileLower.Contains("height")
                    || fileLower.Contains("occlusion")
                    || fileLower.EndsWith("_ao", StringComparison.Ordinal)
                    || fileLower.EndsWith("_rm", StringComparison.Ordinal);
@@ -625,6 +710,124 @@ namespace Primordia.Editor
             if (normFile.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))
                 return normFile.Substring(normRoot.Length).Replace('\\', '/');
             return normFile.Replace('\\', '/');
+        }
+
+        [MenuItem("Primordia/Fase 0/Vincular Texturas Terreno y Horizonte Era3")]
+        public static void BindEra3EnvironmentAssets()
+        {
+            const string terrainFolder = "Assets/Primordia/Textures/Era3Terrain";
+            if (AssetDatabase.IsValidFolder(terrainFolder))
+            {
+                string[] texGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { terrainFolder });
+                for (int i = 0; i < texGuids.Length; i++)
+                {
+                    string texPath = AssetDatabase.GUIDToAssetPath(texGuids[i]);
+                    AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceUpdate);
+                }
+            }
+
+            EnsureAllPrimordiaShadersAlwaysIncluded();
+
+            Material terrainMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Primordia/Materials/Mat_MycelialTerrain.mat");
+            if (terrainMat != null)
+            {
+                Shader terrainShader = Shader.Find("Primordia/MycelialTerrain");
+                if (terrainShader != null && terrainMat.shader != terrainShader)
+                    terrainMat.shader = terrainShader;
+
+                Texture2D soilA = FindEra3TerrainTexture("Tex_E3_Soil_Albedo");
+                Texture2D soilN = FindEra3TerrainTexture("Tex_E3_Soil_Normal");
+                Texture2D soilR = FindEra3TerrainTexture("Tex_E3_Soil_Roughness");
+                Texture2D mossA = FindEra3TerrainTexture("Tex_E3_Moss_Albedo");
+                Texture2D mossN = FindEra3TerrainTexture("Tex_E3_Moss_Normal");
+                Texture2D mossR = FindEra3TerrainTexture("Tex_E3_Moss_Roughness");
+                Texture2D acidA = FindEra3TerrainTexture("Tex_E3_AcidMud_Albedo");
+                Texture2D acidN = FindEra3TerrainTexture("Tex_E3_AcidMud_Normal");
+                Texture2D acidR = FindEra3TerrainTexture("Tex_E3_AcidMud_Roughness");
+                Texture2D ashA = FindEra3TerrainTexture("Tex_E3_AshRock_Albedo");
+                Texture2D ashN = FindEra3TerrainTexture("Tex_E3_AshRock_Normal");
+                Texture2D ashR = FindEra3TerrainTexture("Tex_E3_AshRock_Roughness");
+
+                if (soilA != null) { terrainMat.SetTexture("_SoilAlbedo", soilA); terrainMat.SetTexture("_BaseMap", soilA); }
+                if (soilN != null) { terrainMat.SetTexture("_SoilNormal", soilN); terrainMat.SetTexture("_BumpMap", soilN); }
+                if (soilR != null) terrainMat.SetTexture("_SoilRoughness", soilR);
+                if (mossA != null) terrainMat.SetTexture("_MossAlbedo", mossA);
+                if (mossN != null) terrainMat.SetTexture("_MossNormal", mossN);
+                if (mossR != null) terrainMat.SetTexture("_MossRoughness", mossR);
+                if (acidA != null) terrainMat.SetTexture("_AcidAlbedo", acidA);
+                if (acidN != null) terrainMat.SetTexture("_AcidNormal", acidN);
+                if (acidR != null) terrainMat.SetTexture("_AcidRoughness", acidR);
+                if (ashA != null) terrainMat.SetTexture("_AshAlbedo", ashA);
+                if (ashN != null) terrainMat.SetTexture("_AshNormal", ashN);
+                if (ashR != null) terrainMat.SetTexture("_AshRoughness", ashR);
+                EditorUtility.SetDirty(terrainMat);
+            }
+
+            var registry = AssetDatabase.LoadAssetAtPath<Primordia.Core.Era3AssetRegistry>(Primordia.Core.Era3AssetRegistry.AssetFilePath);
+            if (registry != null)
+            {
+                Texture2D backdropTex = FindEra3TerrainTexture("Tex_E3_BackdropPanorama");
+                Shader backdropSh = Shader.Find("Primordia/EraBackdropSilhouette");
+                if (backdropTex != null) registry.backdropPanorama = backdropTex;
+                if (backdropSh != null) registry.backdropSilhouetteShader = backdropSh;
+                EditorUtility.SetDirty(registry);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+
+        private static Texture2D FindEra3TerrainTexture(string baseName)
+        {
+            string png = $"Assets/Primordia/Textures/Era3Terrain/{baseName}.png";
+            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(png);
+            if (tex != null) return tex;
+
+            string jpg = $"Assets/Primordia/Textures/Era3Terrain/{baseName}.jpg";
+            tex = AssetDatabase.LoadAssetAtPath<Texture2D>(jpg);
+            if (tex != null) return tex;
+
+            string jpeg = $"Assets/Primordia/Textures/Era3Terrain/{baseName}.jpeg";
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(jpeg);
+        }
+
+        private static void EnsureAllPrimordiaShadersAlwaysIncluded()
+        {
+            UnityEngine.Object gs = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("ProjectSettings/GraphicsSettings.asset");
+            if (gs == null) return;
+
+            var so = new SerializedObject(gs);
+            SerializedProperty arr = so.FindProperty("m_AlwaysIncludedShaders");
+            if (arr == null || !arr.isArray) return;
+
+            var existing = new HashSet<Shader>();
+            for (int i = 0; i < arr.arraySize; i++)
+            {
+                Shader s = arr.GetArrayElementAtIndex(i).objectReferenceValue as Shader;
+                if (s != null) existing.Add(s);
+            }
+
+            string[] shaderGuids = AssetDatabase.FindAssets("t:Shader", new[] { "Assets/Primordia/Shaders" });
+            bool changed = false;
+            for (int i = 0; i < shaderGuids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(shaderGuids[i]);
+                Shader sh = AssetDatabase.LoadAssetAtPath<Shader>(path);
+                if (sh != null && !existing.Contains(sh))
+                {
+                    int idx = arr.arraySize;
+                    arr.InsertArrayElementAtIndex(idx);
+                    arr.GetArrayElementAtIndex(idx).objectReferenceValue = sh;
+                    existing.Add(sh);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                so.ApplyModifiedPropertiesWithoutUndo();
+                AssetDatabase.SaveAssets();
+            }
         }
 
         public static void EnsureAssetFolder(string assetFolderPath)

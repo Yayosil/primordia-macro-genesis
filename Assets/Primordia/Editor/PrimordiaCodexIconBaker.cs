@@ -84,7 +84,8 @@ namespace Primordia.Editor
             }
 
             EnsureFolder(OutputDir);
-            string[] targetIds = { "s3_isopod", "s3_salamander", "p3_scolopendra", "l3_moss_colossus" };
+            string[] targetIds = { "s3_amphipod", "s3_isopod", "s3_salamander", "s3_sovereign", "p3_scolopendra", "p3_arachnid", "l3_moss_colossus" };
+            CodexBakeAssets bakeAssets = CollectSceneCodexBakeAssets();
 
             var studioRoot = new GameObject("__CodexBakeStudioEra3");
             studioRoot.transform.position = new Vector3(0f, -400f, 0f);
@@ -138,7 +139,7 @@ namespace Primordia.Editor
                 for (int i = 0; i < targetIds.Length; i++)
                 {
                     string id = targetIds[i];
-                    GameObject subject = BuildSubject(id, null, default);
+                    GameObject subject = BuildSubject(id, null, bakeAssets);
                     if (subject == null) continue;
 
                     subject.transform.SetParent(studioRoot.transform, false);
@@ -168,6 +169,8 @@ namespace Primordia.Editor
             }
             finally
             {
+                if (bakeAssets.matSolidPBR != null)
+                    Object.DestroyImmediate(bakeAssets.matSolidPBR);
                 RenderTexture.active = prevActive;
                 cam.targetTexture = null;
                 rt.Release();
@@ -351,7 +354,10 @@ namespace Primordia.Editor
                 case "s2_anomalocaris":
                     return ClonePlayerForm(visualRoot, "Era2_3_Anomalocaris", new Vector3(36f, -36f, 0f));
                 case "s3_amphipod":
-                    return ClonePlayerForm(visualRoot, "Era3_0_Amphipod", new Vector3(34f, -36f, 0f));
+                {
+                    GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charJumpingAmphipod, new Vector3(18f, -38f, 0f));
+                    return pbr != null ? pbr : ClonePlayerForm(visualRoot, "Era3_0_Amphipod", new Vector3(34f, -36f, 0f));
+                }
                 case "s3_isopod":
                 {
                     GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charArmoredIsopod, new Vector3(18f, -38f, 0f));
@@ -363,7 +369,10 @@ namespace Primordia.Editor
                     return pbr != null ? pbr : ClonePlayerForm(visualRoot, "Era3_2_Salamander", new Vector3(32f, -38f, 0f));
                 }
                 case "s3_sovereign":
-                    return ClonePlayerForm(visualRoot, "Era3_3_Sovereign", new Vector3(32f, -34f, 0f));
+                {
+                    GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charSovereign, new Vector3(16f, -36f, 0f));
+                    return pbr != null ? pbr : ClonePlayerForm(visualRoot, "Era3_3_Sovereign", new Vector3(32f, -34f, 0f));
+                }
 
                 // 2. Comida y Nutrientes
                 case "f_atp":
@@ -632,7 +641,9 @@ namespace Primordia.Editor
                     root.transform.localRotation = Quaternion.Euler(32f, -34f, 0f);
                     Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;
                     Mesh bodyM = a.arachnidBodyMesh != null ? a.arachnidBodyMesh : a.amoebaCoreMesh;
-                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, PrimordiaPalette.Hex("#5B2B68"), 0.45f, 0.38f);
+                    Color bodyCol = PrimordiaPalette.Hex("#252229");
+                    Color legCol = PrimordiaPalette.Hex("#1B191E");
+                    AddPiece(root.transform, "Body", bodyM, mat, Vector3.zero, Quaternion.identity, Vector3.one, bodyCol, 0.22f, 0.10f);
                     if (a.articulatedLegMesh != null)
                     {
                         for (int l = 0; l < 8; l++)
@@ -642,7 +653,7 @@ namespace Primordia.Editor
                             float zOff = Mathf.Lerp(0.32f, -0.34f, pair / 3f);
                             float yaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
                             AddPiece(root.transform, $"Leg_{l}", a.articulatedLegMesh, mat,
-                                new Vector3(side * 0.28f, 0f, zOff), Quaternion.Euler(0f, yaw, side * -14f), Vector3.one, PrimordiaPalette.Hex("#6D28D9"), 0.42f, 0.35f);
+                                new Vector3(side * 0.28f, 0f, zOff), Quaternion.Euler(0f, yaw, side * -14f), Vector3.one, legCol, 0.12f, 0.04f);
                         }
                     }
                     return root;
@@ -739,6 +750,34 @@ namespace Primordia.Editor
                 }
             }
             return null;
+        }
+
+        private static CodexBakeAssets CollectSceneCodexBakeAssets()
+        {
+            var a = new CodexBakeAssets();
+            var pm = Object.FindAnyObjectByType<Primordia.Gameplay.PredatorManager>();
+            if (pm != null)
+            {
+                var so = new SerializedObject(pm);
+                a.arachnidBodyMesh = so.FindProperty("arachnidBodyMesh")?.objectReferenceValue as Mesh;
+                a.articulatedLegMesh = so.FindProperty("arachnidLegMesh")?.objectReferenceValue as Mesh;
+                a.amoebaCoreMesh = so.FindProperty("amoebaCoreMesh")?.objectReferenceValue as Mesh;
+                a.matSolidPBR = so.FindProperty("solidPredatorMaterial")?.objectReferenceValue as Material;
+                a.matSolidColossus = so.FindProperty("solidColossusMaterial")?.objectReferenceValue as Material;
+                a.matOrganism = so.FindProperty("regularMaterial")?.objectReferenceValue as Material;
+            }
+            if (a.matSolidPBR != null)
+            {
+                var arachMat = new Material(a.matSolidPBR);
+                arachMat.SetColor("_BaseColor", PrimordiaPalette.Hex("#211F24"));
+                arachMat.SetFloat("_OrganicMicroBump", 1.35f);
+                arachMat.SetFloat("_VeinPatternStrength", 0.82f);
+                arachMat.SetColor("_VeinColor", PrimordiaPalette.Hex("#D96B1B"));
+                arachMat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#C45112"));
+                arachMat.SetFloat("_EmissionGain", 0.12f);
+                a.matSolidPBR = arachMat;
+            }
+            return a;
         }
 
         private static GameObject ClonePlayerForm(Transform visualRoot, string childName, Vector3 rotationEuler)

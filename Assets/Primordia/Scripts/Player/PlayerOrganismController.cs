@@ -180,8 +180,11 @@ namespace Primordia.Player
         private readonly List<VenomCloudInstance> _venomClouds = new List<VenomCloudInstance>(2);
         private Transform _venomCloudRoot;
         private ParticleSystem _venomSprayParticles;
+        private ParticleSystem _venomSmokeParticles;
         private Material _venomParticleMat;
+        private Material _venomSmokeMat;
         private Texture2D _venomCloudTex;
+        private Texture2D _venomSmokeTex;
         private float _lethalExposureTimer;
         private float _lethalWarnAudioTimer;
         private float _lethalDamageParticleTimer;
@@ -261,6 +264,32 @@ namespace Primordia.Player
         public float LastVenomCloudRadius { get; private set; }
         public float LastVenomCloudDuration { get; private set; }
         public float ActiveVenomCloudRemaining { get; private set; }
+        public int VenomSmokeParticleCountDebug => _venomSmokeParticles != null ? _venomSmokeParticles.particleCount : 0;
+        public bool VenomCloudGroundDiscsEnabledDebug
+        {
+            get
+            {
+                for (int i = 0; i < _venomClouds.Count; i++)
+                {
+                    if ((_venomClouds[i].mistMrA != null && _venomClouds[i].mistMrA.enabled)
+                        || (_venomClouds[i].mistMrB != null && _venomClouds[i].mistMrB.enabled))
+                        return true;
+                }
+                return false;
+            }
+        }
+        private bool _trailsSuppressed;
+        public bool AreTrailsEmittingDebug => (liquidTrail != null && liquidTrail.emitting) || (outerLiquidTrail != null && outerLiquidTrail.emitting);
+
+        public void SetTrailsSuppressed(bool suppressed)
+        {
+            _trailsSuppressed = suppressed;
+            if (suppressed)
+            {
+                if (liquidTrail != null) { liquidTrail.emitting = false; liquidTrail.Clear(); }
+                if (outerLiquidTrail != null) { outerLiquidTrail.emitting = false; outerLiquidTrail.Clear(); }
+            }
+        }
         public bool ShowWorldDiegeticAbilityArcs => showWorldDiegeticAbilityArcs;
         public bool IsLeaping => _leapActiveTimer > 0f;
         public int VortexAbilityLevel => VortexLevel;
@@ -415,7 +444,9 @@ namespace Primordia.Player
                 if (c.mistMatB != null) Destroy(c.mistMatB);
             }
             if (_venomParticleMat != null) Destroy(_venomParticleMat);
+            if (_venomSmokeMat != null) Destroy(_venomSmokeMat);
             if (_venomCloudTex != null) Destroy(_venomCloudTex);
+            if (_venomSmokeTex != null) Destroy(_venomSmokeTex);
             if (_era3ContactShadowMat != null) Destroy(_era3ContactShadowMat);
             if (_era3ContactShadowTex != null) Destroy(_era3ContactShadowTex);
             if (Instance == this)
@@ -555,8 +586,10 @@ namespace Primordia.Player
             if (reg == null) return;
 
             _era3PbrFormsInstalled = true;
-            InstallEra3PbrForm(1, reg.charArmoredIsopod, 1.35f, ProceduralRigLocomotion.LocomotionStyle.Isopod);
+            InstallEra3PbrForm(0, reg.charJumpingAmphipod, 1.56f, ProceduralRigLocomotion.LocomotionStyle.Isopod);
+            InstallEra3PbrForm(1, reg.charArmoredIsopod, 1.56f, ProceduralRigLocomotion.LocomotionStyle.Isopod);
             InstallEra3PbrForm(2, reg.charFungalSalamander, 1.72f, ProceduralRigLocomotion.LocomotionStyle.Quadruped);
+            InstallEra3PbrForm(3, reg.charSovereign, 2.15f, ProceduralRigLocomotion.LocomotionStyle.Quadruped);
         }
 
         private void InstallEra3PbrForm(
@@ -618,6 +651,8 @@ namespace Primordia.Player
             if (_activeScale < 3 || IsLeaping || IsRespawning) return;
             Scale3MycorrhizalRig.Instance?.EmitFootstepDust(footPos, heavy: false);
             PrimordiaAudio.Instance?.PlayTerrestrialFootstep(Mathf.Clamp01(_actualForwardSpeedXZ / 8.0f));
+            if (EconomyManager.Instance != null && EconomyManager.Instance.CurrentTaxonomicStage >= 3)
+                SpawnSovereignMossFootprint(footPos);
         }
 
         public ProceduralRigLocomotion GetActiveEra3PbrLocomotion()
@@ -1723,6 +1758,71 @@ namespace Primordia.Player
             if (_venomCloudTex == null)
                 _venomCloudTex = CreateVenomCloudSoftTexture(256);
 
+            if (_venomSmokeTex == null)
+                _venomSmokeTex = CreateVenomSmokePuffTexture(128);
+
+            if (_venomSmokeParticles == null)
+            {
+                var smGo = new GameObject("VenomVolumetricSmoke");
+                smGo.transform.SetParent(_venomCloudRoot, false);
+                _venomSmokeParticles = smGo.AddComponent<ParticleSystem>();
+                _venomSmokeParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+                var main = _venomSmokeParticles.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(1.8f, 2.7f);
+                main.startSpeed = 0f;
+                main.startSize = new ParticleSystem.MinMaxCurve(1.75f, 3.05f);
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                main.maxParticles = 48;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+                var em = _venomSmokeParticles.emission;
+                em.enabled = false;
+
+                var rotLife = _venomSmokeParticles.rotationOverLifetime;
+                rotLife.enabled = true;
+                rotLife.z = new ParticleSystem.MinMaxCurve(-0.35f, 0.35f);
+
+                var noise = _venomSmokeParticles.noise;
+                noise.enabled = true;
+                noise.strength = 0.45f;
+                noise.frequency = 0.35f;
+
+                var szLife = _venomSmokeParticles.sizeOverLifetime;
+                szLife.enabled = true;
+                szLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                    new Keyframe(0f, 0.50f),
+                    new Keyframe(0.32f, 1.05f),
+                    new Keyframe(1f, 1.38f)));
+
+                var colLife = _venomSmokeParticles.colorOverLifetime;
+                colLife.enabled = true;
+                var sg = new Gradient();
+                sg.SetKeys(
+                    new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.18f), new GradientAlphaKey(0.65f, 0.65f), new GradientAlphaKey(0f, 1f) });
+                colLife.color = sg;
+
+                var smPr = smGo.GetComponent<ParticleSystemRenderer>();
+                Shader pUnlit = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                if (pUnlit == null) pUnlit = Shader.Find("Universal Render Pipeline/Unlit");
+                if (pUnlit != null)
+                {
+                    _venomSmokeMat = new Material(pUnlit);
+                    _venomSmokeMat.SetTexture("_BaseMap", _venomSmokeTex);
+                    _venomSmokeMat.SetColor("_BaseColor", Color.white);
+                    _venomSmokeMat.SetFloat("_Surface", 1f);
+                    _venomSmokeMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    _venomSmokeMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    _venomSmokeMat.SetInt("_ZWrite", 0);
+                    _venomSmokeMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _venomSmokeMat.renderQueue = 3016;
+                    smPr.sharedMaterial = _venomSmokeMat;
+                }
+            }
+
             if (_venomSprayParticles == null)
             {
                 var psGo = new GameObject("VenomSprayParticles");
@@ -1733,10 +1833,10 @@ namespace Primordia.Player
                 var main = _venomSprayParticles.main;
                 main.playOnAwake = false;
                 main.loop = false;
-                main.startLifetime = new ParticleSystem.MinMaxCurve(1.1f, 2.0f);
+                main.startLifetime = new ParticleSystem.MinMaxCurve(1.0f, 1.75f);
                 main.startSpeed = 0f;
-                main.startSize = new ParticleSystem.MinMaxCurve(0.65f, 1.45f);
-                main.maxParticles = 420;
+                main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
+                main.maxParticles = 72;
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
 
                 var em = _venomSprayParticles.emission;
@@ -1778,6 +1878,36 @@ namespace Primordia.Player
             }
         }
 
+        private static Texture2D CreateVenomSmokePuffTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var cols = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y / (float)(size - 1)) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x / (float)(size - 1)) * 2f - 1f;
+                    float r2 = nx * nx + ny * ny;
+                    if (r2 >= 1f)
+                    {
+                        cols[y * size + x] = new Color(0f, 0f, 0f, 0f);
+                        continue;
+                    }
+                    float gauss = Mathf.Exp(-3.6f * r2) * (1f - r2);
+                    float wisp = 0.78f + 0.14f * Mathf.Sin(nx * 4.2f + ny * 3.1f) + 0.08f * Mathf.Cos(ny * 6.5f - nx * 4.8f);
+                    cols[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(gauss * wisp));
+                }
+            }
+            tex.SetPixels(cols);
+            tex.Apply(false, true);
+            return tex;
+        }
+
         private static Texture2D CreateVenomCloudSoftTexture(int size)
         {
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
@@ -1792,24 +1922,25 @@ namespace Primordia.Player
                 for (int x = 0; x < size; x++)
                 {
                     float nx = (x / (float)(size - 1)) * 2f - 1f;
-                    float r = Mathf.Sqrt(nx * nx + ny * ny);
-                    if (r >= 0.94f)
+                    float r2 = nx * nx + ny * ny;
+                    if (r2 >= 0.96f)
                     {
                         cols[y * size + x] = new Color(0f, 0f, 0f, 0f);
                         continue;
                     }
-                    float rt = Mathf.Clamp01((r - 0.94f) / (0.24f - 0.94f));
-                    float radial = rt * rt * (3f - 2f * rt);
+                    float gauss = Mathf.Exp(-4.4f * r2) * Mathf.Clamp01(1f - r2 / 0.96f);
                     float ang = Mathf.Atan2(ny, nx);
-                    float fbm = 0.68f
-                        + 0.18f * Mathf.Sin(ang * 3f + r * 4.5f)
-                        + 0.14f * Mathf.Cos(nx * 5.2f - ny * 4.6f);
-                    float a = Mathf.Clamp01(radial * fbm);
+                    float r = Mathf.Sqrt(r2);
+                    float fbm = 0.56f
+                        + 0.22f * Mathf.Sin(ang * 3f + r * 5.2f)
+                        + 0.14f * Mathf.Cos(nx * 6.4f - ny * 5.3f)
+                        + 0.08f * Mathf.Sin(nx * 11.2f + ny * 9.7f);
+                    float a = Mathf.Clamp01(gauss * fbm);
                     cols[y * size + x] = new Color(1f, 1f, 1f, a);
                 }
             }
             tex.SetPixels(cols);
-            tex.Apply();
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -1856,6 +1987,7 @@ namespace Primordia.Player
             mrA.sharedMaterial = matA;
             mrA.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mrA.receiveShadows = false;
+            mrA.enabled = false;
 
             var layerB = new GameObject("MistLayerB");
             layerB.transform.SetParent(rootGo.transform, false);
@@ -1866,6 +1998,7 @@ namespace Primordia.Player
             mrB.sharedMaterial = matB;
             mrB.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mrB.receiveShadows = false;
+            mrB.enabled = false;
 
             var inst = new VenomCloudInstance
             {
@@ -1987,8 +2120,8 @@ namespace Primordia.Player
             inst.emitTimer = 0f;
             inst.rootTf.position = groundOrigin;
             inst.rootTf.localScale = Vector3.one * 0.12f;
-            ConformVenomDiscMeshToRelief(inst.mistMeshA, groundOrigin, radius, 0.14f);
-            ConformVenomDiscMeshToRelief(inst.mistMeshB, groundOrigin, radius * 0.86f, 0.26f);
+            if (inst.mistMrA != null) inst.mistMrA.enabled = false;
+            if (inst.mistMrB != null) inst.mistMrB.enabled = false;
             inst.rootGo.SetActive(true);
 
             int cnt = 0;
@@ -1997,28 +2130,54 @@ namespace Primordia.Player
             ActiveVenomCloudCount = cnt;
             ActiveVenomCloudRemaining = Mathf.Max(ActiveVenomCloudRemaining, duration);
 
-            // Rocio radial organico desde el centro (particulas gaussianas suaves, HDR < 1.25)
-            if (_venomSprayParticles != null)
+            // Capas volumetricas suaves de humo acido + esporas luminosas contenidas (HDR < 1.25, cero discos planos ni contorno blanco)
+            if (_venomSmokeParticles != null)
             {
-                Color acidBright = PrimordiaPalette.Hex("#5CFF3B");
-                Color acidMid = PrimordiaPalette.Hex("#28C76F");
-                Color toxicViolet = PrimordiaPalette.Hex("#9B59B6");
-
-                for (int i = 0; i < 56; i++)
+                for (int i = 0; i < 16; i++)
                 {
-                    float ang = (i / 56f) * Mathf.PI * 2f + Random.Range(-0.18f, 0.18f);
+                    float ang = (i / 16f) * Mathf.PI * 2f + Random.Range(-0.22f, 0.22f);
+                    float radial = radius * Mathf.Sqrt(Random.Range(0.05f, 0.85f));
                     Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
-                    float spd = Random.Range(radius * 0.90f, radius * 1.45f);
+                    float yOff = Random.Range(0.32f, 1.80f);
                     float roll = Random.value;
-                    Color c = roll < 0.55f ? acidBright : (roll < 0.85f ? acidMid : toxicViolet);
-                    c.a = roll >= 0.85f ? 0.36f : 0.62f;
+                    Color smokeCol = roll < 0.50f
+                        ? PrimordiaPalette.Hex("#1E6B3A")
+                        : (roll < 0.82f ? PrimordiaPalette.Hex("#3B7A28") : PrimordiaPalette.Hex("#4A2D5E"));
+                    smokeCol.a = Random.Range(0.16f, 0.25f);
 
                     var ep = new ParticleSystem.EmitParams
                     {
-                        position = groundOrigin + Vector3.up * Random.Range(0.24f, 0.55f) + dir * Random.Range(0.15f, 0.65f),
-                        velocity = dir * spd + Vector3.up * Random.Range(0.25f, 0.95f),
-                        startSize = Random.Range(0.65f, 1.35f),
-                        startLifetime = Random.Range(1.25f, 2.05f),
+                        position = groundOrigin + dir * radial + Vector3.up * yOff,
+                        velocity = dir * Random.Range(0.32f, 0.95f) + Vector3.up * Random.Range(0.08f, 0.36f),
+                        startSize = Random.Range(1.8f, 3.1f),
+                        startLifetime = Random.Range(1.8f, 2.6f),
+                        startColor = smokeCol
+                    };
+                    _venomSmokeParticles.Emit(ep, 1);
+                }
+            }
+
+            if (_venomSprayParticles != null)
+            {
+                Color acidBright = PrimordiaPalette.Hex("#4CE632");
+                Color acidMid = PrimordiaPalette.Hex("#209C56");
+                Color toxicViolet = PrimordiaPalette.Hex("#8B4CA8");
+
+                for (int i = 0; i < 24; i++)
+                {
+                    float ang = (i / 24f) * Mathf.PI * 2f + Random.Range(-0.18f, 0.18f);
+                    Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                    float spd = Random.Range(radius * 0.70f, radius * 1.25f);
+                    float roll = Random.value;
+                    Color c = roll < 0.55f ? acidBright : (roll < 0.85f ? acidMid : toxicViolet);
+                    c.a = roll >= 0.85f ? 0.28f : 0.42f;
+
+                    var ep = new ParticleSystem.EmitParams
+                    {
+                        position = groundOrigin + Vector3.up * Random.Range(0.28f, 0.85f) + dir * Random.Range(0.15f, 0.75f),
+                        velocity = dir * spd + Vector3.up * Random.Range(0.20f, 0.78f),
+                        startSize = Random.Range(0.24f, 0.56f),
+                        startLifetime = Random.Range(1.10f, 1.80f),
                         startColor = c
                     };
                     _venomSprayParticles.Emit(ep, 1);
@@ -2036,6 +2195,8 @@ namespace Primordia.Player
             }
             if (_venomSprayParticles != null)
                 _venomSprayParticles.Clear();
+            if (_venomSmokeParticles != null)
+                _venomSmokeParticles.Clear();
             ActiveVenomCloudCount = 0;
             ActiveVenomCloudRemaining = 0f;
         }
@@ -2077,41 +2238,63 @@ namespace Primordia.Player
 
                 if (c.mistMatA != null)
                 {
-                    Color colA = Color.Lerp(PrimordiaPalette.Hex("#5CFF3B"), PrimordiaPalette.Hex("#28C76F"), 0.35f);
-                    colA.a = 0.40f * fade;
+                    Color colA = Color.Lerp(PrimordiaPalette.Hex("#1E6B3A"), PrimordiaPalette.Hex("#3B7A28"), 0.40f);
+                    colA.a = 0.14f * fade;
                     c.mistMatA.SetColor("_BaseColor", colA);
                 }
                 if (c.mistMatB != null)
                 {
-                    Color colB = Color.Lerp(PrimordiaPalette.Hex("#28C76F"), PrimordiaPalette.Hex("#9B59B6"), 0.38f);
-                    colB.a = 0.22f * fade;
+                    Color colB = Color.Lerp(PrimordiaPalette.Hex("#206342"), PrimordiaPalette.Hex("#4A2D5E"), 0.35f);
+                    colB.a = 0.09f * fade;
                     c.mistMatB.SetColor("_BaseColor", colB);
                 }
 
-                if (remaining > 1.20f && _venomSprayParticles != null)
+                if (remaining > 1.20f)
                 {
                     c.emitTimer -= dt;
                     if (c.emitTimer <= 0f)
                     {
-                        c.emitTimer = 0.04f;
+                        c.emitTimer = 0.16f;
                         float ang = Random.Range(0f, Mathf.PI * 2f);
                         float dist = curR * Mathf.Sqrt(Random.value);
                         Vector3 p = new Vector3(c.center.x + Mathf.Cos(ang) * dist, 0f, c.center.z + Mathf.Sin(ang) * dist);
-                        p.y = GroundYAt(p) + Random.Range(0.22f, 0.85f);
-                        float roll = Random.value;
-                        Color pc = roll < 0.55f
-                            ? PrimordiaPalette.Hex("#5CFF3B")
-                            : (roll < 0.85f ? PrimordiaPalette.Hex("#28C76F") : PrimordiaPalette.Hex("#9B59B6"));
-                        pc.a = (roll >= 0.85f ? 0.26f : 0.44f) * fade;
-                        var ep = new ParticleSystem.EmitParams
+                        float baseG = GroundYAt(p);
+
+                        if (_venomSmokeParticles != null)
                         {
-                            position = p,
-                            velocity = new Vector3(Random.Range(-0.45f, 0.45f), Random.Range(0.08f, 0.32f), Random.Range(-0.45f, 0.45f)),
-                            startSize = Random.Range(0.95f, 1.75f),
-                            startLifetime = Random.Range(0.85f, 1.35f),
-                            startColor = pc
-                        };
-                        _venomSprayParticles.Emit(ep, 1);
+                            float rollS = Random.value;
+                            Color sc = rollS < 0.50f
+                                ? PrimordiaPalette.Hex("#1E6B3A")
+                                : (rollS < 0.84f ? PrimordiaPalette.Hex("#3B7A28") : PrimordiaPalette.Hex("#4A2D5E"));
+                            sc.a = 0.18f * fade;
+                            var epS = new ParticleSystem.EmitParams
+                            {
+                                position = new Vector3(p.x, baseG + Random.Range(0.35f, 1.70f), p.z),
+                                velocity = new Vector3(Random.Range(-0.24f, 0.24f), Random.Range(0.08f, 0.24f), Random.Range(-0.24f, 0.24f)),
+                                startSize = Random.Range(1.8f, 3.0f),
+                                startLifetime = Random.Range(1.4f, 2.1f),
+                                startColor = sc
+                            };
+                            _venomSmokeParticles.Emit(epS, 1);
+                        }
+
+                        if (_venomSprayParticles != null)
+                        {
+                            float roll = Random.value;
+                            Color pc = roll < 0.55f
+                                ? PrimordiaPalette.Hex("#4CE632")
+                                : (roll < 0.85f ? PrimordiaPalette.Hex("#209C56") : PrimordiaPalette.Hex("#8B4CA8"));
+                            pc.a = (roll >= 0.85f ? 0.22f : 0.34f) * fade;
+                            var ep = new ParticleSystem.EmitParams
+                            {
+                                position = new Vector3(p.x, baseG + Random.Range(0.28f, 1.10f), p.z),
+                                velocity = new Vector3(Random.Range(-0.36f, 0.36f), Random.Range(0.10f, 0.36f), Random.Range(-0.36f, 0.36f)),
+                                startSize = Random.Range(0.26f, 0.56f),
+                                startLifetime = Random.Range(0.90f, 1.35f),
+                                startColor = pc
+                            };
+                            _venomSprayParticles.Emit(ep, 1);
+                        }
                     }
                 }
 
@@ -2401,10 +2584,10 @@ namespace Primordia.Player
                 playerBaseHaloRenderer.SetPropertyBlock(_haloMpb);
             }
 
-            // Cuticula Fresnel externa (Resistencia Nvl 1+): oculta sobre formas PBR Era III (Isopodo/Salamandra) para no tapar sus texturas
+            // Cuticula Fresnel externa (Resistencia Nvl 1+): oculta sobre formas PBR Era III para no tapar sus texturas
             if (cuticleShellRenderer != null)
             {
-                bool suppressCuticleForEra3Pbr = _activeScale >= 3 && (stage == 1 || stage == 2) && IsEra3FormPbr(stage);
+                bool suppressCuticleForEra3Pbr = _activeScale >= 3 && IsEra3FormPbr(stage);
                 bool hasCuticle = resistance >= 1 && !suppressCuticleForEra3Pbr;
                 if (cuticleShellRenderer.gameObject.activeSelf != hasCuticle)
                     cuticleShellRenderer.gameObject.SetActive(hasCuticle);
@@ -2420,33 +2603,62 @@ namespace Primordia.Player
                 }
             }
 
-            // Doble estela cromatica reactiva (nucleo primario + velo exterior acento)
-            if (liquidTrail != null)
+            // Doble estela cromatica reactiva (nucleo primario + velo exterior acento; compacta/terrosa en Era III y apagada en Showcase)
+            if (_trailsSuppressed)
             {
-                float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
-                float dashWidthFactor = IsDashing ? Mathf.Lerp(1.75f, 2.75f, dashLvlT) : (highFlow ? 1.55f : 1.0f);
-                liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (IsDashing ? Mathf.Lerp(1.1f, 1.5f, dashLvlT) : (highFlow ? 1.25f : 1f));
-                liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.60f : 0.44f) * dashWidthFactor;
-
-                Color trailStart = IsSlipstreaming
-                    ? new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.90f)
-                    : (highFlow
-                        ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.64f)
-                        : new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.48f));
-                liquidTrail.startColor = trailStart;
-                liquidTrail.endColor = new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0f);
+                if (liquidTrail != null) liquidTrail.emitting = false;
+                if (outerLiquidTrail != null) outerLiquidTrail.emitting = false;
             }
-
-            if (outerLiquidTrail != null)
+            else if (_activeScale >= 3)
             {
-                float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
-                float outerWidth = IsSlipstreaming ? Mathf.Lerp(1.1f, 2.2f, dashLvlT) : (highFlow ? 1.05f : 0.65f);
-                outerLiquidTrail.time = Mathf.Lerp(0.65f, 1.55f, mRatio) * (IsSlipstreaming ? 1.35f : 1f);
-                outerLiquidTrail.widthMultiplier = (_activeScale >= 2 ? 1.05f : 0.78f) * outerWidth;
-                outerLiquidTrail.startColor = IsSlipstreaming
-                    ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.56f)
-                    : new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, highFlow ? 0.34f : 0.18f);
-                outerLiquidTrail.endColor = new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0f);
+                if (liquidTrail != null)
+                {
+                    liquidTrail.emitting = true;
+                    liquidTrail.time = IsDashing ? 0.26f : 0.16f;
+                    liquidTrail.widthMultiplier = IsDashing ? 0.26f : 0.15f;
+                    liquidTrail.startColor = new Color(0.42f, 0.36f, 0.24f, IsDashing ? 0.28f : 0.12f);
+                    liquidTrail.endColor = new Color(0.28f, 0.24f, 0.16f, 0f);
+                }
+                if (outerLiquidTrail != null)
+                {
+                    outerLiquidTrail.emitting = IsDashing || IsSlipstreaming;
+                    outerLiquidTrail.time = 0.22f;
+                    outerLiquidTrail.widthMultiplier = 0.30f;
+                    outerLiquidTrail.startColor = new Color(0.30f, 0.48f, 0.26f, 0.18f);
+                    outerLiquidTrail.endColor = new Color(0.22f, 0.36f, 0.20f, 0f);
+                }
+            }
+            else
+            {
+                if (liquidTrail != null)
+                {
+                    liquidTrail.emitting = true;
+                    float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
+                    float dashWidthFactor = IsDashing ? Mathf.Lerp(1.75f, 2.75f, dashLvlT) : (highFlow ? 1.55f : 1.0f);
+                    liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (IsDashing ? Mathf.Lerp(1.1f, 1.5f, dashLvlT) : (highFlow ? 1.25f : 1f));
+                    liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.60f : 0.44f) * dashWidthFactor;
+
+                    Color trailStart = IsSlipstreaming
+                        ? new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.90f)
+                        : (highFlow
+                            ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.64f)
+                            : new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.48f));
+                    liquidTrail.startColor = trailStart;
+                    liquidTrail.endColor = new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0f);
+                }
+
+                if (outerLiquidTrail != null)
+                {
+                    outerLiquidTrail.emitting = true;
+                    float mRatio = Mathf.Clamp01(motility / (float)EconomyManager.MaxPassiveBranchLevel);
+                    float outerWidth = IsSlipstreaming ? Mathf.Lerp(1.1f, 2.2f, dashLvlT) : (highFlow ? 1.05f : 0.65f);
+                    outerLiquidTrail.time = Mathf.Lerp(0.65f, 1.55f, mRatio) * (IsSlipstreaming ? 1.35f : 1f);
+                    outerLiquidTrail.widthMultiplier = (_activeScale >= 2 ? 1.05f : 0.78f) * outerWidth;
+                    outerLiquidTrail.startColor = IsSlipstreaming
+                        ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.56f)
+                        : new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, highFlow ? 0.34f : 0.18f);
+                    outerLiquidTrail.endColor = new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0f);
+                }
             }
 
             if (flowOverchargeParticles != null)
@@ -2757,7 +2969,13 @@ namespace Primordia.Player
             switch (stage)
             {
                 case 0:
-                    AnimateLegSet(amphipodLegs, 8f);
+                    if (_era3FormIsPbr[0] && _era3PbrLocomotions[0] != null)
+                    {
+                        _era3PbrLocomotions[0].SetDashing(IsDashing && _dashChargeTimer <= 0f);
+                        _era3PbrLocomotions[0].TickLocomotion(dt, speedFactor, turnBias / 8f, IsLeaping, _dashChargeTimer > 0f, 0f, realFwdSpeed);
+                    }
+                    else
+                        AnimateLegSet(amphipodLegs, 8f);
                     break;
                 case 1:
                     if (_era3FormIsPbr[1] && _era3PbrLocomotions[1] != null)
@@ -2785,16 +3003,24 @@ namespace Primordia.Player
                     }
                     break;
                 default:
-                    AnimateLegSet(sovereignLegs, 12f);
-                    if (sovereignTail != null)
+                    if (_era3FormIsPbr[3] && _era3PbrLocomotions[3] != null)
                     {
-                        float tailYaw = Mathf.Sin(_walkPhase * 0.85f) * (14f + 18f * combinedFactor) - turnBias * 1.5f;
-                        sovereignTail.localRotation = Quaternion.Euler(0f, tailYaw, 0f);
+                        _era3PbrLocomotions[3].SetDashing(IsDashing && _dashChargeTimer <= 0f);
+                        _era3PbrLocomotions[3].TickLocomotion(dt, speedFactor, turnBias / 8f, IsLeaping, _dashChargeTimer > 0f, 0f, realFwdSpeed);
                     }
-                    if (sovereignCrest != null)
+                    else
                     {
-                        float s = 1f + Mathf.Sin(t * 4.5f) * 0.08f;
-                        sovereignCrest.localScale = Vector3.one * s;
+                        AnimateLegSet(sovereignLegs, 12f);
+                        if (sovereignTail != null)
+                        {
+                            float tailYaw = Mathf.Sin(_walkPhase * 0.85f) * (14f + 18f * combinedFactor) - turnBias * 1.5f;
+                            sovereignTail.localRotation = Quaternion.Euler(0f, tailYaw, 0f);
+                        }
+                        if (sovereignCrest != null)
+                        {
+                            float s = 1f + Mathf.Sin(t * 4.5f) * 0.08f;
+                            sovereignCrest.localScale = Vector3.one * s;
+                        }
                     }
                     break;
             }

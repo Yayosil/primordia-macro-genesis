@@ -92,6 +92,13 @@ namespace Primordia.Visuals
         private readonly List<RootAxisBoneTrack> _tailSpineBones = new List<RootAxisBoneTrack>(24);
         private readonly List<Animator> _controllerlessAnimators = new List<Animator>(4);
         private readonly List<Animation> _legacyAnimations = new List<Animation>(2);
+        private Animator _hybridAnimator;
+        private float _smoothedAnimSpeed;
+        private float _prevRootYaw;
+        private bool _hasPrevRootYaw;
+        private float _prevHybridClipCycles;
+        private bool _hasPrevHybridClipCycles;
+        private float _hybridReferenceWalkSpeed = 4.8f;
 
         private Transform _visualRoot;
         private Vector3 _visualBindPos;
@@ -172,6 +179,9 @@ namespace Primordia.Visuals
         public bool IsDeathCollapseComplete => _isDyingCollapse && _deathCollapseElapsed >= _deathCollapseDuration;
         public bool IsInitialized => _initialized;
         public LocomotionStyle Style => style;
+        public bool IsHybridAnimatorActive => _hybridAnimator != null && _hybridAnimator.enabled && _hybridAnimator.runtimeAnimatorController != null;
+        public float CurrentAnimatorSpeed => _hybridAnimator != null ? _hybridAnimator.speed : 0f;
+        public float HybridNormalizedClipTime { get; private set; }
 
         private void Awake()
         {
@@ -333,6 +343,13 @@ namespace Primordia.Visuals
             _headExploreTargetYaw = 0f;
             _headExploreTimer = 2.5f;
             _hasTickedThisFrame = false;
+            _smoothedAnimSpeed = 0f;
+            _hasPrevRootYaw = false;
+            _prevHybridClipCycles = 0f;
+            _hasPrevHybridClipCycles = false;
+            HybridNormalizedClipTime = 0f;
+            if (_hybridAnimator != null)
+                _hybridAnimator.speed = 0f;
 
             LastWorldSpeedXZ = 0f;
             LastMaxAppliedLegDeg = 0f;
@@ -428,10 +445,23 @@ namespace Primordia.Visuals
                 _visualBindScale = _visualRoot.localScale;
             }
 
+            _hybridAnimator = null;
+            _hybridReferenceWalkSpeed = style == LocomotionStyle.Colossus ? 3.1f : (style == LocomotionStyle.Isopod ? 2.6f : 4.2f);
             Animator[] anims = GetComponentsInChildren<Animator>(true);
             for (int i = 0; i < anims.Length; i++)
             {
-                if (anims[i] != null && anims[i].runtimeAnimatorController == null)
+                if (anims[i] == null) continue;
+                if (anims[i].runtimeAnimatorController != null)
+                {
+                    if (_hybridAnimator == null)
+                    {
+                        _hybridAnimator = anims[i];
+                        _hybridAnimator.enabled = true;
+                        _hybridAnimator.applyRootMotion = false;
+                        _hybridAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    }
+                }
+                else
                 {
                     _controllerlessAnimators.Add(anims[i]);
                     anims[i].enabled = false;
@@ -1063,6 +1093,76 @@ namespace Primordia.Visuals
             if (clampedDt > 0f)
                 _smoothedMoveAmp = Mathf.SmoothDamp(_smoothedMoveAmp, targetMoveAmp, ref _ampSmoothVel, 0.11f, 9f, clampedDt);
 
+            // Modo Hibrido: sincronizar Animator.speed con velocidad real + cadencia de giro en el sitio + OnFootPlant del clip Walk
+            float curYaw = transform.eulerAngles.y;
+            float turnDegPerSec = (_hasPrevRootYaw && clampedDt > 0.0001f)
+                ? Mathf.Abs(Mathf.DeltaAngle(_prevRootYaw, curYaw)) / clampedDt
+                : 0f;
+            if (turnDegPerSec > 540f) turnDegPerSec = 0f;
+            _prevRootYaw = curYaw;
+            _hasPrevRootYaw = true;
+
+            if (IsHybridAnimatorActive)
+            {
+                float moveRatio = effectiveSpeedXZ / Mathf.Max(0.5f, _hybridReferenceWalkSpeed);
+                float turnCadence = (style == LocomotionStyle.Colossus && turnDegPerSec > 6f)
+                    ? Mathf.Clamp01(turnDegPerSec / 60f) * 0.62f
+                    : 0f;
+
+                float targetAnimSpeed;
+                if (_isDyingCollapse || _aliveBlend <= 0.02f)
+                {
+                    targetAnimSpeed = 0f;
+                }
+                else if (isAirborne)
+                {
+                    targetAnimSpeed = 0.14f;
+                }
+                else if (isCharging)
+                {
+                    targetAnimSpeed = 0.06f;
+                }
+                else
+                {
+                    targetAnimSpeed = Mathf.Max(effectiveSpeedXZ >= speedGate ? moveRatio : 0f, turnCadence);
+                    if (_isDashing)
+                        targetAnimSpeed = Mathf.Max(targetAnimSpeed, 1.85f);
+                    targetAnimSpeed = Mathf.Clamp(targetAnimSpeed, 0f, 2.4f);
+                }
+
+                _smoothedAnimSpeed = clampedDt > 0f
+                    ? Mathf.Lerp(_smoothedAnimSpeed, targetAnimSpeed, 1f - Mathf.Exp(-12f * clampedDt))
+                    : targetAnimSpeed;
+                _hybridAnimator.speed = _smoothedAnimSpeed;
+
+                AnimatorStateInfo st = _hybridAnimator.GetCurrentAnimatorStateInfo(0);
+                HybridNormalizedClipTime = st.normalizedTime;
+                int stepsPerLoop = 4;
+                float cycleSteps = st.normalizedTime * stepsPerLoop;
+                if (_hasPrevHybridClipCycles && _smoothedAnimSpeed > 0.10f && !isAirborne && !_isDyingCollapse && _aliveBlend > 0.1f)
+                {
+                    int prevStep = Mathf.FloorToInt(_prevHybridClipCycles);
+                    int curStep = Mathf.FloorToInt(cycleSteps);
+                    if (curStep > prevStep)
+                    {
+                        StepFootfallTriggeredThisFrame = true;
+                        StepFootfallSide = (curStep % 2 == 0) ? 1 : -1;
+                        int legIdx = _legRoots.Count > 0 ? Mathf.Abs(curStep) % _legRoots.Count : 0;
+                        Vector3 footPos = transform.position;
+                        if (_legRoots.Count > 0)
+                        {
+                            RootAxisBoneTrack tr = _legRoots[legIdx];
+                            Transform tip = tr.footTipBone != null ? tr.footTipBone : (tr.kneeBone != null ? tr.kneeBone : tr.bone);
+                            if (tip != null) footPos = tip.position;
+                        }
+                        TotalFootPlantsDebug++;
+                        OnFootPlant?.Invoke(footPos, legIdx);
+                    }
+                }
+                _prevHybridClipCycles = cycleSteps;
+                _hasPrevHybridClipCycles = true;
+            }
+
             ApplyCurrentPose(clampedDt);
         }
 
@@ -1161,44 +1261,49 @@ namespace Primordia.Visuals
                 actionPitch = Mathf.Lerp(actionPitch, 6f, collapseFrac);
             }
 
-            // 1. Mantener huesos de torso/pecho congelados
-            for (int i = 0; i < _frozenFrontBones.Count; i++)
+            bool hybridActive = IsHybridAnimatorActive;
+
+            // 1. Mantener huesos de torso/pecho congelados (solo modo procedural puro; modo hibrido respeta el Animator)
+            if (!hybridActive)
             {
-                FrozenBoneTrack fb = _frozenFrontBones[i];
-                if (fb.bone != null) fb.bone.localRotation = fb.restLocalRot;
+                for (int i = 0; i < _frozenFrontBones.Count; i++)
+                {
+                    FrozenBoneTrack fb = _frozenFrontBones[i];
+                    if (fb.bone != null) fb.bone.localRotation = fb.restLocalRot;
+                }
+
+                // 2. Cabeza/cuello: estable en marcha (<= 2 deg), giros exploratorios en Idle (+-6 deg), y respuesta a Comer/Veneno/Golpe
+                for (int i = 0; i < _headNeckBones.Count; i++)
+                {
+                    RootAxisBoneTrack hb = _headNeckBones[i];
+                    if (hb.bone == null) continue;
+                    float headWeight = 1f / Mathf.Max(1, _headNeckBones.Count);
+                    float yaw = (_headExploreYaw * idleFrac + actionYaw * 0.45f) * headWeight;
+                    float pitch = (bitePitch + (_venomPulseTimer > 0f ? -10f * Mathf.Sin((1f - _venomPulseTimer / 0.28f) * Mathf.PI) : 0f)) * headWeight;
+                    Quaternion qYaw = Quaternion.AngleAxis(yaw, hb.parentLocalUpAxis);
+                    Quaternion qPitch = Quaternion.AngleAxis(pitch, hb.parentLocalRightAxis);
+                    hb.bone.localRotation = qYaw * qPitch * hb.restLocalRot;
+                }
+
+                // 3. Antenas del Isopodo (vibracion sutil solo al correr)
+                for (int i = 0; i < _antennaBones.Count; i++)
+                {
+                    RootAxisBoneTrack ab = _antennaBones[i];
+                    if (ab.bone == null) continue;
+                    float run01 = Mathf.Clamp01((_smoothedMoveAmp - 0.45f) / 0.55f);
+                    float vib = Mathf.Sin(_idleTime * 18f + i * 1.4f) * 5.0f * run01 * (1f - collapseFrac);
+                    ab.bone.localRotation = Quaternion.AngleAxis(vib, ab.parentLocalRightAxis) * ab.restLocalRot;
+                }
             }
 
-            // 2. Cabeza/cuello: estable en marcha (<= 2 deg), giros exploratorios en Idle (+-6 deg), y respuesta a Comer/Veneno/Golpe
-            for (int i = 0; i < _headNeckBones.Count; i++)
-            {
-                RootAxisBoneTrack hb = _headNeckBones[i];
-                if (hb.bone == null) continue;
-                float headWeight = 1f / Mathf.Max(1, _headNeckBones.Count);
-                float yaw = (_headExploreYaw * idleFrac + actionYaw * 0.45f) * headWeight;
-                float pitch = (bitePitch + (_venomPulseTimer > 0f ? -10f * Mathf.Sin((1f - _venomPulseTimer / 0.28f) * Mathf.PI) : 0f)) * headWeight;
-                Quaternion qYaw = Quaternion.AngleAxis(yaw, hb.parentLocalUpAxis);
-                Quaternion qPitch = Quaternion.AngleAxis(pitch, hb.parentLocalRightAxis);
-                hb.bone.localRotation = qYaw * qPitch * hb.restLocalRot;
-            }
-
-            // 3. Antenas del Isopodo (vibracion sutil solo al correr)
-            for (int i = 0; i < _antennaBones.Count; i++)
-            {
-                RootAxisBoneTrack ab = _antennaBones[i];
-                if (ab.bone == null) continue;
-                float run01 = Mathf.Clamp01((_smoothedMoveAmp - 0.45f) / 0.55f);
-                float vib = Mathf.Sin(_idleTime * 18f + i * 1.4f) * 5.0f * run01 * (1f - collapseFrac);
-                ab.bone.localRotation = Quaternion.AngleAxis(vib, ab.parentLocalRightAxis) * ab.restLocalRot;
-            }
-
-            // 4. Visual root: respiracion en idle, balanceo de peso + cabeceo de marcha + capas de estado
+            // 4. Visual root: respiracion en idle, balanceo de peso + cabeceo de marcha + capas de estado aditivas
             if (_visualRoot != null)
             {
                 float breathScale = 1f + breathWave * breathAmplitude * idleFrac * _aliveBlend;
-                float gaitPitch = Mathf.Cos(_gaitPhase * 2f) * walkPitchDeg * groundStride;
+                float gaitPitch = hybridActive ? 0f : Mathf.Cos(_gaitPhase * 2f) * walkPitchDeg * groundStride;
                 float idlePitch = breathWave * 0.8f * idleFrac * _aliveBlend;
-                float stepRoll = Mathf.Sin(_gaitPhase) * rootSwayDeg * groundStride;
-                float stepBobY = _legRoots.Count > 0
+                float stepRoll = hybridActive ? 0f : Mathf.Sin(_gaitPhase) * rootSwayDeg * groundStride;
+                float stepBobY = (!hybridActive && _legRoots.Count > 0)
                     ? Mathf.Abs(Mathf.Sin(_gaitPhase)) * stepBobAmplitude * groundStride * (1f - collapseFrac)
                     : 0f;
                 float deathDropY = -collapseFrac * (style == LocomotionStyle.Colossus ? 0.06f : 0.04f);
@@ -1221,6 +1326,9 @@ namespace Primordia.Visuals
                 _visualRoot.localRotation = _visualBindRot * Quaternion.Euler(totalPitch, actionYaw * 0.65f, totalRoll);
                 _visualRoot.localPosition = _visualBindPos + new Vector3(0f, stepBobY + deathDropY, 0f);
             }
+
+            if (hybridActive)
+                return;
 
             // 5. Extremidades de 2 niveles: cadera/hombro + rodilla en mid-swing (cos) para elevacion real sin recortar alcance frontal!
             float maxLegApplied = 0f;

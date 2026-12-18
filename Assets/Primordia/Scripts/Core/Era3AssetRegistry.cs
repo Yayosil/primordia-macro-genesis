@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Primordia.Core
 {
     /// <summary>
-    /// Registro ligero en Resources con referencias directas a los 8 prefabs PBR de Era III
+    /// Registro ligero en Resources con referencias directas a los 12 prefabs PBR y controladores hibridos de Era III
     /// para carga segura en Editor y builds Release sin modificar SampleScene.unity.
     /// </summary>
     [CreateAssetMenu(fileName = "Era3AssetRegistry", menuName = "Primordia/Era3 Asset Registry")]
@@ -17,12 +17,24 @@ namespace Primordia.Core
         public GameObject propMossyRootArch;
         public GameObject propMushroomCluster;
         public GameObject propMossyLog;
+        public GameObject propMotherNode;
+        public GameObject propStratifiedRock;
 
         [Header("Criaturas Rigged Era III")]
         public GameObject charArmoredIsopod;
         public GameObject charFungalSalamander;
         public GameObject charGiantCentipede;
         public GameObject charMossColossus;
+        public GameObject charJumpingAmphipod;
+        public GameObject charSovereign;
+
+        [Header("Animaciones Hibridas Era III")]
+        public RuntimeAnimatorController acMossColossus;
+        public RuntimeAnimatorController acSovereign;
+
+        [Header("Entorno y Horizonte Era III")]
+        public Texture2D backdropPanorama;
+        public Shader backdropSilhouetteShader;
 
         private static Era3AssetRegistry _cached;
 
@@ -44,10 +56,14 @@ namespace Primordia.Core
                 && propMossyRootArch != null
                 && propMushroomCluster != null
                 && propMossyLog != null
+                && propMotherNode != null
+                && propStratifiedRock != null
                 && charArmoredIsopod != null
                 && charFungalSalamander != null
                 && charGiantCentipede != null
-                && charMossColossus != null;
+                && charMossColossus != null
+                && charJumpingAmphipod != null
+                && charSovereign != null;
         }
     }
 }

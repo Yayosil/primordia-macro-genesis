@@ -28,6 +28,7 @@
   "hud.xp_rate": "XP {0} / {1}  ·  {2}",
   "hud.flow": "METABOLIC FLOW · x{0:0.0}",
   "hud.flow_vortex": "METABOLIC FLOW · x{0:0.0} · VORTEX",
+  "hud.flow_venom": "METABOLIC FLOW · x{0:0.0} · VENOM CLOUD LVL {1}",
   "hud.next_evo": "NEXT EVOLUTION: ???",
   "hud.apex_reached": "APEX FORM REACHED",
   "hud.pending_points": "PENDING UPGRADES: {0}",
@@ -291,7 +292,7 @@
   "event.cyst_e3.name": "FUNGAL NODULE",
   "event.cyst_e1.short": "CYST",
   "event.cyst_e2.short": "NODULE",
-  "event.cyst_e3.short": "FUNGAL",
+  "event.cyst_e3.short": "BLOOM",
   "event.cyst_draining": "EVENT: {0} · ABSORBING ({1}%)",
   "event.cyst_approach": "EVENT: {0} · GET CLOSE TO ABSORB",
 

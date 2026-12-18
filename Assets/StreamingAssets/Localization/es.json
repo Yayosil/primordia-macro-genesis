@@ -28,6 +28,7 @@
   "hud.xp_rate": "XP {0} / {1}  ·  {2}",
   "hud.flow": "FLUJO METABÓLICO · x{0:0.0}",
   "hud.flow_vortex": "FLUJO METABÓLICO · x{0:0.0} · VÓRTICE",
+  "hud.flow_venom": "FLUJO METABÓLICO · x{0:0.0} · NUBE VENENOSA NVL {1}",
   "hud.next_evo": "PRÓXIMA EVOLUCIÓN: ???",
   "hud.apex_reached": "FORMA MÁXIMA ALCANZADA",
   "hud.pending_points": "MEJORAS PENDIENTES: {0}",
@@ -291,7 +292,7 @@
   "event.cyst_e3.name": "NÓDULO FÚNGICO",
   "event.cyst_e1.short": "QUISTE",
   "event.cyst_e2.short": "NÓDULO",
-  "event.cyst_e3.short": "FÚNGICO",
+  "event.cyst_e3.short": "BROTE",
   "event.cyst_draining": "EVENTO: {0} · ABSORBIENDO ({1}%)",
   "event.cyst_approach": "EVENTO: {0} · ACÉRCATE PARA ABSORBER",
 

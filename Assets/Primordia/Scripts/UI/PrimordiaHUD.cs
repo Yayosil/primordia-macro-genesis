@@ -330,6 +330,17 @@ namespace Primordia.UI
         private const float NonCriticalBannerCooldownSeconds = 4.5f;
         private readonly Queue<QueuedToast> _toastQueue = new Queue<QueuedToast>();
 
+        private GameObject _combatBannerObj;
+        private Image _combatBannerBorder;
+        private TextMeshProUGUI _combatBannerText;
+        private float _combatBannerTimer;
+        private readonly Queue<(string text, Color color)> _combatBannerQueue = new Queue<(string, Color)>();
+        private int _pendingTransitionScale = -1;
+
+        public string CurrentScaleHeaderTextDebug => _scaleHeaderText != null ? _scaleHeaderText.text : string.Empty;
+        public string CurrentFlowTextDebug => _flowText != null ? _flowText.text : string.Empty;
+        public bool IsCombatBannerActiveDebug => _combatBannerObj != null && _combatBannerObj.activeSelf;
+
         // Tutorial interactivo y Discovery Spotlight (vidrio organico sin marcos 1px)
         private GameObject _tutorialPanelObj;
         private Image _tutorialAccentBar;
@@ -769,9 +780,19 @@ namespace Primordia.UI
                 if (_flowText != null && _flowBarFill != null)
                 {
                     float mult = eco.MetabolicFlowMultiplier;
-                    string key = eco.HasMilestoneFlowVortex && eco.IsHighFlow ? "hud.flow_vortex" : "hud.flow";
-                    _flowText.text = LocalizationManager.Format(key, mult);
-                    Color fCol = eco.IsHighFlow ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiAccentCyan;
+                    int hudScale = _pendingTransitionScale > 0
+                        ? _pendingTransitionScale
+                        : (ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : (eco.CurrentScaleIndex > 0 ? eco.CurrentScaleIndex : 1));
+                    bool useVenom = hudScale >= 3 || (PlayerOrganismController.Instance != null && PlayerOrganismController.Instance.IsVenomCloudMode);
+                    string key = eco.HasMilestoneFlowVortex && eco.IsHighFlow
+                        ? (useVenom ? "hud.flow_venom" : "hud.flow_vortex")
+                        : "hud.flow";
+                    _flowText.text = (eco.HasMilestoneFlowVortex && eco.IsHighFlow && useVenom)
+                        ? LocalizationManager.Format(key, mult, eco.VortexAbilityLevel)
+                        : LocalizationManager.Format(key, mult);
+                    Color fCol = eco.IsHighFlow
+                        ? (useVenom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.UiAccentEmerald)
+                        : PrimordiaPalette.UiAccentCyan;
                     _flowText.color = fCol;
                     _flowBarFill.color = fCol;
                     _flowBarFill.fillAmount = eco.MetabolicFlowCharge;
@@ -793,6 +814,7 @@ namespace Primordia.UI
             if (_nonCriticalBannerCooldown > 0f)
                 _nonCriticalBannerCooldown = Mathf.Max(0f, _nonCriticalBannerCooldown - Time.unscaledDeltaTime);
             UpdateMilestoneToast();
+            UpdateCombatBanner();
             LayoutTopBanners();
             UpdateFloatingPopups();
             UpdateGuideDiagrams();
@@ -1490,6 +1512,7 @@ namespace Primordia.UI
             bool nonCriticalSlotUsed = false;
             float y = -18f;
             y = PositionTopBanner(_lethalBannerObj, y);
+            y = PositionTopBanner(_combatBannerObj, y);
             y = PositionTopBanner(_frenzyBannerObj, y);
             y = PositionTopBanner(_duelBannerObj, y);
             y = PositionNonCriticalTopBanner(_catalyticBannerObj, y, ref nonCriticalSlotUsed);
@@ -1521,7 +1544,7 @@ namespace Primordia.UI
             var rt = go.GetComponent<RectTransform>();
             if (rt == null) return curY;
             rt.anchoredPosition = new Vector2(0f, curY);
-            return curY - rt.sizeDelta.y - 8f;
+            return curY - rt.sizeDelta.y - 14f;
         }
 
         private void UpdateEdgePulseFlash()
@@ -1743,9 +1766,61 @@ namespace Primordia.UI
 
         private void OnPredatorToast(string text, Color color)
         {
-            PlayerOrganismController player = PlayerOrganismController.Instance;
-            if (player == null) return;
-            SpawnTextPopup(text, player.transform.position + Vector3.up * 2.6f, color, 1.7f, 18f);
+            ShowCombatBanner(text, color);
+        }
+
+        private void ShowCombatBanner(string text, Color color)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (_combatBannerObj == null || _combatBannerText == null) return;
+
+            if (_combatBannerObj.activeSelf)
+            {
+                if (_combatBannerText.text == text && _combatBannerTimer > 1.2f)
+                    return;
+                if (_combatBannerQueue.Count < 4)
+                    _combatBannerQueue.Enqueue((text, color));
+                return;
+            }
+
+            PresentCombatBannerImmediate(text, color);
+        }
+
+        private void PresentCombatBannerImmediate(string text, Color color)
+        {
+            _combatBannerTimer = 2.6f;
+            _combatBannerText.text = text;
+            _combatBannerText.color = color;
+            if (_combatBannerBorder != null) _combatBannerBorder.color = color;
+            _combatBannerObj.SetActive(true);
+        }
+
+        private void UpdateCombatBanner()
+        {
+            if (_combatBannerObj == null || !_combatBannerObj.activeSelf)
+            {
+                if (_combatBannerQueue.Count > 0 && _combatBannerObj != null)
+                {
+                    var next = _combatBannerQueue.Dequeue();
+                    PresentCombatBannerImmediate(next.text, next.color);
+                }
+                return;
+            }
+
+            float speed = _combatBannerQueue.Count > 0 ? 1.5f : 1.0f;
+            _combatBannerTimer -= Time.unscaledDeltaTime * speed;
+            if (_combatBannerTimer <= 0f)
+            {
+                if (_combatBannerQueue.Count > 0)
+                {
+                    var next = _combatBannerQueue.Dequeue();
+                    PresentCombatBannerImmediate(next.text, next.color);
+                }
+                else
+                {
+                    _combatBannerObj.SetActive(false);
+                }
+            }
         }
 
         private int _lastSeenScale;
@@ -2577,6 +2652,19 @@ namespace Primordia.UI
             SetEdgeOffsets(_mutagenicBannerText.rectTransform, 14f, 4f, -14f, -4f);
             ConfigureFitText(_mutagenicBannerText, 10.5f, 13.5f);
             _mutagenicBannerObj.SetActive(false);
+
+            // Carril superior exclusivo para avisos de combate (evita solapamiento con numeros flotantes centrales)
+            _combatBannerObj = CreateSciFiPanel("CombatAlertBanner", _hudScreen.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(600f, 40f),
+                out _combatBannerBorder, pivot: new Vector2(0.5f, 1f));
+            _combatBannerObj.GetComponent<Image>().color = new Color(0.08f, 0.04f, 0.06f, 0.90f);
+            _combatBannerText = CreateText("CombatBannerText", _combatBannerObj.transform,
+                string.Empty,
+                13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            SetEdgeOffsets(_combatBannerText.rectTransform, 14f, 3f, -14f, -3f);
+            ConfigureFitText(_combatBannerText, 10f, 13f);
+            _combatBannerObj.SetActive(false);
 
             // Banner Superior del Frenesi Mutagenico (x5 Biomasa / +50% densidad / 60s)
             _frenzyBannerObj = CreateSciFiPanel("MutagenicFrenzyBanner", _hudScreen.transform,
@@ -4969,7 +5057,12 @@ namespace Primordia.UI
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null) return;
 
-            int activeScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+            int rawScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+            int activeScale = _pendingTransitionScale > 0
+                ? _pendingTransitionScale
+                : ((ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.IsTransitioning && eco.CurrentScaleIndex > rawScale)
+                    ? eco.CurrentScaleIndex
+                    : rawScale);
             ScaleRig activeRig = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveRig : null;
 
             if (eco.DisplayLevel > _lastObservedLevel)
@@ -5137,6 +5230,7 @@ namespace Primordia.UI
 
         private void OnScaleChanged(int scaleIdx)
         {
+            _pendingTransitionScale = -1;
             if (scaleIdx == 2 && _lastSeenScale == 1)
             {
                 ShowCelebrationToast(
@@ -5157,6 +5251,8 @@ namespace Primordia.UI
 
         private void OnTransitionChanged(bool transitioning)
         {
+            if (!transitioning)
+                _pendingTransitionScale = -1;
             if (_transitionBannerText != null)
                 _transitionBannerText.gameObject.SetActive(transitioning);
             RefreshAllData();
@@ -6453,6 +6549,11 @@ namespace Primordia.UI
             _timelineFadeTimer = TimelineFadeDuration;
             _timelineAccent = accent;
 
+            if (_scaleHeaderText != null)
+            {
+                _scaleHeaderText.text = LocalizationManager.Get(
+                    toScale >= 3 ? "hud.era3_name" : (toScale >= 2 ? "hud.era2_name" : "hud.era1_name"));
+            }
             if (_timelineHudEpochText != null)
                 _timelineHudEpochText.text = FormatTimelineYear(toY, compactHud: true);
             if (_timelineTagText != null)
@@ -6483,6 +6584,8 @@ namespace Primordia.UI
 
         private void OnScaleTransitionStarted(int fromScale, int toScale)
         {
+            _pendingTransitionScale = toScale;
+            RefreshAllData();
             int targetStage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
             Color accent = toScale >= 3
                 ? PrimordiaPalette.Hex("#84CC16")

@@ -116,6 +116,7 @@ namespace Primordia.Gameplay
         private Mesh _sporeBeetleMesh;
         private Material _nodeMaterial;
         private Material _solidNodeMaterial;
+        private Material _truffleMaterial;
         private Material _mantaMaterial;
         private Material _haloSoftMaterial;
         private Material _trailMaterial;
@@ -569,6 +570,31 @@ namespace Primordia.Gameplay
                 _nodeMaterial = new Material(Shader.Find("Primordia/MicrobeOrganism"));
             if (_solidNodeMaterial == null)
                 _solidNodeMaterial = solidNodeMaterial != null ? solidNodeMaterial : new Material(Shader.Find("Primordia/SolidPBR"));
+            if (_truffleMaterial == null)
+            {
+                Shader solidSh = _solidNodeMaterial != null ? _solidNodeMaterial.shader : Shader.Find("Primordia/SolidPBR");
+                if (solidSh != null)
+                {
+                    _truffleMaterial = new Material(solidSh);
+                    if (_solidNodeMaterial != null)
+                    {
+                        _truffleMaterial.SetTexture("_BaseMap", _solidNodeMaterial.GetTexture("_BaseMap"));
+                        _truffleMaterial.SetTexture("_BumpMap", _solidNodeMaterial.GetTexture("_BumpMap"));
+                    }
+                    _truffleMaterial.SetColor("_BaseColor", PrimordiaPalette.Hex("#7A4B1C"));
+                    _truffleMaterial.SetFloat("_BumpScale", 1.65f);
+                    _truffleMaterial.SetFloat("_OrganicMicroBump", 0.78f);
+                    _truffleMaterial.SetFloat("_Smoothness", 0.30f);
+                    _truffleMaterial.SetFloat("_WetSpecStrength", 0.42f);
+                    _truffleMaterial.SetFloat("_Metallic", 0.05f);
+                    _truffleMaterial.SetFloat("_VeinPatternStrength", 0.88f);
+                    _truffleMaterial.SetColor("_VeinColor", PrimordiaPalette.Hex("#F5A623"));
+                    _truffleMaterial.SetColor("_EmissionColor", PrimordiaPalette.Hex("#D97706"));
+                    _truffleMaterial.SetFloat("_EmissionGain", 0.24f);
+                    _truffleMaterial.SetFloat("_GroundAOStrength", 0.35f);
+                    _truffleMaterial.SetFloat("_MaxHdr", 1.18f);
+                }
+            }
 
             EnsureSupportMaterials();
             BuildPools();
@@ -1588,13 +1614,14 @@ namespace Primordia.Gameplay
                 if (free == null) break;
                 Vector3 canopyPos = new Vector3(cap.centerXZ.x, cap.capTopY + 0.36f, cap.centerXZ.y);
                 ConfigureNodeAppearance(free, 3, canopyPos);
+                free.mr.sharedMaterial = _truffleMaterial != null ? _truffleMaterial : _solidNodeMaterial;
                 free.isElevatedCanopy = true;
                 free.canopyCapIndex = capIdx;
                 free.baseScale = 0.96f;
-                free.baseColor = PrimordiaPalette.Hex("#FBBF24");
+                free.baseColor = PrimordiaPalette.Hex("#B47228");
                 free.mpb.SetColor("_InstanceTint", free.baseColor);
-                free.mpb.SetFloat("_InstanceBoost", 0.72f);
-                free.mpb.SetFloat("_InstanceEmission", 1.05f);
+                free.mpb.SetFloat("_InstanceBoost", 0.22f);
+                free.mpb.SetFloat("_InstanceEmission", 0.24f);
                 free.mr.SetPropertyBlock(free.mpb);
                 free.go.transform.localScale = Vector3.one * free.baseScale;
                 activeCanopyCount++;
@@ -1622,7 +1649,9 @@ namespace Primordia.Gameplay
 
             if (_scaleIndex >= 3)
             {
-                free.mr.sharedMaterial = _solidNodeMaterial != null ? _solidNodeMaterial : _nodeMaterial;
+                free.mr.sharedMaterial = (tier == 3 && _truffleMaterial != null)
+                    ? _truffleMaterial
+                    : (_solidNodeMaterial != null ? _solidNodeMaterial : _nodeMaterial);
                 free.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 free.mr.receiveShadows = true;
                 if (tier == 3)
@@ -1630,8 +1659,8 @@ namespace Primordia.Gameplay
                     free.mf.sharedMesh = _truffleMesh != null ? _truffleMesh : _crystalMesh;
                     free.baseScale = 0.74f;
                     free.baseColor = (UnityEngine.Random.value > 0.40f)
-                        ? PrimordiaPalette.Hex("#34D399")
-                        : PrimordiaPalette.Hex("#FFD166");
+                        ? PrimordiaPalette.Hex("#3F7A52")
+                        : PrimordiaPalette.Hex("#A86A22");
                     if (free.haloInnerGo != null) free.haloInnerGo.SetActive(false);
                     if (free.haloOuterGo != null) free.haloOuterGo.SetActive(false);
                     if (free.orbitRig != null) free.orbitRig.gameObject.SetActive(true);

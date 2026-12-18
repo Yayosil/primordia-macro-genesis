@@ -23,33 +23,87 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _AcidAlbedo:
+        m_Texture: {fileID: 2800000, guid: 3ec766a0f75327e4ca0fe483f02a6a2b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AcidNormal:
+        m_Texture: {fileID: 2800000, guid: 225a0ff91253a6743bfe292b84f2df43, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AcidRoughness:
+        m_Texture: {fileID: 2800000, guid: b520cdf93449cdd4f8debad71638dec7, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AshAlbedo:
+        m_Texture: {fileID: 2800000, guid: a2abe3cbad005894e972bf76b9396553, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AshNormal:
+        m_Texture: {fileID: 2800000, guid: 10dbebd46428ee740812ed4a4fcb8a50, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AshRoughness:
+        m_Texture: {fileID: 2800000, guid: dce9993461086c24683d44644e008d68, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _BaseMap:
-        m_Texture: {fileID: 2800000, guid: 8624cd2d81f2da44f93bbcae1fcbcf34, type: 2}
+        m_Texture: {fileID: 2800000, guid: 0e3ad369a1c18264285ed037645e413c, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BumpMap:
-        m_Texture: {fileID: 2800000, guid: e31ea625845adfd4ab8240b27a6dcecc, type: 2}
+        m_Texture: {fileID: 2800000, guid: 2832f025afeaa144da3bf7592e8afc25, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MossAlbedo:
+        m_Texture: {fileID: 2800000, guid: e156d2a2c158dfb4d9c91abdbf052a97, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MossNormal:
+        m_Texture: {fileID: 2800000, guid: d1b2588ac2a4c7a41989f929357a9b5a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MossRoughness:
+        m_Texture: {fileID: 2800000, guid: ae391ab0ba0a12b458e64c8ab48d5e31, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SoilAlbedo:
+        m_Texture: {fileID: 2800000, guid: 0e3ad369a1c18264285ed037645e413c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SoilNormal:
+        m_Texture: {fileID: 2800000, guid: 2832f025afeaa144da3bf7592e8afc25, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SoilRoughness:
+        m_Texture: {fileID: 2800000, guid: fb0c94edbba9eb4468cda2c1921168ed, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _ActiveNodeRatio: 0.71428573
-    - _BumpScale: 1.25
+    - _ActiveNodeRatio: 0
+    - _BumpScale: 1.65
+    - _HeightBlendDepth: 0.14
     - _LethalRadius: 39
-    - _MaxHdr: 1.45
-    - _TerraformProgress: 0.9714286
+    - _MacroTileScale: 0.11
+    - _MaxHdr: 1.38
+    - _MicroTileScale: 0.28
+    - _OuterFogEnd: 135
+    - _OuterFogStart: 44
+    - _TerraformProgress: 0.65
     - _TileScale: 16
     - _Zone1Radius: 11.5
     - _Zone2Radius: 24.5
     m_Colors:
-    - _AcidCrustColor: {r: 0.86, g: 0.88, b: 0.7, a: 1}
-    - _AcidMudColor: {r: 0.68, g: 0.74, b: 0.14, a: 1}
+    - _AcidCrustColor: {r: 0.58, g: 0.56, b: 0.4, a: 1}
+    - _AcidMudColor: {r: 0.36, g: 0.42, b: 0.12, a: 1}
     - _AmberCrackColor: {r: 0.96, g: 0.66, b: 0.2, a: 1}
     - _AshColor: {r: 0.54, g: 0.47, b: 0.4, a: 1}
     - _AshCrackColor: {r: 0.76, g: 0.3, b: 0.14, a: 1}
     - _BarrenColor: {r: 0.58, g: 0.44, b: 0.3, a: 1}
     - _EarthColor: {r: 0.52, g: 0.4, b: 0.25, a: 1}
     - _MossColor: {r: 0.26, g: 0.58, b: 0.24, a: 1}
+    - _OuterFogColor: {r: 0.18, g: 0.38, b: 0.42, a: 1}
     - _VeinGlowColor: {r: 0.1764706, g: 0.83137256, b: 0.7490196, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

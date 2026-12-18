@@ -443,6 +443,11 @@ namespace Primordia.Gameplay
         [SerializeField] private Mesh colossusTruffleMesh;
         [SerializeField] private Material solidPredatorMaterial;
         [SerializeField] private Material solidColossusMaterial;
+        public bool HasOrganicDebrisTelegraphDebug => _debrisTelegraphTex != null;
+
+        private Material _colossalTruffleMaterial;
+        private Material _ashArachnidChitinMat;
+        private Texture2D _debrisTelegraphTex;
         [SerializeField] private Material stickyWebMaterial;
 
         private readonly List<RegularPredator> _predators = new List<RegularPredator>(MaxRegularPool);
@@ -1171,6 +1176,9 @@ namespace Primordia.Gameplay
             if (_era3SoftShadowMat != null) Destroy(_era3SoftShadowMat);
             if (_era3SoftShadowTex != null) Destroy(_era3SoftShadowTex);
             if (_era3SoftShadowQuadMesh != null) Destroy(_era3SoftShadowQuadMesh);
+            if (_colossalTruffleMaterial != null) Destroy(_colossalTruffleMaterial);
+            if (_ashArachnidChitinMat != null) Destroy(_ashArachnidChitinMat);
+            if (_debrisTelegraphTex != null) Destroy(_debrisTelegraphTex);
             if (Instance == this)
                 Instance = null;
         }
@@ -1703,10 +1711,11 @@ namespace Primordia.Gameplay
                 }
             }
 
-            // 6. Sub-rig Aracnido de Ceniza (cefalotorax + abdomen + 8 patas articuladas)
+            // 6. Sub-rig Aracnido de Ceniza (quitina volcanica oscura PBR + vetas brasa contenidas + 8 patas articuladas)
+            Material arachnidMat = GetOrCreateAshArachnidChitinMaterial();
             rp.arachnidRig = new GameObject("AshArachnidRig");
             rp.arachnidRig.transform.SetParent(root.transform, false);
-            rp.arachnidBody = AddPart("ArachnidBody", rp.arachnidRig.transform, arachnidBodyMesh, solidPredatorMaterial,
+            rp.arachnidBody = AddPart("ArachnidBody", rp.arachnidRig.transform, arachnidBodyMesh, arachnidMat,
                 new Vector3(0f, 0.28f, 0f), Vector3.one, rp.renderers, castShadows: true).transform;
             for (int leg = 0; leg < 8; leg++)
             {
@@ -1714,7 +1723,7 @@ namespace Primordia.Gameplay
                 int pair = leg / 2;
                 float zOff = Mathf.Lerp(0.32f, -0.34f, pair / 3f);
                 float yaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
-                var legTf = AddPart($"ArachnidLeg_{leg}", rp.arachnidRig.transform, arachnidLegMesh, solidPredatorMaterial,
+                var legTf = AddPart($"ArachnidLeg_{leg}", rp.arachnidRig.transform, arachnidLegMesh, arachnidMat,
                     new Vector3(side * 0.28f, 0.24f, zOff), Vector3.one * 1.05f, rp.renderers, castShadows: true).transform;
                 legTf.localRotation = Quaternion.Euler(0f, yaw, side * -12f);
                 rp.arachnidLegs[leg] = legTf;
@@ -1888,11 +1897,12 @@ namespace Primordia.Gameplay
                     new Vector2(-scaledB.size.x * 0.12f, -scaledB.size.z * 0.06f),
                     new Vector2( scaledB.size.x * 0.12f, -scaledB.size.z * 0.22f)
                 };
+                Material trMat = GetOrCreateColossalTruffleMaterial();
                 for (int tr = 0; tr < 3; tr++)
                 {
                     float surfY = SampleLocalDorsalY(pbrGo, truffleXZ[tr].x, truffleXZ[tr].y, act.colossusTopLocalY * 0.88f);
                     Vector3 trPos = new Vector3(truffleXZ[tr].x, surfY + 0.04f, truffleXZ[tr].y);
-                    var trMr = AddPart($"ColossusBackTruffle_{tr}", act.colossusRig.transform, colossusTruffleMesh, solidColossusMaterial,
+                    var trMr = AddPart($"ColossusBackTruffle_{tr}", act.colossusRig.transform, colossusTruffleMesh, trMat,
                         trPos, Vector3.one * 0.86f, null, castShadows: false);
                     act.colossusTruffles[tr] = trMr.transform;
                     act.colossusTruffleMrs[tr] = trMr;
@@ -1955,9 +1965,10 @@ namespace Primordia.Gameplay
                     new Vector3(-0.34f, 0.92f, -0.25f),
                     new Vector3( 0.34f, 0.90f, -0.78f)
                 };
+                Material fbTrMat = GetOrCreateColossalTruffleMaterial();
                 for (int tr = 0; tr < 3; tr++)
                 {
-                    var trMr = AddPart($"ColossusBackTruffle_{tr}", act.colossusBody, colossusTruffleMesh, solidColossusMaterial,
+                    var trMr = AddPart($"ColossusBackTruffle_{tr}", act.colossusBody, colossusTruffleMesh, fbTrMat,
                         truffleAnchors[tr], Vector3.one * 0.86f, null, castShadows: false);
                     act.colossusTruffles[tr] = trMr.transform;
                     act.colossusTruffleMrs[tr] = trMr;
@@ -2042,6 +2053,64 @@ namespace Primordia.Gameplay
             return act;
         }
 
+        private Material GetOrCreateAshArachnidChitinMaterial()
+        {
+            if (_ashArachnidChitinMat != null) return _ashArachnidChitinMat;
+            Shader sh = solidPredatorMaterial != null ? solidPredatorMaterial.shader : Shader.Find("Primordia/SolidPBR");
+            if (sh == null) return solidPredatorMaterial;
+
+            var mat = new Material(sh) { name = "Mat_AshArachnidVolcanicChitin" };
+            if (solidPredatorMaterial != null)
+            {
+                mat.SetTexture("_BaseMap", solidPredatorMaterial.GetTexture("_BaseMap"));
+                mat.SetTexture("_BumpMap", solidPredatorMaterial.GetTexture("_BumpMap"));
+            }
+            mat.SetColor("_BaseColor", PrimordiaPalette.Hex("#211F24"));
+            mat.SetFloat("_BumpScale", 1.45f);
+            mat.SetFloat("_OrganicMicroBump", 1.35f);
+            mat.SetFloat("_WorldVarStrength", 0.24f);
+            mat.SetFloat("_Smoothness", 0.52f);
+            mat.SetFloat("_Metallic", 0.22f);
+            mat.SetFloat("_WetSpecStrength", 0.72f);
+            mat.SetFloat("_TintStrength", 0.92f);
+            mat.SetFloat("_VeinPatternStrength", 0.82f);
+            mat.SetColor("_VeinColor", PrimordiaPalette.Hex("#D96B1B"));
+            mat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#C45112"));
+            mat.SetFloat("_EmissionGain", 0.08f);
+            mat.SetFloat("_GroundAOStrength", 0.48f);
+            mat.SetFloat("_MaxHdr", 1.20f);
+            _ashArachnidChitinMat = mat;
+            return _ashArachnidChitinMat;
+        }
+
+        private Material GetOrCreateColossalTruffleMaterial()
+        {
+            if (_colossalTruffleMaterial != null) return _colossalTruffleMaterial;
+            Shader sh = solidColossusMaterial != null ? solidColossusMaterial.shader : Shader.Find("Primordia/SolidPBR");
+            if (sh == null) return solidColossusMaterial;
+
+            var mat = new Material(sh);
+            if (solidColossusMaterial != null)
+            {
+                mat.SetTexture("_BaseMap", solidColossusMaterial.GetTexture("_BaseMap"));
+                mat.SetTexture("_BumpMap", solidColossusMaterial.GetTexture("_BumpMap"));
+            }
+            mat.SetColor("_BaseColor", PrimordiaPalette.Hex("#3F2E1A"));
+            mat.SetFloat("_BumpScale", 1.85f);
+            mat.SetFloat("_OrganicMicroBump", 0.95f);
+            mat.SetFloat("_Smoothness", 0.24f);
+            mat.SetFloat("_WetSpecStrength", 0.26f);
+            mat.SetFloat("_Metallic", 0.04f);
+            mat.SetFloat("_VeinPatternStrength", 0.65f);
+            mat.SetColor("_VeinColor", PrimordiaPalette.Hex("#996624"));
+            mat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#6B4014"));
+            mat.SetFloat("_EmissionGain", 0.08f);
+            mat.SetFloat("_GroundAOStrength", 0.50f);
+            mat.SetFloat("_MaxHdr", 1.08f);
+            _colossalTruffleMaterial = mat;
+            return _colossalTruffleMaterial;
+        }
+
         private Orb CreateOrb(int idx)
         {
             var go = new GameObject($"RecoverableOrb_{idx}");
@@ -2077,7 +2146,13 @@ namespace Primordia.Gameplay
             warnGo.transform.SetParent(root.transform, false);
             warnGo.AddComponent<MeshFilter>().sharedMesh = discMesh;
             var warnMr = warnGo.AddComponent<MeshRenderer>();
-            Material warnMat = CreateTransparentUnlit(new Color(0.95f, 0.25f, 0.18f, 0.45f));
+            Material warnMat = CreateTransparentUnlit(new Color(0.86f, 0.34f, 0.14f, 0.32f));
+            if (warnMat != null)
+            {
+                if (_debrisTelegraphTex == null)
+                    _debrisTelegraphTex = CreateOrganicTelegraphTexture(128);
+                warnMat.SetTexture("_BaseMap", _debrisTelegraphTex);
+            }
             warnMr.sharedMaterial = warnMat;
             warnMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             warnMr.receiveShadows = false;
@@ -2093,6 +2168,42 @@ namespace Primordia.Gameplay
                 warnTf = warnGo.transform,
                 warnMat = warnMat
             };
+        }
+
+        private static Texture2D CreateOrganicTelegraphTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var cols = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y / (float)(size - 1)) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x / (float)(size - 1)) * 2f - 1f;
+                    float r2 = nx * nx + ny * ny;
+                    if (r2 >= 0.96f)
+                    {
+                        cols[y * size + x] = new Color(0f, 0f, 0f, 0f);
+                        continue;
+                    }
+                    float r = Mathf.Sqrt(r2);
+                    float ang = Mathf.Atan2(ny, nx);
+                    float gauss = Mathf.Exp(-4.2f * r2) * Mathf.Clamp01(1f - r2 / 0.96f);
+                    float streak = 0.72f
+                        + 0.18f * Mathf.Sin(ang * 5f + r * 6.5f)
+                        + 0.10f * Mathf.Cos(ang * 9f - r * 4.2f);
+                    float dustRim = Mathf.Exp(-14f * (r - 0.56f) * (r - 0.56f)) * 0.28f;
+                    float a = Mathf.Clamp01((gauss + dustRim) * streak);
+                    cols[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            tex.SetPixels(cols);
+            tex.Apply(false, true);
+            return tex;
         }
 
         private static Material CreateTransparentUnlit(Color c)
@@ -3730,6 +3841,67 @@ namespace Primordia.Gameplay
                 return;
             }
 
+            if (p.species == RegularSpecies.AshArachnid)
+            {
+                Color bodyBase = PrimordiaPalette.Hex("#252229");
+                Color legBase = PrimordiaPalette.Hex("#1B191E");
+                float bodyBoost = 0.16f;
+                float legBoost = 0.06f;
+                float bodyEmit = 0.06f;
+                float legEmit = 0.0f;
+
+                if (vulnerable01 > 0.5f)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 7.5f + p.phase);
+                    bodyBase = Color.Lerp(bodyBase, PrimordiaPalette.PredatorVulnerable, 0.55f + pulse * 0.20f);
+                    legBase = Color.Lerp(legBase, PrimordiaPalette.PredatorVulnerable, 0.42f + pulse * 0.16f);
+                    bodyBoost = 0.38f + pulse * 0.24f;
+                    legBoost = 0.25f + pulse * 0.16f;
+                    bodyEmit = 0.22f;
+                }
+                else if (p.state == PredState.Telegraph)
+                {
+                    float flash = Mathf.Abs(Mathf.Sin(Time.time * 20f));
+                    bodyBase = Color.Lerp(bodyBase, PrimordiaPalette.Hex("#D96B1B"), 0.35f + flash * 0.35f);
+                    legBase = Color.Lerp(legBase, PrimordiaPalette.Hex("#7C3A16"), 0.28f * flash);
+                    bodyBoost = 0.32f + flash * 0.35f;
+                    bodyEmit = 0.20f + flash * 0.18f;
+                }
+                else if (p.state == PredState.Recover)
+                {
+                    if (p.stunTimer > 0f)
+                    {
+                        bodyBase = Color.Lerp(bodyBase, PrimordiaPalette.Hex("#D99B26"), 0.40f);
+                        bodyBoost = 0.36f;
+                    }
+                    else
+                    {
+                        bodyBase = Color.Lerp(bodyBase, new Color(0.10f, 0.10f, 0.12f, 1f), 0.35f);
+                        bodyBoost = 0.08f;
+                    }
+                }
+                if (p.venomSlowTimer > 0f && vulnerable01 <= 0.5f)
+                {
+                    bodyBase = Color.Lerp(bodyBase, PrimordiaPalette.Hex("#3FA82A"), 0.42f);
+                    legBase = Color.Lerp(legBase, PrimordiaPalette.Hex("#2B781E"), 0.36f);
+                    bodyBoost = Mathf.Max(bodyBoost, 0.28f);
+                }
+
+                for (int i = 0; i < p.renderers.Count; i++)
+                {
+                    MeshRenderer mr = p.renderers[i];
+                    if (mr == null) continue;
+                    bool isLeg = mr.gameObject.name.StartsWith("ArachnidLeg_", StringComparison.Ordinal);
+                    p.mpb.Clear();
+                    p.mpb.SetColor("_BaseColor", isLeg ? legBase : bodyBase);
+                    p.mpb.SetColor("_InstanceTint", isLeg ? legBase : bodyBase);
+                    p.mpb.SetFloat("_InstanceBoost", isLeg ? legBoost : bodyBoost);
+                    p.mpb.SetFloat("_InstanceEmission", isLeg ? legEmit : bodyEmit);
+                    mr.SetPropertyBlock(p.mpb);
+                }
+                return;
+            }
+
             p.mpb.SetColor("_InstanceTint", tint);
             p.mpb.SetFloat("_InstanceBoost", boost);
             if (_scaleIndex >= 3)
@@ -4475,10 +4647,10 @@ namespace Primordia.Gameplay
                     MeshRenderer trMr = act.colossusTruffleMrs[tr];
                     if (trMr == null || !act.colossusTruffleReady[tr]) continue;
                     float trPulse = 0.5f + 0.5f * Mathf.Sin(t * 4.5f + tr * 1.4f);
-                    Color trCol = Color.Lerp(PrimordiaPalette.Hex("#F59E0B"), PrimordiaPalette.Hex("#FDE047"), trPulse);
+                    Color trCol = Color.Lerp(PrimordiaPalette.Hex("#6E481B"), PrimordiaPalette.Hex("#A86D24"), trPulse);
                     act.mpb.SetColor("_InstanceTint", trCol);
-                    act.mpb.SetFloat("_InstanceBoost", (0.85f + trPulse * 0.45f) * (1f - decay01 * 0.9f));
-                    act.mpb.SetFloat("_InstanceEmission", (0.65f + trPulse * 0.35f) * (1f - decay01 * 0.9f));
+                    act.mpb.SetFloat("_InstanceBoost", (0.12f + trPulse * 0.10f) * (1f - decay01 * 0.9f));
+                    act.mpb.SetFloat("_InstanceEmission", (0.10f + trPulse * 0.10f) * (1f - decay01 * 0.9f));
                     trMr.SetPropertyBlock(act.mpb);
                 }
                 return;
@@ -4910,7 +5082,7 @@ namespace Primordia.Gameplay
                 s.warnTf.localScale = Vector3.one * (s.impactRadius * pulse);
                 if (s.warnMat != null)
                 {
-                    Color wc = Color.Lerp(new Color(0.95f, 0.30f, 0.16f, 0.32f), new Color(1.0f, 0.72f, 0.18f, 0.76f), u);
+                    Color wc = Color.Lerp(new Color(0.86f, 0.34f, 0.14f, 0.26f), new Color(0.98f, 0.62f, 0.18f, 0.56f), u);
                     s.warnMat.SetColor("_BaseColor", wc);
                 }
 

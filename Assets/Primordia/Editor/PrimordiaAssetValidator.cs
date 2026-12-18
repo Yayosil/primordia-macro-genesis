@@ -5,6 +5,7 @@ using System.Text;
 using Primordia.Core;
 using Primordia.Visuals;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 
 namespace Primordia.Editor
@@ -17,15 +18,29 @@ namespace Primordia.Editor
     {
         private const string Era3ModelsRoot = "Assets/Primordia/Models/Era3";
         private const string Era3PrefabsRoot = "Assets/Primordia/Prefabs/Era3";
+        private const string Era3AnimationsRoot = "Assets/Primordia/Animations/Era3";
         private const int PropTriBudget = 6500;
         private const int CharTriBudget = 16500;
+
+        private sealed class HybridAnimEntry
+        {
+            public string subjectKey;
+            public string fbxAssetPath;
+            public Avatar avatar;
+            public AnimationClip walkClip;
+            public AnimatorController controller;
+        }
 
         // Correcciones explícitas verificadas si algún activo de Tripo3D requiere rotación fija adicional.
         private static readonly Dictionary<string, Vector3> ExplicitVisualEulerOverrides =
             new Dictionary<string, Vector3>(StringComparer.OrdinalIgnoreCase)
             {
                 // Head_0 en Isopod queda en -Z con +90Y; -90Y alinea Head_0 hacia +Z
-                ["Char_E3_ArmoredIsopod_01"] = new Vector3(0f, -90f, 0f)
+                ["Char_E3_ArmoredIsopod_01"] = new Vector3(0f, -90f, 0f),
+                // Artrópodo marrón JumpingAmphipod con heurística +90Y queda mirando a -Z; -90Y alinea cabeza y antenas hacia +Z
+                ["Char_E3_JumpingAmphipod_01"] = new Vector3(0f, -90f, 0f),
+                // MotherNode Z-up Blender -> -90X coloca las raíces abajo (Y=0) y las láminas/cúpulas fúngicas hacia +Y
+                ["Prop_E3_MotherNode_01"] = new Vector3(-90f, 0f, 0f)
             };
 
         [MenuItem("Primordia/Fase 0/Auditar y Generar Prefabs Era3")]
@@ -37,6 +52,7 @@ namespace Primordia.Editor
         public static string AuditAndGenerateEra3Prefabs()
         {
             PrimordiaModelPostprocessor.EnsureAssetFolder(Era3PrefabsRoot);
+            PrimordiaModelPostprocessor.EnsureAssetFolder(Era3AnimationsRoot);
 
             string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? string.Empty;
             string fullModelsRoot = Path.Combine(projectRoot, Era3ModelsRoot.Replace('/', Path.DirectorySeparatorChar));
@@ -50,13 +66,30 @@ namespace Primordia.Editor
             string[] fbxFullPaths = Directory.GetFiles(fullModelsRoot, "*.fbx", SearchOption.AllDirectories);
             Array.Sort(fbxFullPaths, StringComparer.OrdinalIgnoreCase);
 
+            var regularFbxPaths = new List<string>(fbxFullPaths.Length);
+            var animFbxPaths = new List<string>(4);
+            for (int i = 0; i < fbxFullPaths.Length; i++)
+            {
+                string assetPath = ToAssetPath(projectRoot, fbxFullPaths[i]);
+                if (PrimordiaModelPostprocessor.IsAnimationSourceAsset(assetPath))
+                    animFbxPaths.Add(assetPath);
+                else
+                    regularFbxPaths.Add(assetPath);
+            }
+
             var sb = new StringBuilder();
             sb.AppendLine("=== PRIMORDIA FASE 0 — AUDITORÍA DE ACTIVOS ERA 3 ===");
 
-            for (int i = 0; i < fbxFullPaths.Length; i++)
+            var hybridMap = new Dictionary<string, HybridAnimEntry>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < animFbxPaths.Count; i++)
             {
-                string fbxAssetPath = ToAssetPath(projectRoot, fbxFullPaths[i]);
-                string modelReport = AuditAndBuildSingleModel(fbxAssetPath, projectRoot);
+                string animReport = ProcessAnimationSourceFbx(animFbxPaths[i], projectRoot, hybridMap);
+                sb.AppendLine(animReport);
+            }
+
+            for (int i = 0; i < regularFbxPaths.Count; i++)
+            {
+                string modelReport = AuditAndBuildSingleModel(regularFbxPaths[i], projectRoot, hybridMap);
                 sb.AppendLine(modelReport);
             }
 
@@ -71,15 +104,111 @@ namespace Primordia.Editor
             return finalReport;
         }
 
-        private static string AuditAndBuildSingleModel(string fbxAssetPath, string projectRoot)
+        private static string ExtractHybridSubjectKey(string cleanName)
+        {
+            if (cleanName.IndexOf("MossColossus", StringComparison.OrdinalIgnoreCase) >= 0) return "MossColossus";
+            if (cleanName.IndexOf("Sovereign", StringComparison.OrdinalIgnoreCase) >= 0) return "Sovereign";
+            return null;
+        }
+
+        private static string ProcessAnimationSourceFbx(
+            string fbxAssetPath,
+            string projectRoot,
+            Dictionary<string, HybridAnimEntry> hybridMap)
         {
             string cleanName = PrimordiaModelPostprocessor.GetCleanModelName(fbxAssetPath);
-            bool isProp = cleanName.StartsWith("Prop_", StringComparison.OrdinalIgnoreCase);
-            int budget = isProp ? PropTriBudget : CharTriBudget;
-
             string modelDir = Path.GetDirectoryName(fbxAssetPath)?.Replace('\\', '/') ?? Era3ModelsRoot;
+            ReimportFolderTextures(projectRoot, modelDir);
 
-            // 1. Reimportar texturas bajo la carpeta del modelo para asegurar ASTC 1K + NormalMap + mipmaps/streaming
+            var importer = AssetImporter.GetAtPath(fbxAssetPath) as ModelImporter;
+            if (importer != null)
+            {
+                importer.animationType = ModelImporterAnimationType.Generic;
+                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                importer.importAnimation = true;
+                importer.SaveAndReimport();
+
+                if (PrimordiaModelPostprocessor.ConfigureLoopingInPlaceClips(importer, "Walk"))
+                    importer.SaveAndReimport();
+            }
+
+            PrimordiaModelPostprocessor.ConfigureAndBindUrpMaterials(fbxAssetPath);
+
+            Avatar av = FindAvatarAsset(fbxAssetPath);
+            AnimationClip walkClip = FindPrimaryAnimationClip(fbxAssetPath);
+            string subjectKey = ExtractHybridSubjectKey(cleanName);
+
+            AnimatorController controller = null;
+            if (!string.IsNullOrEmpty(subjectKey) && walkClip != null)
+            {
+                string ctrlPath = $"{Era3AnimationsRoot}/AC_E3_{subjectKey}.controller";
+                controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(ctrlPath);
+                if (controller == null)
+                    controller = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+
+                AnimatorStateMachine sm = controller.layers[0].stateMachine;
+                for (int s = sm.states.Length - 1; s >= 0; s--)
+                    sm.RemoveState(sm.states[s].state);
+
+                AnimatorState walkState = sm.AddState("Walk");
+                walkState.motion = walkClip;
+                walkState.writeDefaultValues = true;
+                sm.defaultState = walkState;
+                EditorUtility.SetDirty(controller);
+
+                hybridMap[subjectKey] = new HybridAnimEntry
+                {
+                    subjectKey = subjectKey,
+                    fbxAssetPath = fbxAssetPath,
+                    avatar = av,
+                    walkClip = walkClip,
+                    controller = controller
+                };
+            }
+
+            int curveCount = walkClip != null ? AnimationUtility.GetCurveBindings(walkClip).Length : 0;
+            return $"ANIM_SRC={cleanName} | Avatar={(av != null && av.isValid ? av.name : "NONE")} | Clip={(walkClip != null ? walkClip.name : "NONE")} (len={(walkClip != null ? walkClip.length : 0f):F2}s, loop={(walkClip != null && walkClip.isLooping)}, curves={curveCount}) | Controller={(controller != null ? controller.name : "NONE")}";
+        }
+
+        private static AnimationClip FindPrimaryAnimationClip(string fbxAssetPath)
+        {
+            UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath(fbxAssetPath);
+            AnimationClip fallback = null;
+            for (int i = 0; i < assets.Length; i++)
+            {
+                if (assets[i] is AnimationClip clip && !clip.name.StartsWith("__preview__", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(clip.name, "Walk", StringComparison.OrdinalIgnoreCase))
+                        return clip;
+                    if (fallback == null) fallback = clip;
+                }
+            }
+            return fallback;
+        }
+
+        private static float MeasureClipCompatibilityRatio(AnimationClip clip, GameObject rootInstance)
+        {
+            if (clip == null || rootInstance == null) return 0f;
+            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
+            var uniquePaths = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < bindings.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(bindings[i].path))
+                    uniquePaths.Add(bindings[i].path);
+            }
+            if (uniquePaths.Count == 0) return 0f;
+
+            int matched = 0;
+            foreach (string p in uniquePaths)
+            {
+                if (rootInstance.transform.Find(p) != null)
+                    matched++;
+            }
+            return matched / (float)uniquePaths.Count;
+        }
+
+        private static List<string> ReimportFolderTextures(string projectRoot, string modelDir)
+        {
             string fullModelDir = Path.Combine(projectRoot, modelDir.Replace('/', Path.DirectorySeparatorChar));
             var texPaths = new List<string>();
             if (Directory.Exists(fullModelDir))
@@ -97,16 +226,55 @@ namespace Primordia.Editor
                     }
                 }
             }
+            return texPaths;
+        }
+
+        private static string AuditAndBuildSingleModel(
+            string fbxAssetPath,
+            string projectRoot,
+            Dictionary<string, HybridAnimEntry> hybridMap)
+        {
+            string cleanName = PrimordiaModelPostprocessor.GetCleanModelName(fbxAssetPath);
+            bool isProp = cleanName.StartsWith("Prop_", StringComparison.OrdinalIgnoreCase);
+            int budget = isProp ? PropTriBudget : CharTriBudget;
+
+            string modelDir = Path.GetDirectoryName(fbxAssetPath)?.Replace('\\', '/') ?? Era3ModelsRoot;
+
+            // 1. Reimportar texturas bajo la carpeta del modelo para asegurar ASTC 1K + NormalMap + mipmaps/streaming
+            ReimportFolderTextures(projectRoot, modelDir);
 
             // 2. Reimportar FBX y vincular material URP Lit con mapas PBR
             AssetDatabase.ImportAsset(fbxAssetPath, ImportAssetOptions.ForceUpdate);
             PrimordiaModelPostprocessor.ConfigureAndBindUrpMaterials(fbxAssetPath);
 
-            // Releer lista de texturas por si se generó *_MetallicSmoothness.png
-            texPaths.Clear();
-            if (Directory.Exists(fullModelDir))
+            string subjectKey = ExtractHybridSubjectKey(cleanName);
+            HybridAnimEntry hybridEntry = null;
+            bool hasHybrid = !string.IsNullOrEmpty(subjectKey) && hybridMap.TryGetValue(subjectKey, out hybridEntry);
+            bool builtFromWalkSource = false;
+            float compatRatio = 0f;
+
+            string activeSourceFbx = fbxAssetPath;
+            if (hasHybrid && hybridEntry.walkClip != null && !string.IsNullOrEmpty(hybridEntry.fbxAssetPath))
             {
-                string[] allFiles = Directory.GetFiles(fullModelDir, "*.*", SearchOption.AllDirectories);
+                GameObject baseProbe = AssetDatabase.LoadAssetAtPath<GameObject>(fbxAssetPath);
+                if (baseProbe != null)
+                {
+                    GameObject probeInst = (GameObject)PrefabUtility.InstantiatePrefab(baseProbe);
+                    compatRatio = MeasureClipCompatibilityRatio(hybridEntry.walkClip, probeInst);
+                    UnityEngine.Object.DestroyImmediate(probeInst);
+                }
+
+                // Usar el *_Walk.fbx como fuente para garantizar 100% de coincidencia entre malla, esqueleto, Avatar y clip Walk (mismas texturas 1K URP/Lit)
+                activeSourceFbx = hybridEntry.fbxAssetPath;
+                builtFromWalkSource = true;
+            }
+
+            string activeModelDir = Path.GetDirectoryName(activeSourceFbx)?.Replace('\\', '/') ?? modelDir;
+            string fullActiveDir = Path.Combine(projectRoot, activeModelDir.Replace('/', Path.DirectorySeparatorChar));
+            var texPaths = new List<string>();
+            if (Directory.Exists(fullActiveDir))
+            {
+                string[] allFiles = Directory.GetFiles(fullActiveDir, "*.*", SearchOption.AllDirectories);
                 Array.Sort(allFiles, StringComparer.OrdinalIgnoreCase);
                 for (int i = 0; i < allFiles.Length; i++)
                 {
@@ -144,9 +312,9 @@ namespace Primordia.Editor
                     normalMarkedAsNormal = true;
             }
 
-            GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxAssetPath);
+            GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(activeSourceFbx);
             if (fbxAsset == null)
-                return $"[{cleanName}] ERROR: No se pudo cargar el GameObject del FBX en {fbxAssetPath}.";
+                return $"[{cleanName}] ERROR: No se pudo cargar el GameObject del FBX en {activeSourceFbx}.";
 
             GameObject prefabRoot = null;
             GameObject fbxInstance = null;
@@ -173,7 +341,7 @@ namespace Primordia.Editor
                         boneCount += skinned[i].bones.Length;
                 }
 
-                Avatar fbxAvatar = FindAvatarAsset(fbxAssetPath);
+                Avatar fbxAvatar = builtFromWalkSource ? hybridEntry.avatar : FindAvatarAsset(activeSourceFbx);
                 bool hasRig = skinned.Length > 0 && boneCount > 0;
                 if (!isProp && !hasRig)
                 {
@@ -281,7 +449,19 @@ namespace Primordia.Editor
                     col.center = postBounds.center;
                     colliderDesc = $"CapsuleCollider(dir=Z, r={r:F2}, h={h:F2})";
 
-                    if (fbxAvatar != null && fbxAvatar.isValid)
+                    if (hasHybrid && hybridEntry.controller != null)
+                    {
+                        // Animator va directamente sobre Visual (fbxInstance) para resolver al 100% los paths relativos del clip Walk
+                        Animator visualAnim = fbxInstance.GetComponent<Animator>();
+                        if (visualAnim == null)
+                            visualAnim = fbxInstance.AddComponent<Animator>();
+                        visualAnim.avatar = hybridEntry.avatar != null ? hybridEntry.avatar : fbxAvatar;
+                        visualAnim.runtimeAnimatorController = hybridEntry.controller;
+                        visualAnim.applyRootMotion = false;
+                        visualAnim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                        visualAnim.enabled = true;
+                    }
+                    else if (fbxAvatar != null && fbxAvatar.isValid)
                     {
                         Animator anim = prefabRoot.AddComponent<Animator>();
                         anim.avatar = fbxAvatar;
@@ -299,9 +479,12 @@ namespace Primordia.Editor
                 PrefabUtility.SaveAsPrefabAsset(prefabRoot, prefabPath);
 
                 string budgetTag = overBudget ? $"OVER_BUDGET (>{budget})" : $"OK (<={budget})";
+                string hybridTag = hasHybrid
+                    ? $", HybridAC={(hybridEntry.controller != null ? hybridEntry.controller.name : "NONE")}, Src={(builtFromWalkSource ? "WalkFBX" : $"BaseFBX({compatRatio:P0})")}"
+                    : string.Empty;
                 string rigTag = isProp
                     ? "Prop_Static (None)"
-                    : (hasRig ? $"Rigged (Skinned={skinned.Length}, Bones={boneCount}, Avatar={(fbxAvatar != null && fbxAvatar.isValid ? fbxAvatar.name : "NONE")})"
+                    : (hasRig ? $"Rigged (Skinned={skinned.Length}, Bones={boneCount}, Avatar={(fbxAvatar != null && fbxAvatar.isValid ? fbxAvatar.name : "NONE")}{hybridTag})"
                               : "ESTATICA_SIN_HUESOS (Skinned=0, Bones=0 -> Reexportar Tripo3D)");
 
                 return string.Format(
@@ -398,6 +581,12 @@ namespace Primordia.Editor
 
             if (string.Equals(cleanName, "Prop_E3_MossyLog_01", StringComparison.OrdinalIgnoreCase))
                 return SolveMossyLogOrientation(fbxInstance, out diag);
+
+            if (string.Equals(cleanName, "Prop_E3_StratifiedRock_01", StringComparison.OrdinalIgnoreCase))
+                return SolveStratifiedRockOrientation(fbxInstance, out diag);
+
+            if (string.Equals(cleanName, "Prop_E3_MotherNode_01", StringComparison.OrdinalIgnoreCase))
+                return SolveMotherNodeOrientation(fbxInstance, out diag);
 
             if (!cleanName.StartsWith("Char_", StringComparison.OrdinalIgnoreCase))
             {
@@ -763,9 +952,62 @@ namespace Primordia.Editor
             col.center = Vector3.zero;
         }
 
+        private static Quaternion SolveStratifiedRockOrientation(GameObject fbxInstance, out string diag)
+        {
+            List<Vector3> verts = CollectMeshVerticesWorld(fbxInstance);
+            if (verts.Count == 0) { diag = "Orient=RockFallback"; return Quaternion.identity; }
+
+            Vector3 bestEuler = Vector3.zero;
+            float bestScore = float.MinValue;
+            for (int c = 0; c < CardinalUpEulers.Length; c++)
+            {
+                Quaternion q = Quaternion.Euler(CardinalUpEulers[c]);
+                ComputeVertexBounds(verts, q, out Vector3 min, out Vector3 max);
+                Vector3 sz = max - min;
+                float botSpan = SliceSpanXZ(verts, q, min.y, sz.y, 0.00f, 0.25f, out int botCnt, out _);
+                float topSpan = SliceSpanXZ(verts, q, min.y, sz.y, 0.72f, 1.00f, out int topCnt, out _);
+                float flatBonus = sz.y <= Mathf.Max(sz.x, sz.z) * 1.15f ? 300f : 0f;
+                float score = flatBonus + (botSpan - topSpan) * 600f + (botCnt - topCnt) * 0.8f;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestEuler = CardinalUpEulers[c];
+                }
+            }
+            diag = $"Orient=StratifiedRock(rot={bestEuler})";
+            return Quaternion.Euler(bestEuler);
+        }
+
+        private static Quaternion SolveMotherNodeOrientation(GameObject fbxInstance, out string diag)
+        {
+            List<Vector3> verts = CollectMeshVerticesWorld(fbxInstance);
+            if (verts.Count == 0) { diag = "Orient=MotherNodeFallback"; return Quaternion.identity; }
+
+            ComputeVertexBounds(verts, Quaternion.identity, out Vector3 rMin, out Vector3 rMax);
+            Vector3 rSize = rMax - rMin;
+            // Si ya es vertical (+Y), mantener Identity; si vino acostado en Z/X, levantar al eje +Y con base mas ancha abajo
+            if (rSize.y >= Mathf.Min(rSize.x, rSize.z) * 0.85f)
+            {
+                diag = $"Orient=MotherNodeIdentity(size={rSize.x:F2}x{rSize.y:F2}x{rSize.z:F2})";
+                return Quaternion.identity;
+            }
+            Vector3 bestEuler = Vector3.zero;
+            float bestH = rSize.y;
+            for (int c = 0; c < CardinalUpEulers.Length; c++)
+            {
+                Quaternion q = Quaternion.Euler(CardinalUpEulers[c]);
+                ComputeVertexBounds(verts, q, out Vector3 min, out Vector3 max);
+                float h = max.y - min.y;
+                if (h > bestH) { bestH = h; bestEuler = CardinalUpEulers[c]; }
+            }
+            diag = $"Orient=MotherNode(rot={bestEuler})";
+            return Quaternion.Euler(bestEuler);
+        }
+
         private static ProceduralRigLocomotion.LocomotionStyle ResolveLocomotionStyle(string cleanName)
         {
-            if (cleanName.IndexOf("Isopod", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (cleanName.IndexOf("Isopod", StringComparison.OrdinalIgnoreCase) >= 0
+                || cleanName.IndexOf("Amphipod", StringComparison.OrdinalIgnoreCase) >= 0)
                 return ProceduralRigLocomotion.LocomotionStyle.Isopod;
             if (cleanName.IndexOf("Centipede", StringComparison.OrdinalIgnoreCase) >= 0)
                 return ProceduralRigLocomotion.LocomotionStyle.Centipede;
@@ -788,11 +1030,18 @@ namespace Primordia.Editor
             reg.propMossyRootArch = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_MossyRootArch_01.prefab");
             reg.propMushroomCluster = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_MushroomCluster_01.prefab");
             reg.propMossyLog = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_MossyLog_01.prefab");
+            reg.propMotherNode = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_MotherNode_01.prefab");
+            reg.propStratifiedRock = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_StratifiedRock_01.prefab");
 
             reg.charArmoredIsopod = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_ArmoredIsopod_01.prefab");
             reg.charFungalSalamander = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_FungalSalamander_01.prefab");
             reg.charGiantCentipede = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_GiantCentipede_01.prefab");
             reg.charMossColossus = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_MossColossus_01.prefab");
+            reg.charJumpingAmphipod = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_JumpingAmphipod_01.prefab");
+            reg.charSovereign = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_Sovereign_01.prefab");
+
+            reg.acMossColossus = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>($"{Era3AnimationsRoot}/AC_E3_MossColossus.controller");
+            reg.acSovereign = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>($"{Era3AnimationsRoot}/AC_E3_Sovereign.controller");
 
             EditorUtility.SetDirty(reg);
             Era3AssetRegistry.ClearCache();
@@ -802,12 +1051,17 @@ namespace Primordia.Editor
             if (reg.propMossyRootArch != null) count++;
             if (reg.propMushroomCluster != null) count++;
             if (reg.propMossyLog != null) count++;
+            if (reg.propMotherNode != null) count++;
+            if (reg.propStratifiedRock != null) count++;
             if (reg.charArmoredIsopod != null) count++;
             if (reg.charFungalSalamander != null) count++;
             if (reg.charGiantCentipede != null) count++;
             if (reg.charMossColossus != null) count++;
+            if (reg.charJumpingAmphipod != null) count++;
+            if (reg.charSovereign != null) count++;
 
-            return $"REGISTRY={count}/8 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} ({Era3AssetRegistry.AssetFilePath})";
+            int acCount = (reg.acMossColossus != null ? 1 : 0) + (reg.acSovereign != null ? 1 : 0);
+            return $"REGISTRY={count}/12 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} | HybridAC={acCount}/2 ({Era3AssetRegistry.AssetFilePath})";
         }
 
         private static Bounds ComputeAccurateWorldBounds(GameObject root)

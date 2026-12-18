@@ -93,11 +93,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Primordia.Visuals.ProceduralRigLocomotion
   style: 0
-  strideFrequency: 5.5
-  maxLegDeg: 11.5
-  maxTailSpineDeg: 6.5
-  rootSwayDeg: 1.2
-  breathAmplitude: 0.016
+  strideLength: 2
+  referenceSpeed: 5.6
+  maxLegDeg: 31
+  maxKneeDeg: 18
+  maxTailSpineDeg: 16
+  rootSwayDeg: 1.6
+  walkPitchDeg: 1.2
+  stepBobAmplitude: 0.016
+  breathAmplitude: 0.014
 --- !u!1001 &4228861785783324411
 PrefabInstance:
   m_ObjectHideFlags: 0

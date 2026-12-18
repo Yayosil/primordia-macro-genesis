@@ -19,6 +19,10 @@ Shader "Primordia/SolidPBR"
         _GroundY ("Ground Height Y", Float) = 0.70
         _BendStrength ("Foliage Bend Strength", Range(0, 2.5)) = 0.0
         _TintStrength ("Instance Tint Strength", Range(0, 1)) = 0.85
+        _WorldVarStrength ("World Color Variation", Range(0, 0.6)) = 0.0
+        _OrganicMicroBump ("Organic Micro Bump", Range(0, 2.0)) = 0.0
+        _VeinPatternStrength ("Organic Vein Relief", Range(0, 2.0)) = 0.0
+        _VeinColor ("Organic Vein Color", Color) = (0.96, 0.68, 0.16, 1)
     }
 
     SubShader
@@ -43,6 +47,7 @@ Shader "Primordia/SolidPBR"
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
 
@@ -75,6 +80,7 @@ Shader "Primordia/SolidPBR"
             float4 _PrimordiaBendActor0;
             float4 _PrimordiaBendActor1;
             float4 _PrimordiaBendActor2;
+            float4 _PrimordiaHeightFogParams;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
@@ -94,6 +100,10 @@ Shader "Primordia/SolidPBR"
                 float _GroundY;
                 float _BendStrength;
                 float _TintStrength;
+                float _WorldVarStrength;
+                float _OrganicMicroBump;
+                float4 _VeinColor;
+                float _VeinPatternStrength;
             CBUFFER_END
 
             UNITY_INSTANCING_BUFFER_START(Props)
@@ -142,10 +152,35 @@ Shader "Primordia/SolidPBR"
                 return OUT;
             }
 
-            float3 PerturbNormal(float3 N, float3 V, float2 uv)
+            float hash31(float3 p)
+            {
+                p = frac(p * float3(0.1031, 0.1030, 0.0973));
+                p += dot(p, p.yxz + 33.33);
+                return frac((p.x + p.y) * p.z);
+            }
+
+            float vnoise3(float3 p)
+            {
+                float3 i = floor(p);
+                float3 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float n00 = lerp(hash31(i), hash31(i + float3(1, 0, 0)), f.x);
+                float n10 = lerp(hash31(i + float3(0, 1, 0)), hash31(i + float3(1, 1, 0)), f.x);
+                float n01 = lerp(hash31(i + float3(0, 0, 1)), hash31(i + float3(1, 0, 1)), f.x);
+                float n11 = lerp(hash31(i + float3(0, 1, 1)), hash31(i + float3(1, 1, 1)), f.x);
+                return lerp(lerp(n00, n10, f.y), lerp(n01, n11, f.y), f.z);
+            }
+
+            float3 PerturbNormal(float3 N, float3 V, float2 uv, float3 posWS)
             {
                 float3 mapSample = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, uv).xyz * 2.0 - 1.0;
                 mapSample.xy *= _BumpScale;
+                if (_OrganicMicroBump > 0.001)
+                {
+                    float nA = vnoise3(posWS * 16.0);
+                    float nB = vnoise3(posWS * 34.0 + float3(4.1, 7.3, 2.5));
+                    mapSample.xy += float2(nA - 0.5, nB - 0.5) * (_OrganicMicroBump * 1.15);
+                }
                 mapSample = normalize(mapSample);
 
                 float3 dp1 = ddx(V);
@@ -169,7 +204,7 @@ Shader "Primordia/SolidPBR"
                 float3 geoN = normalize(IN.normalWS);
                 float3 viewVec = _WorldSpaceCameraPos - IN.positionWS;
                 float3 V = normalize(viewVec);
-                float3 N = PerturbNormal(geoN, -viewVec, IN.uv);
+                float3 N = PerturbNormal(geoN, -viewVec, IN.uv, IN.positionWS);
 
                 float4 instTint = _BaseColor;
                 float instBoost = 0.0;
@@ -184,6 +219,20 @@ Shader "Primordia/SolidPBR"
 
                 float3 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv).rgb;
                 float3 albedo = lerp(float3(1.0, 1.0, 1.0), texCol * 1.85, 0.55) * instTint.rgb;
+                if (_WorldVarStrength > 0.001)
+                {
+                    float wv = vnoise3(IN.positionWS * 1.65);
+                    albedo *= lerp(1.0 - _WorldVarStrength * 0.45, 1.0 + _WorldVarStrength * 0.35, wv);
+                }
+
+                float veinMask = 0.0;
+                if (_VeinPatternStrength > 0.001)
+                {
+                    float ridgeA = abs(vnoise3(IN.positionWS * 7.5) - 0.5) * 2.0;
+                    float ridgeB = vnoise3(IN.positionWS * 15.0 + float3(2.2, 5.1, 1.7));
+                    veinMask = smoothstep(0.24, 0.02, ridgeA) * saturate(0.45 + ridgeB * 0.65);
+                    albedo = lerp(albedo * lerp(0.76, 1.08, ridgeB), _VeinColor.rgb * 0.72, veinMask * 0.45);
+                }
 
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
                 Light mainLight = GetMainLight(shadowCoord);
@@ -194,22 +243,27 @@ Shader "Primordia/SolidPBR"
                 float wrapDiffuse = saturate((dot(N, L) + 0.35) / 1.35);
                 float atten = mainLight.shadowAttenuation * mainLight.distanceAttenuation;
 
-                // Ground contact AO near playPlane floor
+                // Ground contact AO near playPlane floor + URP SSAO
+                AmbientOcclusionFactor aoFactor = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(IN.positionCS));
                 float heightAboveGround = max(0.0, IN.positionWS.y - _GroundY);
-                float groundAO = lerp(1.0 - _GroundAOStrength * 0.65, 1.0, saturate(heightAboveGround / 0.85));
+                float groundAO = lerp(1.0 - _GroundAOStrength * 0.65, 1.0, saturate(heightAboveGround / 0.85)) * aoFactor.indirectAmbientOcclusion;
+                float directAO = lerp(1.0, aoFactor.directAmbientOcclusion, 0.55);
 
-                float3 skyAmbient = float3(0.30, 0.40, 0.34);
-                float3 groundBounce = float3(0.18, 0.20, 0.15);
+                float3 defaultSky = float3(0.30, 0.40, 0.34);
+                float3 defaultGround = float3(0.18, 0.20, 0.15);
+                float era3Blend = saturate(_PrimordiaHeightFogParams.w);
+                float3 skyAmbient = lerp(defaultSky, unity_AmbientSky.rgb * 1.15, era3Blend);
+                float3 groundBounce = lerp(defaultGround, unity_AmbientGround.rgb * 1.15, era3Blend);
                 float hemi = geoN.y * 0.5 + 0.5;
                 float3 ambient = lerp(groundBounce, skyAmbient, hemi) * groundAO;
 
-                float3 diffuse = albedo * (ambient + mainLight.color * (ndotl * atten * 0.92));
+                float3 diffuse = albedo * (ambient + mainLight.color * (ndotl * atten * directAO * 0.92));
 
                 // Diferenciacion de rugosidad/especularidad: quitina humeda vs musgo mate
                 float glossPower = lerp(8.0, 96.0, _Smoothness);
                 float spec = pow(max(0.0, dot(N, H)), glossPower) * (0.15 + _Smoothness * 0.85 + _WetSpecStrength * 0.45);
                 float3 specColor = lerp(float3(0.04, 0.04, 0.04), albedo, _Metallic);
-                float3 specular = lerp(specColor, mainLight.color, 0.65) * spec * atten * (0.35 + _Smoothness * 0.65);
+                float3 specular = lerp(specColor, mainLight.color, 0.65) * spec * atten * directAO * (0.35 + _Smoothness * 0.65);
 
                 // Rim ambiental sutil para recortar siluetas sobre el terreno oscuro
                 float ndotv = saturate(dot(N, V));
@@ -225,8 +279,16 @@ Shader "Primordia/SolidPBR"
                 }
 
                 float3 emission = _EmissionColor.rgb * (_EmissionGain + instBoost * 0.45) + albedo * (instEmit + instBoost * 0.35);
+                if (_VeinPatternStrength > 0.001)
+                    emission += _VeinColor.rgb * (veinMask * _VeinPatternStrength * (0.35 + instBoost * 0.45));
 
                 float3 finalCol = diffuse + specular + rimLit + sss + emission;
+                if (era3Blend > 0.001)
+                {
+                    float hBelow = max(0.0, _PrimordiaHeightFogParams.x - IN.positionWS.y);
+                    float heightFog = saturate(hBelow * _PrimordiaHeightFogParams.y) * _PrimordiaHeightFogParams.z * 0.65;
+                    finalCol = lerp(finalCol, unity_FogColor.rgb, heightFog);
+                }
                 finalCol = min(finalCol, _MaxHdr);
                 finalCol = MixFog(finalCol, IN.fogFactor);
                 return half4(finalCol, 1.0);
@@ -269,6 +331,7 @@ Shader "Primordia/SolidPBR"
             float4 _PrimordiaBendActor0;
             float4 _PrimordiaBendActor1;
             float4 _PrimordiaBendActor2;
+            float4 _PrimordiaHeightFogParams;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
@@ -288,6 +351,10 @@ Shader "Primordia/SolidPBR"
                 float _GroundY;
                 float _BendStrength;
                 float _TintStrength;
+                float _WorldVarStrength;
+                float _OrganicMicroBump;
+                float4 _VeinColor;
+                float _VeinPatternStrength;
             CBUFFER_END
 
             Varyings ShadowVert(Attributes IN)
@@ -375,6 +442,61 @@ Shader "Primordia/SolidPBR"
             half4 DepthFrag(Varyings IN) : SV_Target
             {
                 return 0;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode" = "DepthNormals" }
+
+            ZWrite On
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex DepthNormalsVert
+            #pragma fragment DepthNormalsFrag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS   : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 normalWS   : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings DepthNormalsVert(Attributes IN)
+            {
+                Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
+                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
+                OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
+                return OUT;
+            }
+
+            half4 DepthNormalsFrag(Varyings IN) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(IN);
+                float3 n = NormalizeNormalPerPixel(IN.normalWS);
+                #if defined(_GBUFFER_NORMALS_OCT)
+                    float2 octN = PackNormalOctQuadEncode(n);
+                    half3 packedN = PackFloat2To888(saturate(octN * 0.5 + 0.5));
+                    return half4(packedN, 0.0);
+                #else
+                    return half4(n, 0.0);
+                #endif
             }
             ENDHLSL
         }
