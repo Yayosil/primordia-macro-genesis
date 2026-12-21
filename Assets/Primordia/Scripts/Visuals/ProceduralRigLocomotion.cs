@@ -20,7 +20,8 @@ namespace Primordia.Visuals
             Quadruped = 0,
             Isopod = 1,
             Centipede = 2,
-            Colossus = 3
+            Colossus = 3,
+            Arachnid = 4
         }
 
         [Serializable]
@@ -204,8 +205,8 @@ namespace Primordia.Visuals
             switch (newStyle)
             {
                 case LocomotionStyle.Colossus:
-                    strideLength = 3.25f;
-                    referenceSpeed = 2.65f;
+                    strideLength = 3.65f;
+                    referenceSpeed = 3.45f;
                     maxLegDeg = 17.5f;
                     maxKneeDeg = 9.5f;
                     maxTailSpineDeg = 0f;
@@ -213,6 +214,17 @@ namespace Primordia.Visuals
                     walkPitchDeg = 1.6f;
                     stepBobAmplitude = 0.032f;
                     breathAmplitude = 0.010f;
+                    break;
+                case LocomotionStyle.Arachnid:
+                    strideLength = 1.65f;
+                    referenceSpeed = 4.6f;
+                    maxLegDeg = 22.0f;
+                    maxKneeDeg = 14.0f;
+                    maxTailSpineDeg = 0f;
+                    rootSwayDeg = 1.4f;
+                    walkPitchDeg = 1.0f;
+                    stepBobAmplitude = 0.012f;
+                    breathAmplitude = 0.012f;
                     break;
                 case LocomotionStyle.Isopod:
                     strideLength = 1.25f;       // 1.1m - 1.4m
@@ -490,7 +502,17 @@ namespace Primordia.Visuals
             {
                 SkinnedMeshRenderer smr = smrs[r];
                 if (smr == null) continue;
-                smr.updateWhenOffscreen = true;
+                if (style == LocomotionStyle.Arachnid)
+                {
+                    smr.updateWhenOffscreen = false;
+                    Bounds lb = smr.localBounds;
+                    lb.Expand(0.75f);
+                    smr.localBounds = lb;
+                }
+                else
+                {
+                    smr.updateWhenOffscreen = true;
+                }
                 Transform[] bones = smr.bones;
                 if (bones == null || bones.Length == 0) continue;
 
@@ -607,6 +629,13 @@ namespace Primordia.Visuals
                     if (st.subtreeMinY > minY + spanY * 0.35f)
                         continue;
                     if (lp.y > minY + spanY * 0.78f)
+                        continue;
+                }
+                else if (style == LocomotionStyle.Arachnid)
+                {
+                    if (n.Contains("antenna") || n.Contains("fang") || n.Contains("mandible") || n.Contains("palp") || n.Contains("chelicera") || n.Contains("eye"))
+                        continue;
+                    if (st.subtreeMinY > minY + spanY * 0.42f)
                         continue;
                 }
                 else
@@ -783,8 +812,8 @@ namespace Primordia.Visuals
                 }
                 else
                 {
-                    // Colossus & Isopod: todos los huesos centrales/escapulares descartados quedan estables en reposo
-                    if (isMidline || style == LocomotionStyle.Colossus)
+                    // Colossus, Isopod & Arachnid: todos los huesos centrales/escapulares descartados quedan estables en reposo
+                    if (isMidline || style == LocomotionStyle.Colossus || style == LocomotionStyle.Arachnid)
                         _frozenFrontBones.Add(new FrozenBoneTrack { bone = b, restLocalRot = b.localRotation });
                 }
             }
@@ -906,7 +935,7 @@ namespace Primordia.Visuals
                         result.Add(candidates[bestRearIdx]);
                 }
             }
-            else if (locomotionStyle == LocomotionStyle.Isopod && candidates.Count > 4)
+            else if ((locomotionStyle == LocomotionStyle.Isopod || locomotionStyle == LocomotionStyle.Arachnid) && candidates.Count > 4)
             {
                 candidates.Sort((a, b) => b.score.CompareTo(a.score));
                 for (int i = 0; i < 4; i++)
@@ -1377,6 +1406,8 @@ namespace Primordia.Visuals
                     pairPhase = tr.pairIndex * 0.78f;
                 else if (style == LocomotionStyle.Isopod)
                     pairPhase = tr.pairIndex * 0.92f;
+                else if (style == LocomotionStyle.Arachnid)
+                    pairPhase = (tr.pairIndex % 2) * Mathf.PI;
                 else
                     pairPhase = tr.pairIndex * Mathf.PI;
 
@@ -1399,7 +1430,8 @@ namespace Primordia.Visuals
                 tr.hasPrevCycle = true;
 
                 bool isRigidColossus = style == LocomotionStyle.Colossus;
-                if (isRigidColossus)
+                bool lockLegPosScale = isRigidColossus || style == LocomotionStyle.Arachnid;
+                if (lockLegPosScale)
                 {
                     tr.bone.localPosition = tr.restLocalPos;
                     tr.bone.localScale = tr.restLocalScale;
@@ -1426,7 +1458,7 @@ namespace Primordia.Visuals
 
                 if (tr.kneeBone != null)
                 {
-                    if (isRigidColossus)
+                    if (lockLegPosScale)
                     {
                         tr.kneeBone.localPosition = tr.kneeRestLocalPos;
                         tr.kneeBone.localScale = tr.kneeRestLocalScale;

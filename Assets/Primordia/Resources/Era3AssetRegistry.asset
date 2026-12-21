@@ -28,6 +28,7 @@ MonoBehaviour:
   charJumpingAmphipod: {fileID: 5430478568186599747, guid: 3b3c5cdf98507304cbd5c471cae3617e, type: 3}
   charSovereign: {fileID: 694391956238405098, guid: 811dbfed549064540b748b9924f5de00, type: 3}
   charSymbioticMite: {fileID: 9181706212642417575, guid: 8d1898ecc026a9b4c8ecd4529970690f, type: 3}
+  charAshArachnid: {fileID: 4350671187005841914, guid: 446cbbfc59b0ee94f856b3a3cc2c3db3, type: 3}
   pickupSporeCluster: {fileID: 2234192396785080762, guid: 9dfbfd33e95e0874d8944f93ed81ea7e, type: 3}
   pickupAmberDrop: {fileID: 4836860534826866458, guid: 1d88857aadcf3a84283e5d0c937db953, type: 3}
   pickupTruffleBulb: {fileID: 7660072383494960672, guid: 0f9f92c5d76bda048b33ea548ac862a6, type: 3}

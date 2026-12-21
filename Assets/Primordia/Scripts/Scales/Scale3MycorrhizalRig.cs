@@ -406,7 +406,11 @@ namespace Primordia.Scales
 
                     Vector3 lp = old.localPosition;
                     float gy = groundBaseY + TerrainRelief.SampleHeight(lp.x, lp.z) - 0.04f;
-                    float targetHeight = 3.20f + (float)rng.NextDouble() * 0.75f;
+                    float rXZ = new Vector2(lp.x, lp.z).magnitude;
+                    // Interior de la arena jugable: altura contenida para no obstruir la camara sin hundir hongos
+                    float targetHeight = rXZ < 30.0f
+                        ? (2.25f + (float)rng.NextDouble() * 0.55f)
+                        : (3.20f + (float)rng.NextDouble() * 0.75f);
                     float uniformScale = targetHeight / unitH;
                     float yaw = old.localEulerAngles.y;
 
@@ -1140,13 +1144,13 @@ namespace Primordia.Scales
                 IsPlayerOnLitVeinNow = false;
             }
 
-            // Generacion periodica de nutrientes valiosos sobre venas encendidas
+            // Generacion periodica y moderada de nutrientes sobre venas encendidas (no gratuita si el jugador esta inmovil)
             if (AwakeMotherNodeCount > 0 && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing))
             {
                 _veinNutrientTimer -= dt;
                 if (_veinNutrientTimer <= 0f)
                 {
-                    _veinNutrientTimer = Mathf.Lerp(5.5f, 2.8f, netRatio);
+                    _veinNutrientTimer = Mathf.Lerp(24.0f, 15.0f, netRatio);
                     SpawnNutrientAlongLitVein();
                 }
             }
@@ -1157,8 +1161,7 @@ namespace Primordia.Scales
             // Actualizar esporas/luciernagas azul neon alrededor del jugador y nodos madre despiertos
             UpdateNeonSporeFireflies(dt, pPos);
 
-            // Encogimiento suave de VisualRoot en hongos gigantes que obstruyan la camara en primer plano (sin mover colliders)
-            UpdateGiantMushroomCameraOcclusion(dt, pPos);
+            // Hundimiento/encogimiento dinamico de hongos eliminado: la altura interior se limita estaticamente al instanciar.
         }
 
         public void EnsureExtendedTerrainMesh()
@@ -1932,94 +1935,12 @@ namespace Primordia.Scales
 
         private void RegisterGiantMushroomOccluder(GameObject inst, Bounds worldBounds, float capRadius, int interactivePropIndex)
         {
-            if (inst == null) return;
-            Transform visualTf = inst.transform.Find("Visual");
-            if (visualTf == null)
-            {
-                if (inst.GetComponentInChildren<Collider>(true) != null)
-                    return;
-                visualTf = inst.transform;
-            }
-
-            Vector3 capCenter = new Vector3(worldBounds.center.x, worldBounds.min.y + worldBounds.size.y * 0.68f, worldBounds.center.z);
-            _giantMushroomOccluders.Add(new MushroomOcclusionEntry
-            {
-                rootTf = inst.transform,
-                visualTf = visualTf,
-                baseVisualLocalPos = visualTf.localPosition,
-                baseVisualLocalScale = visualTf.localScale,
-                capWorldCenter = capCenter,
-                capRadius = Mathf.Max(1.1f, capRadius),
-                interactivePropIndex = interactivePropIndex
-            });
+            // Desactivado intencionalmente: ningun hongo debe hundirse ni encogerse al acercarse jugador o camara.
         }
 
         private void UpdateGiantMushroomCameraOcclusion(float dt, Vector3 playerPos)
         {
-            if (_giantMushroomOccluders.Count == 0) return;
-            if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
-                _cachedMainCam = Camera.main;
-            if (_cachedMainCam == null) return;
-
-            Vector3 camPos = _cachedMainCam.transform.position;
-            Vector3 targetPos = playerPos.sqrMagnitude < 4000000f
-                ? playerPos + Vector3.up * 0.9f
-                : Vector3.up * 0.9f;
-            Vector3 ab = targetPos - camPos;
-            float abLenSq = Mathf.Max(0.01f, ab.sqrMagnitude);
-            float invAbLenSq = 1f / abLenSq;
-            float maxCheckSq = abLenSq + 36f;
-
-            for (int i = 0; i < _giantMushroomOccluders.Count; i++)
-            {
-                MushroomOcclusionEntry entry = _giantMushroomOccluders[i];
-                if (entry.visualTf == null || entry.rootTf == null || !entry.rootTf.gameObject.activeInHierarchy)
-                    continue;
-
-                if (entry.interactivePropIndex >= 0 && entry.interactivePropIndex < _interactiveProps.Count)
-                {
-                    if (_interactiveProps[entry.interactivePropIndex].state != Era3PropState.Intact)
-                    {
-                        entry.occlude01 = 0f;
-                        entry.wasOccluded = false;
-                        continue;
-                    }
-                }
-
-                Vector3 ap = entry.capWorldCenter - camPos;
-                float camDistSq = ap.sqrMagnitude;
-                float targetHide = 0f;
-
-                if (camDistSq <= maxCheckSq)
-                {
-                    float nearLensR = entry.capRadius + 2.6f;
-                    if (camDistSq <= nearLensR * nearLensR)
-                    {
-                        targetHide = 1f;
-                    }
-                    else
-                    {
-                        float tProj = Vector3.Dot(ap, ab) * invAbLenSq;
-                        if (tProj >= 0f && tProj <= 0.95f)
-                        {
-                            Vector3 closest = camPos + ab * tProj;
-                            float distToSegSq = (entry.capWorldCenter - closest).sqrMagnitude;
-                            float coneR = entry.capRadius + Mathf.Lerp(2.15f, 0.55f, tProj);
-                            if (distToSegSq <= coneR * coneR)
-                                targetHide = 1f;
-                        }
-                    }
-                }
-
-                entry.occlude01 = Mathf.MoveTowards(entry.occlude01, targetHide, dt * 8.5f);
-                if (entry.occlude01 > 0.001f || entry.wasOccluded)
-                {
-                    float s = Mathf.Lerp(1f, 0.16f, entry.occlude01);
-                    entry.visualTf.localScale = entry.baseVisualLocalScale * s;
-                    entry.visualTf.localPosition = entry.baseVisualLocalPos + new Vector3(0f, -1.35f * entry.occlude01, 0f);
-                    entry.wasOccluded = entry.occlude01 > 0.001f;
-                }
-            }
+            // Desactivado intencionalmente: los hongos mantienen localScale y localPosition.y 100% constantes.
         }
 
         private static readonly List<Vector3> _sharedActorBuffer = new List<Vector3>(4);
@@ -2560,6 +2481,15 @@ namespace Primordia.Scales
 
         private void SpawnNutrientAlongLitVein()
         {
+            PlayerOrganismController pl = PlayerOrganismController.Instance;
+            if (pl != null && pl.CurrentSpeed < 0.25f)
+                return;
+            ResourceNodeManager rnm = ResourceNodeManager.Instance;
+            EconomyManager eco = EconomyManager.Instance;
+            if (rnm == null) return;
+            if (eco != null && rnm.ActiveAmbientNodeCount >= eco.MaxActiveNodes)
+                return;
+
             for (int attempt = 0; attempt < veinSegments.Count; attempt++)
             {
                 int idx = UnityEngine.Random.Range(0, veinSegments.Count);
@@ -2568,7 +2498,7 @@ namespace Primordia.Scales
                 Vector3 a = motherNodes[seg.nodeFrom].position;
                 Vector3 b = motherNodes[seg.nodeTo].position;
                 Vector3 pt = Vector3.Lerp(a, b, UnityEngine.Random.Range(0.18f, 0.82f));
-                ResourceNodeManager.Instance?.SpawnBurstNodesAround(pt, 2, minTier: 2, maxTier: 3, spreadRadius: 1.8f);
+                rnm.SpawnBurstNodesAround(pt, 1, minTier: 2, maxTier: 3, spreadRadius: 1.8f, allowNearPlayer: false);
                 return;
             }
         }

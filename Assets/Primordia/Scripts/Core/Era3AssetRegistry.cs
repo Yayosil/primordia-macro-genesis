@@ -31,6 +31,7 @@ namespace Primordia.Core
         public GameObject charJumpingAmphipod;
         public GameObject charSovereign;
         public GameObject charSymbioticMite;
+        public GameObject charAshArachnid;
 
         [Header("Recolectables PBR Era III")]
         public GameObject pickupSporeCluster;
@@ -77,6 +78,7 @@ namespace Primordia.Core
                 && charJumpingAmphipod != null
                 && charSovereign != null
                 && charSymbioticMite != null
+                && charAshArachnid != null
                 && pickupSporeCluster != null
                 && pickupAmberDrop != null
                 && pickupTruffleBulb != null;

@@ -148,12 +148,12 @@ namespace Primordia.Gameplay
                     codexId = "l3_moss_colossus",
                     displayName = "Coloso Musgoso",
                     baseScale = 3.0625f,
-                    cruiseSpeed = 2.75f,
+                    cruiseSpeed = 3.45f,
                     contactRadius = 6.25f,
                     isSegmentedArthropod = false,
                     isColossusQuadruped = true,
                     hasHeavyFootsteps = true,
-                    footstepInterval = 0.78f,
+                    footstepInterval = 0.72f,
                     quakeMaxRadius = 34.0f,
                     quakeIntensity = 0.56f
                 }
@@ -212,6 +212,10 @@ namespace Primordia.Gameplay
             public GameObject arachnidRig;
             public Transform arachnidBody;
             public readonly Transform[] arachnidLegs = new Transform[8];
+            public bool arachnidIsPbr;
+            public Transform arachnidPbrRoot;
+            public ProceduralRigLocomotion arachnidLocomotion;
+            public readonly List<Renderer> arachnidPbrRenderers = new List<Renderer>(4);
 
             public PredState state;
             public float timer;
@@ -220,6 +224,8 @@ namespace Primordia.Gameplay
             public float stunTimer;
             public float venomSlowTimer;
             public float venomDamageAccum;
+            public float maxHp;
+            public float currentHp;
             public float wakeTimer;
             public float webDropTimer;
             public Vector3 patrolTarget;
@@ -549,6 +555,17 @@ namespace Primordia.Gameplay
             {
                 for (int i = 0; i < _predators.Count; i++)
                     if (_predators[i].state != PredState.Dead && _predators[i].species == RegularSpecies.Scolopendra && _predators[i].scolopendraIsPbr)
+                        return true;
+                return false;
+            }
+        }
+
+        public bool IsAshArachnidPbrActiveDebug
+        {
+            get
+            {
+                for (int i = 0; i < _predators.Count; i++)
+                    if (_predators[i].state != PredState.Dead && _predators[i].species == RegularSpecies.AshArachnid && _predators[i].arachnidIsPbr)
                         return true;
                 return false;
             }
@@ -1573,19 +1590,20 @@ namespace Primordia.Gameplay
             return has ? b : new Bounds(Vector3.zero, Vector3.one);
         }
 
-        private static float SampleLocalDorsalY(GameObject pbrRoot, float localX, float localZ, float fallbackY)
+        private static float SampleLocalDorsalY(GameObject pbrRoot, float localX, float localZ, float fallbackY, float minAllowedLocalY, float maxAllowedLocalY)
         {
             SkinnedMeshRenderer smr = pbrRoot != null ? pbrRoot.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
-            if (smr == null || smr.sharedMesh == null) return fallbackY;
+            if (smr == null || smr.sharedMesh == null) return Mathf.Clamp(fallbackY, minAllowedLocalY, maxAllowedLocalY);
 
             Mesh baked = new Mesh();
-            smr.BakeMesh(baked, false);
+            // BakeMesh(true) incluye la escala real del SMR; transformamos solo con pos+rot para evitar doble escala.
+            smr.BakeMesh(baked, true);
             Vector3[] verts = baked.vertices;
             Transform space = pbrRoot.transform.parent != null ? pbrRoot.transform.parent : pbrRoot.transform;
             Matrix4x4 mat = space.worldToLocalMatrix * Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
 
             float maxY = float.MinValue;
-            float radiusSq = 0.85f * 0.85f;
+            float radiusSq = 0.65f * 0.65f;
             for (int i = 0; i < verts.Length; i++)
             {
                 Vector3 lp = mat.MultiplyPoint3x4(verts[i]);
@@ -1595,7 +1613,8 @@ namespace Primordia.Gameplay
                     maxY = lp.y;
             }
             DestroyImmediate(baked);
-            return maxY > 0.5f ? maxY : fallbackY;
+            float chosen = maxY > 0.5f ? maxY : fallbackY;
+            return Mathf.Clamp(chosen, minAllowedLocalY, maxAllowedLocalY);
         }
 
         private StickyWeb CreateStickyWeb(int idx)
@@ -1726,22 +1745,58 @@ namespace Primordia.Gameplay
                 }
             }
 
-            // 6. Sub-rig Aracnido de Ceniza (quitina volcanica oscura PBR + vetas brasa contenidas + 8 patas articuladas)
-            Material arachnidMat = GetOrCreateAshArachnidChitinMaterial();
+            // 6. Sub-rig Aracnido de Ceniza (PBR Char_E3_AshArachnid_01 con 8 patas limpias y bioluminiscencia roja)
             rp.arachnidRig = new GameObject("AshArachnidRig");
             rp.arachnidRig.transform.SetParent(root.transform, false);
-            rp.arachnidBody = AddPart("ArachnidBody", rp.arachnidRig.transform, arachnidBodyMesh, arachnidMat,
-                new Vector3(0f, 0.28f, 0f), Vector3.one, rp.renderers, castShadows: true).transform;
-            for (int leg = 0; leg < 8; leg++)
+            GameObject arachnidPrefab = Era3AssetRegistry.Load()?.charAshArachnid;
+            if (arachnidPrefab != null)
             {
-                float side = (leg % 2 == 0) ? -1f : 1f;
-                int pair = leg / 2;
-                float zOff = Mathf.Lerp(0.32f, -0.34f, pair / 3f);
-                float yaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
-                var legTf = AddPart($"ArachnidLeg_{leg}", rp.arachnidRig.transform, arachnidLegMesh, arachnidMat,
-                    new Vector3(side * 0.28f, 0.24f, zOff), Vector3.one * 1.05f, rp.renderers, castShadows: true).transform;
-                legTf.localRotation = Quaternion.Euler(0f, yaw, side * -12f);
-                rp.arachnidLegs[leg] = legTf;
+                rp.arachnidIsPbr = true;
+                GameObject pbrGo = Instantiate(arachnidPrefab, rp.arachnidRig.transform);
+                pbrGo.name = "PBR_AshArachnid";
+                pbrGo.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+                pbrGo.transform.localRotation = Quaternion.identity;
+                pbrGo.transform.localScale = Vector3.one;
+                StripColliders(pbrGo);
+                Bounds b = ComputeLocalBoundsAndEnableShadows(pbrGo, rp.arachnidPbrRenderers);
+                float calScale = 2.05f / Mathf.Max(0.25f, Mathf.Max(b.size.x, b.size.z));
+                pbrGo.transform.localScale = Vector3.one * calScale;
+
+                for (int r = 0; r < rp.arachnidPbrRenderers.Count; r++)
+                {
+                    if (rp.arachnidPbrRenderers[r] is SkinnedMeshRenderer smr)
+                    {
+                        smr.updateWhenOffscreen = false;
+                        Bounds lb = smr.localBounds;
+                        lb.Expand(0.75f);
+                        smr.localBounds = lb;
+                    }
+                }
+
+                var loco = pbrGo.GetComponent<ProceduralRigLocomotion>();
+                if (loco == null) loco = pbrGo.AddComponent<ProceduralRigLocomotion>();
+                loco.ConfigureStyle(ProceduralRigLocomotion.LocomotionStyle.Arachnid);
+                loco.EnsureInitialized();
+                rp.arachnidPbrRoot = pbrGo.transform;
+                rp.arachnidLocomotion = loco;
+                rp.arachnidBody = pbrGo.transform;
+            }
+            else
+            {
+                Material arachnidMat = GetOrCreateAshArachnidChitinMaterial();
+                rp.arachnidBody = AddPart("ArachnidBody", rp.arachnidRig.transform, arachnidBodyMesh, arachnidMat,
+                    new Vector3(0f, 0.28f, 0f), Vector3.one, rp.renderers, castShadows: true).transform;
+                for (int leg = 0; leg < 8; leg++)
+                {
+                    float side = (leg % 2 == 0) ? -1f : 1f;
+                    int pair = leg / 2;
+                    float zOff = Mathf.Lerp(0.32f, -0.34f, pair / 3f);
+                    float yaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
+                    var legTf = AddPart($"ArachnidLeg_{leg}", rp.arachnidRig.transform, arachnidLegMesh, arachnidMat,
+                        new Vector3(side * 0.28f, 0.24f, zOff), Vector3.one * 1.05f, rp.renderers, castShadows: true).transform;
+                    legTf.localRotation = Quaternion.Euler(0f, yaw, side * -12f);
+                    rp.arachnidLegs[leg] = legTf;
+                }
             }
 
             // Linea de telegrafia carmesi
@@ -1908,17 +1963,24 @@ namespace Primordia.Gameplay
 
                 Vector2[] truffleXZ =
                 {
-                    new Vector2( 0.00f,                   scaledB.size.z * 0.14f),
-                    new Vector2(-scaledB.size.x * 0.12f, -scaledB.size.z * 0.06f),
-                    new Vector2( scaledB.size.x * 0.12f, -scaledB.size.z * 0.22f)
+                    new Vector2( 0.00f,                   scaledB.size.z * 0.12f),
+                    new Vector2(-scaledB.size.x * 0.15f, -scaledB.size.z * 0.04f),
+                    new Vector2( scaledB.size.x * 0.15f, -scaledB.size.z * 0.16f)
                 };
                 Material trMat = GetOrCreateColossalTruffleMaterial();
                 for (int tr = 0; tr < 3; tr++)
                 {
-                    float surfY = SampleLocalDorsalY(pbrGo, truffleXZ[tr].x, truffleXZ[tr].y, act.colossusTopLocalY * 0.88f);
-                    Vector3 trPos = new Vector3(truffleXZ[tr].x, surfY + 0.04f, truffleXZ[tr].y);
+                    float surfY = SampleLocalDorsalY(
+                        pbrGo,
+                        truffleXZ[tr].x,
+                        truffleXZ[tr].y,
+                        act.colossusTopLocalY * 0.88f,
+                        act.colossusTopLocalY * 0.82f,
+                        act.colossusTopLocalY + 0.02f);
+                    // Anclar directamente a act.colossusRig.transform (escala 1, rotacion identidad) para evitar doble escala Tripo3D
+                    Vector3 rigLocalPos = new Vector3(truffleXZ[tr].x, surfY + 0.06f, truffleXZ[tr].y);
                     var trMr = AddPart($"ColossusBackTruffle_{tr}", act.colossusRig.transform, colossusTruffleMesh, trMat,
-                        trPos, Vector3.one * 0.86f, null, castShadows: false);
+                        rigLocalPos, Vector3.one * 0.62f, null, castShadows: false);
                     act.colossusTruffles[tr] = trMr.transform;
                     act.colossusTruffleMrs[tr] = trMr;
                     act.colossusTruffleReady[tr] = true;
@@ -2110,18 +2172,19 @@ namespace Primordia.Gameplay
                 mat.SetTexture("_BaseMap", solidColossusMaterial.GetTexture("_BaseMap"));
                 mat.SetTexture("_BumpMap", solidColossusMaterial.GetTexture("_BumpMap"));
             }
-            mat.SetColor("_BaseColor", PrimordiaPalette.Hex("#3F2E1A"));
+            mat.enableInstancing = true;
+            mat.SetColor("_BaseColor", PrimordiaPalette.Hex("#7C4D18"));
             mat.SetFloat("_BumpScale", 1.85f);
             mat.SetFloat("_OrganicMicroBump", 0.95f);
-            mat.SetFloat("_Smoothness", 0.24f);
-            mat.SetFloat("_WetSpecStrength", 0.26f);
-            mat.SetFloat("_Metallic", 0.04f);
-            mat.SetFloat("_VeinPatternStrength", 0.65f);
-            mat.SetColor("_VeinColor", PrimordiaPalette.Hex("#996624"));
-            mat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#6B4014"));
-            mat.SetFloat("_EmissionGain", 0.08f);
-            mat.SetFloat("_GroundAOStrength", 0.50f);
-            mat.SetFloat("_MaxHdr", 1.08f);
+            mat.SetFloat("_Smoothness", 0.34f);
+            mat.SetFloat("_WetSpecStrength", 0.36f);
+            mat.SetFloat("_Metallic", 0.06f);
+            mat.SetFloat("_VeinPatternStrength", 0.85f);
+            mat.SetColor("_VeinColor", PrimordiaPalette.Hex("#FFB830"));
+            mat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#FFA81E"));
+            mat.SetFloat("_EmissionGain", 0.52f);
+            mat.SetFloat("_GroundAOStrength", 0.35f);
+            mat.SetFloat("_MaxHdr", 1.65f);
             _colossalTruffleMaterial = mat;
             return _colossalTruffleMaterial;
         }
@@ -2356,6 +2419,8 @@ namespace Primordia.Gameplay
             p.stunTimer = 0f;
             p.venomSlowTimer = 0f;
             p.venomDamageAccum = 0f;
+            p.maxHp = _scaleIndex >= 3 ? 220f : 100f;
+            p.currentHp = p.maxHp;
             p.wakeTimer = 0f;
             p.webDropTimer = UnityEngine.Random.Range(4.0f, 8.5f);
             p.velocity = Vector3.zero;
@@ -2369,6 +2434,7 @@ namespace Primordia.Gameplay
             p.deathCollapseTimer = 0f;
             p.deathCollapseDustDone = false;
             if (p.scolopendraLocomotion != null) p.scolopendraLocomotion.ResetGaitState();
+            if (p.arachnidLocomotion != null) p.arachnidLocomotion.ResetGaitState();
             if (p.arachnidRig != null) p.arachnidRig.transform.localRotation = Quaternion.identity;
             if (p.scolopendraRig != null) p.scolopendraRig.transform.localRotation = Quaternion.identity;
             EnsurePredatorContactShadow(p);
@@ -2577,7 +2643,7 @@ namespace Primordia.Gameplay
             act.areaDischargeTimer = 0f;
             act.areaDamageApplied = false;
             act.overloadTimer = 0f;
-            act.maxHp = _scaleIndex >= 3 ? 1600f : (_scaleIndex >= 2 ? 1200f : 900f);
+            act.maxHp = _scaleIndex >= 3 ? 2650f : (_scaleIndex >= 2 ? 1200f : 900f);
             act.currentHp = act.maxHp;
             act.hitFlashTimer = 0f;
             act.dashHitCooldown = 0f;
@@ -2698,7 +2764,7 @@ namespace Primordia.Gameplay
             for (int i = 0; i < _predators.Count; i++)
             {
                 RegularPredator p = _predators[i];
-                if (p.state == PredState.Dead || !p.root.activeSelf) continue;
+                if (p.state == PredState.Dead || p.isDyingCollapse || p.currentHp <= 0f || !p.root.activeSelf) continue;
                 Vector3 to = p.tf.position - center;
                 to.y = 0f;
                 float d = to.magnitude;
@@ -2730,7 +2796,7 @@ namespace Primordia.Gameplay
                 for (int i = 0; i < _leviathans.Count; i++)
                 {
                     LeviathanActor act = _leviathans[i];
-                    if (!act.active || act.tf == null) continue;
+                    if (!act.active || act.isDyingCollapse || act.currentHp <= 0f || act.tf == null) continue;
                     Vector3 targetPos = act.profile != null && act.profile.isColossusQuadruped
                         ? (act.colossusHeadTf != null ? act.colossusHeadTf.position : act.tf.position)
                         : (act.headTf != null ? act.headTf.position : act.tf.position);
@@ -2746,7 +2812,7 @@ namespace Primordia.Gameplay
 
         public int ApplyVenomCloudTick(Vector3 center, float radius, int abilityLevel)
         {
-            int lvl = Mathf.Clamp(abilityLevel, 1, 10);
+            int lvl = Mathf.Clamp(abilityLevel, 1, EconomyManager.MaxAbilityLevel);
             float regDmg = 28f + lvl * 6f;
             float levDmg = 24f + lvl * 5f;
             int hits = 0;
@@ -2755,13 +2821,14 @@ namespace Primordia.Gameplay
             for (int i = 0; i < _predators.Count; i++)
             {
                 RegularPredator p = _predators[i];
-                if (p.state == PredState.Dead || !p.root.activeSelf || (TutorialHarmlessMode && p == _tutorialPhage))
+                if (p.state == PredState.Dead || p.isDyingCollapse || p.currentHp <= 0f || !p.root.activeSelf || (TutorialHarmlessMode && p == _tutorialPhage))
                     continue;
 
                 float d = Vector2.Distance(centerXZ, new Vector2(p.tf.position.x, p.tf.position.z));
                 if (d > radius + 0.75f) continue;
 
                 p.venomSlowTimer = Mathf.Max(p.venomSlowTimer, 1.15f);
+                p.currentHp = Mathf.Max(0f, p.currentHp - regDmg);
                 p.venomDamageAccum += regDmg;
 
                 if (p.state == PredState.Telegraph)
@@ -2770,14 +2837,15 @@ namespace Primordia.Gameplay
                     p.timer = 1.1f;
                     if (p.warnLine != null) p.warnLine.gameObject.SetActive(false);
                 }
-                if (p.venomDamageAccum >= 50f)
+                if (p.currentHp > 0f && p.currentHp <= p.maxHp * 0.5f)
                 {
                     p.stunTimer = Mathf.Max(p.stunTimer, 0.45f);
                     p.vulnerableTimer = Mathf.Max(p.vulnerableTimer, 1.8f);
                 }
 
+                // Solo resta HP en el tick (0 XP / 0 biomasa). La recompensa se otorga una sola vez al morir (HP <= 0).
                 PopupRequested?.Invoke($"-{Mathf.RoundToInt(regDmg)}", p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#5CFF3B"));
-                if (p.venomDamageAccum >= 100f)
+                if (p.currentHp <= 0f)
                 {
                     DevourPredator(p);
                 }
@@ -2789,15 +2857,20 @@ namespace Primordia.Gameplay
                 for (int i = 0; i < _leviathans.Count; i++)
                 {
                     LeviathanActor act = _leviathans[i];
-                    if (!act.active || act.tf == null) continue;
+                    if (!act.active || act.isDyingCollapse || act.currentHp <= 0f || act.tf == null) continue;
                     bool bodyHit = EvaluateLeviathanBodyHit(act, center, radius, out Vector3 hitPt);
                     float distCenter = Vector2.Distance(centerXZ, new Vector2(act.tf.position.x, act.tf.position.z));
                     if (bodyHit || distCenter <= radius + 1.5f)
                     {
                         if (!bodyHit) hitPt = act.colossusBody != null ? act.colossusBody.position : act.tf.position;
+                        float finalLevDmg = levDmg;
                         if (act.profile != null && act.profile.isColossusQuadruped)
+                        {
                             act.venomSlowTimer = Mathf.Max(act.venomSlowTimer, 1.35f);
-                        DamageLeviathan(act, levDmg, hitPt, isVortex: true);
+                            float colossusVenomRes = lvl <= 1 ? 0.68f : (lvl == 2 ? 0.78f : (lvl == 3 ? 0.90f : 1.0f));
+                            finalLevDmg *= colossusVenomRes;
+                        }
+                        DamageLeviathan(act, finalLevDmg, hitPt, isVortex: true);
                         hits++;
                     }
                 }
@@ -2984,6 +3057,8 @@ namespace Primordia.Gameplay
                 }
                 if (p.species == RegularSpecies.Scolopendra && p.scolopendraIsPbr && p.scolopendraLocomotion != null)
                     p.scolopendraLocomotion.TickLocomotion(dt, 0f, 0f, false, false, u, 0f);
+                else if (p.species == RegularSpecies.AshArachnid && p.arachnidIsPbr && p.arachnidLocomotion != null)
+                    p.arachnidLocomotion.TickLocomotion(dt, 0f, 0f, false, false, u, 0f);
                 else if (p.species == RegularSpecies.AshArachnid && p.arachnidRig != null)
                     p.arachnidRig.transform.localRotation = Quaternion.Euler(4f * u, 0f, 82f * p.deathCollapseSide * (u * u * (3f - 2f * u)));
 
@@ -3772,24 +3847,40 @@ namespace Primordia.Gameplay
                 }
                 case RegularSpecies.AshArachnid:
                 {
-                    float speedMove01 = actualSpeedXZ >= 0f ? Mathf.Clamp01(actualSpeedXZ / Mathf.Max(0.5f, PatrolSpeed)) : speedNorm;
-                    if (p.arachnidBody != null)
+                    if (p.arachnidIsPbr && p.arachnidLocomotion != null)
                     {
-                        float crouch = p.state == PredState.Telegraph ? 0.16f : 0.28f;
-                        p.arachnidBody.localPosition = new Vector3(0f, crouch, 0f);
+                        float pbrSpeed = p.state == PredState.Lunge ? 1.0f : Mathf.Clamp01(actualSpeedXZ >= 0f ? actualSpeedXZ / Mathf.Max(0.5f, PatrolSpeed) : speedNorm);
+                        p.arachnidLocomotion.SetVenomSlowed(p.venomSlowTimer > 0f);
+                        p.arachnidLocomotion.TickLocomotion(
+                            dt,
+                            pbrSpeed,
+                            p.lastTurnBias,
+                            false,
+                            p.state == PredState.Telegraph,
+                            0f,
+                            actualSpeedXZ);
                     }
-                    float ampScale = p.state == PredState.Telegraph ? 0.35f : Mathf.Lerp(0.18f, 1.0f, speedMove01);
-                    for (int leg = 0; leg < 8; leg++)
+                    else
                     {
-                        Transform legTf = p.arachnidLegs[leg];
-                        if (legTf == null) continue;
-                        float side = (leg % 2 == 0) ? -1f : 1f;
-                        int pair = leg / 2;
-                        float baseYaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
-                        float legPhase = p.stepPhase + ((leg + pair) % 2) * Mathf.PI;
-                        float swing = Mathf.Sin(legPhase) * 24f * ampScale;
-                        float lift = Mathf.Max(0f, Mathf.Cos(legPhase)) * 16f * ampScale;
-                        legTf.localRotation = Quaternion.Euler(lift, baseYaw + swing * side, side * -12f);
+                        float speedMove01 = actualSpeedXZ >= 0f ? Mathf.Clamp01(actualSpeedXZ / Mathf.Max(0.5f, PatrolSpeed)) : speedNorm;
+                        if (p.arachnidBody != null)
+                        {
+                            float crouch = p.state == PredState.Telegraph ? 0.16f : 0.28f;
+                            p.arachnidBody.localPosition = new Vector3(0f, crouch, 0f);
+                        }
+                        float ampScale = p.state == PredState.Telegraph ? 0.35f : Mathf.Lerp(0.18f, 1.0f, speedMove01);
+                        for (int leg = 0; leg < 8; leg++)
+                        {
+                            Transform legTf = p.arachnidLegs[leg];
+                            if (legTf == null) continue;
+                            float side = (leg % 2 == 0) ? -1f : 1f;
+                            int pair = leg / 2;
+                            float baseYaw = side * Mathf.Lerp(58f, 128f, pair / 3f);
+                            float legPhase = p.stepPhase + ((leg + pair) % 2) * Mathf.PI;
+                            float swing = Mathf.Sin(legPhase) * 24f * ampScale;
+                            float lift = Mathf.Max(0f, Mathf.Cos(legPhase)) * 16f * ampScale;
+                            legTf.localRotation = Quaternion.Euler(lift, baseYaw + swing * side, side * -12f);
+                        }
                     }
                     break;
                 }
@@ -3845,30 +3936,77 @@ namespace Primordia.Gameplay
 
             if (p.species == RegularSpecies.Scolopendra && p.scolopendraIsPbr && p.scolopendraPbrRenderers.Count > 0)
             {
-                Color pbrBase = Color.white;
+                float hostilePulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 4.2f + p.phase);
+                Color pbrBase = new Color(0.84f, 0.82f, 0.82f, 1f);
+                Color emCol = Color.Lerp(new Color(2.65f, 0.28f, 0.24f, 1f), new Color(3.30f, 0.42f, 0.34f, 1f), hostilePulse);
                 if (vulnerable01 > 0.5f)
                 {
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 7.5f + p.phase);
-                    pbrBase = Color.Lerp(Color.white, PrimordiaPalette.PredatorVulnerable, 0.38f + pulse * 0.20f);
+                    pbrBase = Color.Lerp(pbrBase, PrimordiaPalette.PredatorVulnerable, 0.38f + pulse * 0.20f);
+                    emCol = Color.Lerp(emCol, PrimordiaPalette.PredatorVulnerable * 2.2f, 0.65f);
                 }
                 else if (p.state == PredState.Telegraph)
                 {
                     float flash = Mathf.Abs(Mathf.Sin(Time.time * 20f));
-                    pbrBase = Color.Lerp(Color.white, PrimordiaPalette.PredatorCrimson, 0.35f * flash);
+                    pbrBase = Color.Lerp(pbrBase, PrimordiaPalette.PredatorCrimson, 0.28f * flash);
+                    emCol = Color.Lerp(emCol, new Color(3.60f, 0.55f, 0.35f, 1f), 0.55f * flash);
                 }
                 else if (p.state == PredState.Recover)
                 {
                     pbrBase = p.stunTimer > 0f
-                        ? Color.Lerp(Color.white, PrimordiaPalette.Hex("#FFD166"), 0.40f)
-                        : new Color(0.72f, 0.72f, 0.72f, 1f);
+                        ? Color.Lerp(pbrBase, PrimordiaPalette.Hex("#FFD166"), 0.35f)
+                        : new Color(0.68f, 0.66f, 0.66f, 1f);
+                    emCol *= 0.65f;
                 }
                 if (p.venomSlowTimer > 0f && vulnerable01 <= 0.5f)
-                    pbrBase = Color.Lerp(pbrBase, PrimordiaPalette.Hex("#5CFF3B"), 0.42f);
+                {
+                    pbrBase = Color.Lerp(pbrBase, PrimordiaPalette.Hex("#5CFF3B"), 0.38f);
+                    emCol = Color.Lerp(emCol, new Color(0.85f, 2.50f, 0.55f, 1f), 0.48f);
+                }
 
                 p.mpb.Clear();
                 p.mpb.SetColor("_BaseColor", pbrBase);
+                p.mpb.SetColor("_EmissionColor", emCol);
                 for (int i = 0; i < p.scolopendraPbrRenderers.Count; i++)
                     if (p.scolopendraPbrRenderers[i] != null) p.scolopendraPbrRenderers[i].SetPropertyBlock(p.mpb);
+                return;
+            }
+
+            if (p.species == RegularSpecies.AshArachnid && p.arachnidIsPbr && p.arachnidPbrRenderers.Count > 0)
+            {
+                float hostilePulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 4.8f + p.phase);
+                Color pbrBase = new Color(0.86f, 0.84f, 0.86f, 1f);
+                Color emCol = Color.Lerp(new Color(2.75f, 0.40f, 0.18f, 1f), new Color(3.40f, 0.58f, 0.26f, 1f), hostilePulse);
+                if (vulnerable01 > 0.5f)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 7.5f + p.phase);
+                    pbrBase = Color.Lerp(pbrBase, PrimordiaPalette.PredatorVulnerable, 0.38f + pulse * 0.20f);
+                    emCol = Color.Lerp(emCol, PrimordiaPalette.PredatorVulnerable * 2.2f, 0.65f);
+                }
+                else if (p.state == PredState.Telegraph)
+                {
+                    float flash = Mathf.Abs(Mathf.Sin(Time.time * 20f));
+                    pbrBase = Color.Lerp(pbrBase, new Color(1.0f, 0.32f, 0.18f, 1f), 0.26f * flash);
+                    emCol = Color.Lerp(emCol, new Color(3.65f, 0.68f, 0.28f, 1f), 0.55f * flash);
+                }
+                else if (p.state == PredState.Recover)
+                {
+                    pbrBase = p.stunTimer > 0f
+                        ? Color.Lerp(pbrBase, PrimordiaPalette.Hex("#FFD166"), 0.35f)
+                        : new Color(0.68f, 0.66f, 0.68f, 1f);
+                    emCol *= 0.65f;
+                }
+                if (p.venomSlowTimer > 0f && vulnerable01 <= 0.5f)
+                {
+                    pbrBase = Color.Lerp(pbrBase, PrimordiaPalette.Hex("#5CFF3B"), 0.38f);
+                    emCol = Color.Lerp(emCol, new Color(0.85f, 2.50f, 0.55f, 1f), 0.48f);
+                }
+
+                p.mpb.Clear();
+                p.mpb.SetColor("_BaseColor", pbrBase);
+                p.mpb.SetColor("_EmissionColor", emCol);
+                for (int i = 0; i < p.arachnidPbrRenderers.Count; i++)
+                    if (p.arachnidPbrRenderers[i] != null) p.arachnidPbrRenderers[i].SetPropertyBlock(p.mpb);
                 return;
             }
 
@@ -4056,7 +4194,7 @@ namespace Primordia.Gameplay
                     if (act.lungeTimer > 0f)
                     {
                         act.lungeTimer = Mathf.Max(0f, act.lungeTimer - dt);
-                        desiredSpeed = charging ? 0f : 8.6f;
+                        desiredSpeed = charging ? 0f : 10.4f;
                         goalXZ = ClampToProvokedHuntBand(prevPos + act.lungeDir * 8.0f);
                         hostilePitch = 2.5f;
                         hostileRoll = 1.5f;
@@ -4089,7 +4227,7 @@ namespace Primordia.Gameplay
                         goalXZ = playerInSanctuary
                             ? ClampToProvokedHuntBand(playerPos) + Vector3.Cross(Vector3.up, dirPl).normalized * 5.2f
                             : ClampToProvokedHuntBand(playerPos);
-                        desiredSpeed = Mathf.Max(2.5f, act.profile.cruiseSpeed) * 1.48f * speedScale;
+                        desiredSpeed = Mathf.Max(2.5f, act.profile.cruiseSpeed) * 1.54f * speedScale;
                         hostileAnimBoost = 1.38f;
 
                         if (act.attackCooldown <= 0f && !playerInSanctuary && distXZ <= 18.0f && !charging)
@@ -4154,7 +4292,7 @@ namespace Primordia.Gameplay
                 if (!charging && (huntNucleus || hostile) && distToGoal < 1.25f)
                     desiredSpeed = Mathf.Min(desiredSpeed, distToGoal * 1.6f);
 
-                float venomMult = act.venomSlowTimer > 0f ? 0.65f : 1.0f;
+                float venomMult = act.venomSlowTimer > 0f ? (act.profile.isColossusQuadruped ? 0.76f : 0.65f) : 1.0f;
                 float align = Mathf.Clamp(Vector3.Dot(fwdXZ, desiredDir), 0.15f, 1.0f);
                 float targetFwdSpeed = charging ? 0f : desiredSpeed * align * venomMult;
                 float accel = targetFwdSpeed < act.currentForwardSpeed ? 10.5f : 4.5f;
@@ -4679,10 +4817,11 @@ namespace Primordia.Gameplay
                     MeshRenderer trMr = act.colossusTruffleMrs[tr];
                     if (trMr == null || !act.colossusTruffleReady[tr]) continue;
                     float trPulse = 0.5f + 0.5f * Mathf.Sin(t * 4.5f + tr * 1.4f);
-                    Color trCol = Color.Lerp(PrimordiaPalette.Hex("#6E481B"), PrimordiaPalette.Hex("#A86D24"), trPulse);
+                    Color trCol = Color.Lerp(PrimordiaPalette.Hex("#B87420"), PrimordiaPalette.Hex("#F5B83D"), trPulse);
+                    act.mpb.Clear();
                     act.mpb.SetColor("_InstanceTint", trCol);
-                    act.mpb.SetFloat("_InstanceBoost", (0.12f + trPulse * 0.10f) * (1f - decay01 * 0.9f));
-                    act.mpb.SetFloat("_InstanceEmission", (0.10f + trPulse * 0.10f) * (1f - decay01 * 0.9f));
+                    act.mpb.SetFloat("_InstanceBoost", (0.34f + trPulse * 0.20f) * (1f - decay01 * 0.9f));
+                    act.mpb.SetFloat("_InstanceEmission", (0.50f + trPulse * 0.32f) * (1f - decay01 * 0.9f));
                     trMr.SetPropertyBlock(act.mpb);
                 }
                 return;
@@ -5749,7 +5888,7 @@ namespace Primordia.Gameplay
 
         private void DamageLeviathan(LeviathanActor act, float damage, Vector3 hitPos, bool isVortex, bool silent = false)
         {
-            if (act == null || !act.active || damage <= 0f || !IsLeviathanDamageableNow) return;
+            if (act == null || !act.active || act.isDyingCollapse || act.currentHp <= 0f || damage <= 0f || !IsLeviathanDamageableNow) return;
             if (_duelPhase >= LeviathanDuelPhase.DeathSequence && _duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count && act == _leviathans[_duelLoserIdx])
                 return;
 
@@ -5815,8 +5954,27 @@ namespace Primordia.Gameplay
 
             TotalLeviathansDefeated++;
             EconomyManager eco = EconomyManager.Instance;
-            double totalLoot = eco != null ? Math.Max(400.0, eco.CurrentLevelXpRequired * 1.75) : 1200.0;
+            double totalLoot = eco != null
+                ? (_scaleIndex >= 3 ? Math.Max(800.0, eco.CurrentLevelXpRequired * 2.25) : Math.Max(400.0, eco.CurrentLevelXpRequired * 1.75))
+                : 1200.0;
             ScatterOrbs(wp, totalLoot, 16);
+
+            if (_scaleIndex >= 3 && act.profile != null && act.profile.isColossusQuadruped)
+            {
+                int readyTruffles = 0;
+                for (int tr = 0; tr < act.colossusTruffleReady.Length; tr++)
+                {
+                    if (act.colossusTruffleReady[tr])
+                    {
+                        readyTruffles++;
+                        act.colossusTruffleReady[tr] = false;
+                        if (act.colossusTruffles[tr] != null)
+                            act.colossusTruffles[tr].gameObject.SetActive(false);
+                    }
+                }
+                if (readyTruffles > 0)
+                    ResourceNodeManager.Instance?.SpawnColossusDroppedTruffles(wp, readyTruffles);
+            }
 
             if (act.profile != null)
                 BiologicalCodex.Discover(act.profile.codexId);
@@ -5953,12 +6111,14 @@ namespace Primordia.Gameplay
                 Transform tf = act.colossusTruffles[tr];
                 if (tf == null) continue;
 
-                // Cosecha aerea o sobre el lomo mediante Salto Anfibio [E]
-                if (player != null && !player.IsRespawning && player.IsLeaping && playerPos.y >= GroundYAt(playerPos) + 1.25f)
+                // Cosecha aerea o sobre el lomo mediante Salto Anfibio [E] con comprobacion vertical 3D real
+                if (player != null && !player.IsRespawning && player.IsLeaping)
                 {
                     Vector3 wPos = tf.position;
                     float distXZ = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(wPos.x, wPos.z));
-                    if (distXZ <= 3.35f)
+                    float dy = Mathf.Abs(playerPos.y - wPos.y);
+                    float dist3D = Vector3.Distance(playerPos, wPos);
+                    if (dy <= 1.20f && distXZ <= 3.15f && dist3D <= 3.35f)
                     {
                         act.colossusTruffleReady[tr] = false;
                         act.colossusTruffleTimers[tr] = 24f;
@@ -5966,7 +6126,7 @@ namespace Primordia.Gameplay
                         TotalColossalTrufflesCollectedDebug++;
 
                         EconomyManager eco = EconomyManager.Instance;
-                        double reward = eco != null ? eco.CollectResource(3, wPos, true, extraMultiplier: 3.8) : 1200.0;
+                        double reward = eco != null ? eco.CollectResource(3, wPos, true, extraMultiplier: 7.5, isColossalSource: true) : 1800.0;
                         BiologicalCodex.Discover("g_vertical_truffles");
                         PrimordiaAudio.Instance?.PlayColossalTrufflePickup();
                         ShockwavePulseEffect.Instance?.SpawnCollectPop(wPos, PrimordiaPalette.Hex("#FBBF24"));
@@ -6559,6 +6719,11 @@ namespace Primordia.Gameplay
 
         private void DevourPredator(RegularPredator p)
         {
+            if (p == null || p.state == PredState.Dead || p.isDyingCollapse || p.root == null || !p.root.activeSelf)
+                return;
+            p.currentHp = 0f;
+            p.venomDamageAccum = 0f;
+
             EconomyManager eco = EconomyManager.Instance;
             double reward = 0.0;
             if (eco != null)
@@ -6599,6 +6764,8 @@ namespace Primordia.Gameplay
                 p.velocity = Vector3.zero;
                 if (p.species == RegularSpecies.Scolopendra && p.scolopendraIsPbr && p.scolopendraLocomotion != null)
                     p.scolopendraLocomotion.TriggerDeathCollapse(0.85f);
+                else if (p.species == RegularSpecies.AshArachnid && p.arachnidIsPbr && p.arachnidLocomotion != null)
+                    p.arachnidLocomotion.TriggerDeathCollapse(0.85f);
                 return;
             }
 

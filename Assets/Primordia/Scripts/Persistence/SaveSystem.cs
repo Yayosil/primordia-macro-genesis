@@ -12,7 +12,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 13;
+        public int saveVersion = 14;
         public bool tutorialCompleted;
         public List<string> seenDiscoveries = new List<string>();
         public int activeScaleIndex = 1;
@@ -123,7 +123,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 13,
+                saveVersion = 14,
                 tutorialCompleted = tutorialDone,
                 seenDiscoveries = seenDisc,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
@@ -193,6 +193,13 @@ namespace Primordia.Persistence
                 else if (data.seenDiscoveries == null)
                 {
                     data.seenDiscoveries = new List<string>();
+                }
+                if (data.saveVersion < 14)
+                {
+                    data.dashAbilityLevel = Mathf.Clamp(data.dashAbilityLevel <= 0 ? 1 : data.dashAbilityLevel, 1, 5);
+                    data.vortexAbilityLevel = Mathf.Clamp(data.vortexAbilityLevel <= 0 ? 1 : data.vortexAbilityLevel, 1, 5);
+                    data.leapAbilityLevel = Mathf.Clamp(data.leapAbilityLevel <= 0 ? 1 : data.leapAbilityLevel, 1, 5);
+                    data.saveVersion = 14;
                 }
                 return data;
             }

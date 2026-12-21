@@ -646,6 +646,9 @@ namespace Primordia.Editor
                 }
                 case "p3_arachnid":
                 {
+                    GameObject pbr = InstantiatePbrSubject(Era3AssetRegistry.Load()?.charAshArachnid, new Vector3(22f, 142f, 0f));
+                    if (pbr != null) return pbr;
+
                     var root = new GameObject(id);
                     root.transform.localRotation = Quaternion.Euler(28f, -38f, 0f);
                     Material mat = a.matSolidPBR != null ? a.matSolidPBR : a.matOrganism;

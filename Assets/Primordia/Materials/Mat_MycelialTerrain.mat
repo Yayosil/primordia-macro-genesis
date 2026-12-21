@@ -96,13 +96,13 @@ Material:
     - _Zone2Radius: 24.5
     m_Colors:
     - _AcidCrustColor: {r: 0.58, g: 0.56, b: 0.4, a: 1}
-    - _AcidMudColor: {r: 0.36, g: 0.42, b: 0.12, a: 1}
+    - _AcidMudColor: {r: 0.47, g: 0.55, b: 0.17, a: 1}
     - _AmberCrackColor: {r: 0.96, g: 0.66, b: 0.2, a: 1}
     - _AshColor: {r: 0.54, g: 0.47, b: 0.4, a: 1}
     - _AshCrackColor: {r: 0.76, g: 0.3, b: 0.14, a: 1}
-    - _BarrenColor: {r: 0.58, g: 0.44, b: 0.3, a: 1}
-    - _EarthColor: {r: 0.52, g: 0.4, b: 0.25, a: 1}
-    - _MossColor: {r: 0.26, g: 0.58, b: 0.24, a: 1}
+    - _BarrenColor: {r: 0.76, g: 0.58, b: 0.4, a: 1}
+    - _EarthColor: {r: 0.69, g: 0.53, b: 0.34, a: 1}
+    - _MossColor: {r: 0.35, g: 0.76, b: 0.33, a: 1}
     - _OuterFogColor: {r: 0.18, g: 0.38, b: 0.42, a: 1}
     - _VeinGlowColor: {r: 0.12, g: 0.78, b: 1, a: 1}
   m_BuildTextureStacks: []

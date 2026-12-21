@@ -350,8 +350,8 @@ Shader "Primordia/MycelialTerrain"
                 SamplePbrLayer(TEXTURE2D_ARGS(_SoilAlbedo, sampler_SoilAlbedo), TEXTURE2D_ARGS(_SoilNormal, sampler_SoilNormal), TEXTURE2D_ARGS(_SoilRoughness, sampler_SoilRoughness),
                     uvMicro, uvMacro, macroMix, 1.00, soilAlb, soilN, soilRgh, soilH);
 
-                // Variacion macro de humedad/albedo en Soil
-                float3 soilTint = lerp(float3(1.38, 1.32, 1.24), float3(1.74, 1.60, 1.44), saturate(lifeFactor * 0.55 + macroWarm * 0.45));
+                // Variacion macro de humedad/albedo en Soil (+15% adicional de legibilidad manteniendo contraste nocturno)
+                float3 soilTint = lerp(float3(1.91, 1.82, 1.71), float3(2.39, 2.21, 1.99), saturate(lifeFactor * 0.55 + macroWarm * 0.45));
                 soilTint *= lerp(float3(0.76, 0.84, 0.82), float3(1.08, 1.02, 0.95), macroHumid);
                 soilAlb *= soilTint;
                 soilRgh = saturate(soilRgh - (1.0 - macroHumid) * 0.14);
@@ -365,7 +365,7 @@ Shader "Primordia/MycelialTerrain"
                     SamplePbrLayer(TEXTURE2D_ARGS(_MossAlbedo, sampler_MossAlbedo), TEXTURE2D_ARGS(_MossNormal, sampler_MossNormal), TEXTURE2D_ARGS(_MossRoughness, sampler_MossRoughness),
                         uvMicro * 1.15, uvMacro * 1.10, macroMix, 1.22, mossAlb, mossN, mossRgh, mossH);
                     mossAlb = pow(max(mossAlb, 1e-4), 1.12);
-                    float3 mossTint = lerp(float3(0.96, 1.20, 0.88), float3(1.18, 1.42, 1.02), saturate(lifeFactor * 0.75 + macroHumid * 0.25));
+                    float3 mossTint = lerp(float3(1.36, 1.68, 1.24), float3(1.66, 2.00, 1.44), saturate(lifeFactor * 0.75 + macroHumid * 0.25));
                     mossTint *= lerp(float3(0.84, 0.94, 0.92), float3(1.12, 1.04, 0.82), macroWarm);
                     mossAlb *= mossTint;
                     mossRgh = saturate(mossRgh - (1.0 - macroHumid) * 0.10);
@@ -401,7 +401,7 @@ Shader "Primordia/MycelialTerrain"
                     float gritDx = vnoise((wp + float2(0.06, 0.0)) * 4.8) - vnoise((wp - float2(0.06, 0.0)) * 4.8);
                     float gritDz = vnoise((wp + float2(0.0, 0.06)) * 4.8) - vnoise((wp - float2(0.0, 0.06)) * 4.8);
 
-                    acidAlb = pow(max(acidAlb, 1e-4), 1.12) * lerp(float3(1.12, 1.20, 0.78), float3(1.34, 1.36, 0.90), vorLarge.y * 0.55 + fineNoise * 0.45);
+                    acidAlb = pow(max(acidAlb, 1e-4), 1.12) * lerp(float3(1.54, 1.64, 1.07), float3(1.84, 1.86, 1.23), vorLarge.y * 0.55 + fineNoise * 0.45);
                     acidAlb *= lerp(0.84, 1.16, mineralGrit);
                     acidAlb = lerp(acidAlb, _AcidCrustColor.rgb * 1.15, crustRim * 0.68);
                     acidAlb = lerp(acidAlb, _AcidMudColor.rgb * 0.54, acidPoolMask * 0.48);
@@ -476,7 +476,7 @@ Shader "Primordia/MycelialTerrain"
                 // Luz ambiental hemisferica legible (bosque humedo oliva-azulado, nunca #000000)
                 float hemi = N.y * 0.5 + 0.5;
                 float3 trilightAmb = lerp(unity_AmbientGround.rgb, unity_AmbientSky.rgb, hemi);
-                float3 ambient = max(trilightAmb * 1.28, float3(0.085, 0.115, 0.105)) * indirectAO;
+                float3 ambient = max(trilightAmb * 1.70, float3(0.130, 0.170, 0.155)) * indirectAO;
 
                 float3 lit = surfaceAlbedo * (ambient + mainLight.color * (ndotl * atten * directAO));
 

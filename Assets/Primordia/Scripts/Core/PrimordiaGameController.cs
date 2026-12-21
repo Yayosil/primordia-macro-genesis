@@ -80,7 +80,8 @@ namespace Primordia.Core
                     save.demoEndShown,
                     save.scale2DisplayLevelOffset,
                     save.scale2DisplayOffsetInitialized,
-                    save.leapAbilityLevel);
+                    save.leapAbilityLevel,
+                    save.activeScaleIndex);
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
                 PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated);
                 if (PrimordiaAudio.Instance != null)

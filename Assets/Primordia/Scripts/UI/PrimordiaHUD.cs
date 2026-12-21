@@ -3771,7 +3771,7 @@ namespace Primordia.UI
             if (_mutDashLevelText != null)
                 _mutDashLevelText.text = LocalizationManager.Format("common.level_ability", eco.DashAbilityLevel, eco.DashAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             if (_mutDashDescText != null)
-                _mutDashDescText.text = LocalizationManager.Get(eco.DashAbilityLevel >= 6 ? "mutagenic.dash_desc_high" : "mutagenic.dash_desc_low");
+                _mutDashDescText.text = LocalizationManager.Get(eco.DashAbilityLevel >= 3 ? "mutagenic.dash_desc_high" : "mutagenic.dash_desc_low");
             bool era3Venom = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
             Color spaceCol = era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
             if (_mutVortexCardObj != null)
@@ -3816,7 +3816,7 @@ namespace Primordia.UI
                 {
                     ShowCelebrationToast(
                         LocalizationManager.Format("toast.dash_up_title", prev, eco.DashAbilityLevel),
-                        LocalizationManager.Get(prev == 6 ? "toast.dash_up_unlock" : "toast.dash_up_desc"),
+                        LocalizationManager.Get(prev == 3 ? "toast.dash_up_unlock" : "toast.dash_up_desc"),
                         PrimordiaPalette.UiAccentEmerald);
                 }
             }
@@ -5987,7 +5987,9 @@ namespace Primordia.UI
                     node.borderImage.color = lvl > 0 ? acc : PrimordiaPalette.UiBorderMuted;
                     node.titleText.text = def != null ? def.GetDisplayName(activeScale).ToUpperInvariant() : node.branchId.ToString().ToUpperInvariant();
                     node.titleText.color = Color.Lerp(acc, Color.white, 0.35f);
-                    node.levelTagText.text = $"{lvl} / {EconomyManager.MaxPassiveBranchLevel}";
+                    bool isMaxBranch = lvl >= EconomyManager.MaxPassiveBranchLevel;
+                    string maxSuffix = LocalizationManager.GetOrFallback("common.max", "MÁX");
+                    node.levelTagText.text = isMaxBranch ? $"{lvl} / {EconomyManager.MaxPassiveBranchLevel} · {maxSuffix}" : $"{lvl} / {EconomyManager.MaxPassiveBranchLevel}";
                     node.levelTagText.color = lvl >= EconomyManager.MaxPassiveBranchLevel ? PrimordiaPalette.AnomalocarisGold : acc;
 
                     for (int p = 0; p < node.orbFills.Count; p++)
@@ -6002,13 +6004,17 @@ namespace Primordia.UI
                 }
 
                 int dLvl = eco.DashAbilityLevel;
+                string abilityMaxSuffix = LocalizationManager.GetOrFallback("common.max", "MÁX");
                 if (_myOrgDashTitle != null)
-                    _myOrgDashTitle.text = LocalizationManager.Format("myorg.dash_title", dLvl, EconomyManager.MaxAbilityLevel);
+                {
+                    string baseDashTitle = LocalizationManager.Format("myorg.dash_title", dLvl, EconomyManager.MaxAbilityLevel);
+                    _myOrgDashTitle.text = dLvl >= EconomyManager.MaxAbilityLevel ? $"{baseDashTitle} · {abilityMaxSuffix}" : baseDashTitle;
+                }
                 if (_myOrgDashStat != null)
                     _myOrgDashStat.text = LocalizationManager.Format("myorg.dash_stat",
                         eco.DashSpeedMultiplier,
                         eco.DashBaseCooldown * eco.AbilityCooldownMultiplier,
-                        dLvl >= 7 ? LocalizationManager.Get("myorg.dash_prow") : "");
+                        dLvl >= 4 ? LocalizationManager.Get("myorg.dash_prow") : "");
                 if (_myOrgDashFill != null)
                     _myOrgDashFill.fillAmount = dLvl / (float)EconomyManager.MaxAbilityLevel;
 
@@ -6054,13 +6060,14 @@ namespace Primordia.UI
                     if (_myOrgVortexTitle != null)
                     {
                         _myOrgVortexTitle.color = spaceCol;
-                        _myOrgVortexTitle.text = LocalizationManager.Format(era3Venom ? "myorg.venom_title" : "myorg.vortex_title", vLvl, EconomyManager.MaxAbilityLevel);
+                        string baseVTitle = LocalizationManager.Format(era3Venom ? "myorg.venom_title" : "myorg.vortex_title", vLvl, EconomyManager.MaxAbilityLevel);
+                        _myOrgVortexTitle.text = vLvl >= EconomyManager.MaxAbilityLevel ? $"{baseVTitle} · {abilityMaxSuffix}" : baseVTitle;
                     }
                     if (_myOrgVortexStat != null)
                     {
                         if (era3Venom)
                         {
-                            float lvlT = (Mathf.Clamp(vLvl, 1, 10) - 1) / 9f;
+                            float lvlT = (Mathf.Clamp(vLvl, 1, EconomyManager.MaxAbilityLevel) - 1) / (float)(EconomyManager.MaxAbilityLevel - 1);
                             float vRadius = Mathf.Lerp(6.0f, 12.5f, lvlT);
                             float vDur = Mathf.Lerp(3.8f, 4.8f, lvlT);
                             _myOrgVortexStat.text = LocalizationManager.Format("myorg.venom_stat",
@@ -6087,7 +6094,10 @@ namespace Primordia.UI
                 {
                     int lLvl = eco.LeapAbilityLevel;
                     if (_myOrgLeapTitle != null)
-                        _myOrgLeapTitle.text = LocalizationManager.Format("myorg.leap_title", lLvl, EconomyManager.MaxAbilityLevel);
+                    {
+                        string baseLTitle = LocalizationManager.Format("myorg.leap_title", lLvl, EconomyManager.MaxAbilityLevel);
+                        _myOrgLeapTitle.text = lLvl >= EconomyManager.MaxAbilityLevel ? $"{baseLTitle} · {abilityMaxSuffix}" : baseLTitle;
+                    }
                     if (_myOrgLeapStat != null)
                         _myOrgLeapStat.text = LocalizationManager.Format("myorg.leap_stat",
                             eco.LeapDistance,

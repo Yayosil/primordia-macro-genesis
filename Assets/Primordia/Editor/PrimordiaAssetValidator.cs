@@ -41,7 +41,9 @@ namespace Primordia.Editor
                 // Artrópodo marrón JumpingAmphipod con heurística +90Y queda mirando a -Z; -90Y alinea cabeza y antenas hacia +Z
                 ["Char_E3_JumpingAmphipod_01"] = new Vector3(0f, -90f, 0f),
                 // MotherNode Z-up Blender -> -90X coloca las raíces abajo (Y=0) y las láminas/cúpulas fúngicas hacia +Y
-                ["Prop_E3_MotherNode_01"] = new Vector3(-90f, 0f, 0f)
+                ["Prop_E3_MotherNode_01"] = new Vector3(-90f, 0f, 0f),
+                // AshArachnid ya trae cabeza/ojos/colmillos hacia +Z y abdomen hacia -Z; (0,0,0) evita giro heuristico
+                ["Char_E3_AshArachnid_01"] = Vector3.zero
             };
 
         [MenuItem("Primordia/Fase 0/Auditar y Generar Prefabs Era3")]
@@ -380,6 +382,12 @@ namespace Primordia.Editor
                         {
                             Bounds lb = smr.localBounds;
                             lb.Expand(0.35f);
+                            smr.localBounds = lb;
+                        }
+                        else if (cleanName.IndexOf("Arachnid", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            Bounds lb = smr.localBounds;
+                            lb.Expand(0.75f);
                             smr.localBounds = lb;
                         }
                     }
@@ -1086,6 +1094,8 @@ namespace Primordia.Editor
                 return ProceduralRigLocomotion.LocomotionStyle.Isopod;
             if (cleanName.IndexOf("Centipede", StringComparison.OrdinalIgnoreCase) >= 0)
                 return ProceduralRigLocomotion.LocomotionStyle.Centipede;
+            if (cleanName.IndexOf("Arachnid", StringComparison.OrdinalIgnoreCase) >= 0)
+                return ProceduralRigLocomotion.LocomotionStyle.Arachnid;
             if (cleanName.IndexOf("Colossus", StringComparison.OrdinalIgnoreCase) >= 0)
                 return ProceduralRigLocomotion.LocomotionStyle.Colossus;
             return ProceduralRigLocomotion.LocomotionStyle.Quadruped;
@@ -1118,6 +1128,7 @@ namespace Primordia.Editor
             reg.charJumpingAmphipod = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_JumpingAmphipod_01.prefab");
             reg.charSovereign = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_Sovereign_01.prefab");
             reg.charSymbioticMite = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_SymbioticMite_01.prefab");
+            reg.charAshArachnid = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Char_E3_AshArachnid_01.prefab");
 
             reg.pickupSporeCluster = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Pickup_E3_SporeCluster_01.prefab");
             reg.pickupAmberDrop = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Pickup_E3_AmberDrop_01.prefab");
@@ -1146,12 +1157,13 @@ namespace Primordia.Editor
             if (reg.charJumpingAmphipod != null) count++;
             if (reg.charSovereign != null) count++;
             if (reg.charSymbioticMite != null) count++;
+            if (reg.charAshArachnid != null) count++;
             if (reg.pickupSporeCluster != null) count++;
             if (reg.pickupAmberDrop != null) count++;
             if (reg.pickupTruffleBulb != null) count++;
 
             int acCount = (reg.acMossColossus != null ? 1 : 0) + (reg.acSovereign != null ? 1 : 0);
-            return $"REGISTRY={count}/19 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} | HybridAC={acCount}/2 ({Era3AssetRegistry.AssetFilePath})";
+            return $"REGISTRY={count}/20 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} | HybridAC={acCount}/2 ({Era3AssetRegistry.AssetFilePath})";
         }
 
         private static Bounds ComputeAccurateWorldBounds(GameObject root)

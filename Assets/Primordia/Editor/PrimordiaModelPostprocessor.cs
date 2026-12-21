@@ -464,7 +464,9 @@ namespace Primordia.Editor
             CreviceVeins,
             ChromaticPlusVeins,
             AmberCore,
-            SovereignCrest
+            SovereignCrest,
+            PredatorEmberRed,
+            PredatorCrimsonSegments
         }
 
         private struct BiolumSpec
@@ -628,6 +630,31 @@ namespace Primordia.Editor
                     minSmoothness = 0.68f,
                     baseColorTint = new Color(0.72f, 0.77f, 0.84f, 1f),
                     emissionHdrColor = new Color(2.45f, 2.75f, 2.95f, 1f)
+                };
+                return true;
+            }
+            if (string.Equals(cleanName, "Char_E3_AshArachnid_01", StringComparison.OrdinalIgnoreCase))
+            {
+                spec = new BiolumSpec
+                {
+                    active = true,
+                    mode = BiolumMode.PredatorEmberRed,
+                    minSmoothness = 0.54f,
+                    baseColorTint = new Color(0.86f, 0.84f, 0.86f, 1f),
+                    emissionHdrColor = new Color(3.25f, 0.52f, 0.24f, 1f)
+                };
+                return true;
+            }
+            if (string.Equals(cleanName, "Char_E3_GiantCentipede_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Char_E3_Scolopendra_01", StringComparison.OrdinalIgnoreCase))
+            {
+                spec = new BiolumSpec
+                {
+                    active = true,
+                    mode = BiolumMode.PredatorCrimsonSegments,
+                    minSmoothness = 0.54f,
+                    baseColorTint = new Color(0.84f, 0.82f, 0.82f, 1f),
+                    emissionHdrColor = new Color(3.15f, 0.36f, 0.32f, 1f)
                 };
                 return true;
             }
@@ -976,7 +1003,14 @@ namespace Primordia.Editor
                 int litCount = 0;
                 float coverage = 0f;
 
-                if (spec.mode == BiolumMode.AmberCore)
+                bool isSharpPredatorMask = spec.mode == BiolumMode.PredatorEmberRed
+                    || spec.mode == BiolumMode.PredatorCrimsonSegments;
+                if (isSharpPredatorMask)
+                {
+                    litCount = EvaluatePredatorRedGlowMask(srcPixels, srcW, srcH, dstW, dstH, spec.mode, work);
+                    coverage = totalCount > 0 ? litCount / (float)totalCount : 0f;
+                }
+                else if (spec.mode == BiolumMode.AmberCore)
                 {
                     litCount = EvaluateAmberCoreMask(srcPixels, srcW, srcH, dstW, dstH, work);
                     coverage = totalCount > 0 ? litCount / (float)totalCount : 0f;
@@ -1033,23 +1067,38 @@ namespace Primordia.Editor
                     }
                 }
 
-                // Suavizado ligero 3x3 para evitar aliasing en el mapa de 512px
+                // Depredadores rojos: conservar maxima nitidez sin difuminado 3x3
                 Color32[] outPixels = new Color32[totalCount];
-                for (int y = 0; y < dstH; y++)
+                if (isSharpPredatorMask)
                 {
-                    int ym = Math.Max(0, y - 1);
-                    int yp = Math.Min(dstH - 1, y + 1);
-                    for (int x = 0; x < dstW; x++)
+                    for (int i = 0; i < totalCount; i++)
                     {
-                        int xm = Math.Max(0, x - 1);
-                        int xp = Math.Min(dstW - 1, x + 1);
-                        Color c = work[y * dstW + x];
-                        Color avg = (work[ym * dstW + x] + work[yp * dstW + x] + work[y * dstW + xm] + work[y * dstW + xp]) * 0.25f;
-                        Color finalCol = c * 0.72f + avg * 0.28f;
-                        byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(finalCol.r * 255f), 0, 255);
-                        byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(finalCol.g * 255f), 0, 255);
-                        byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(finalCol.b * 255f), 0, 255);
-                        outPixels[y * dstW + x] = new Color32(r, g, b, 255);
+                        Color c = work[i];
+                        byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(c.r * 255f), 0, 255);
+                        byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * 255f), 0, 255);
+                        byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * 255f), 0, 255);
+                        outPixels[i] = new Color32(r, g, b, 255);
+                    }
+                }
+                else
+                {
+                    // Suavizado ligero 3x3 para evitar aliasing en el mapa de 512px
+                    for (int y = 0; y < dstH; y++)
+                    {
+                        int ym = Math.Max(0, y - 1);
+                        int yp = Math.Min(dstH - 1, y + 1);
+                        for (int x = 0; x < dstW; x++)
+                        {
+                            int xm = Math.Max(0, x - 1);
+                            int xp = Math.Min(dstW - 1, x + 1);
+                            Color c = work[y * dstW + x];
+                            Color avg = (work[ym * dstW + x] + work[yp * dstW + x] + work[y * dstW + xm] + work[y * dstW + xp]) * 0.25f;
+                            Color finalCol = c * 0.72f + avg * 0.28f;
+                            byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(finalCol.r * 255f), 0, 255);
+                            byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(finalCol.g * 255f), 0, 255);
+                            byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(finalCol.b * 255f), 0, 255);
+                            outPixels[y * dstW + x] = new Color32(r, g, b, 255);
+                        }
                     }
                 }
 
@@ -1077,6 +1126,95 @@ namespace Primordia.Editor
             for (int i = 0; i < buf.Length; i++)
                 if (Mathf.Max(buf[i].r, Mathf.Max(buf[i].g, buf[i].b)) > 0.08f) c++;
             return c;
+        }
+
+        private static int EvaluatePredatorRedGlowMask(
+            Color[] srcPixels,
+            int srcW,
+            int srcH,
+            int dstW,
+            int dstH,
+            BiolumMode mode,
+            Color[] outWork)
+        {
+            bool isArachnid = mode == BiolumMode.PredatorEmberRed;
+            Color deepCol = isArachnid
+                ? new Color(1.00f, 0.09f, 0.05f, 1f)   // #FF170D
+                : new Color(1.00f, 0.08f, 0.13f, 1f);  // #FF1421
+            Color hotCol = isArachnid
+                ? new Color(1.00f, 0.25f, 0.09f, 1f)   // #FF4018
+                : new Color(1.00f, 0.20f, 0.11f, 1f);  // #FF321C
+
+            int litCount = 0;
+            for (int y = 0; y < dstH; y++)
+            {
+                int sy0 = Mathf.Clamp(Mathf.FloorToInt((y / (float)dstH) * srcH), 0, srcH - 1);
+                int sy1 = Mathf.Clamp(Mathf.CeilToInt(((y + 1) / (float)dstH) * srcH), sy0 + 1, srcH);
+                for (int x = 0; x < dstW; x++)
+                {
+                    int sx0 = Mathf.Clamp(Mathf.FloorToInt((x / (float)dstW) * srcW), 0, srcW - 1);
+                    int sx1 = Mathf.Clamp(Mathf.CeilToInt(((x + 1) / (float)dstW) * srcW), sx0 + 1, srcW);
+
+                    // Max-pooling local sobre el bloque fuente para no perder ni borronear grietas finas
+                    float bestW = 0f;
+                    float bestHot = 0f;
+                    for (int sy = sy0; sy < sy1; sy++)
+                    {
+                        int row = sy * srcW;
+                        for (int sx = sx0; sx < sx1; sx++)
+                        {
+                            Color c = srcPixels[row + sx];
+                            Color.RGBToHSV(c, out float h, out float s, out float v);
+                            bool warmHue = h <= 0.135f || h >= 0.94f;
+                            if (!warmHue) continue;
+
+                            float w = 0f;
+                            if (isArachnid)
+                            {
+                                if (s >= 0.36f && v >= 0.24f && (c.r - c.b) >= 0.13f && c.r >= c.b * 1.65f)
+                                {
+                                    float sW = SmoothEdge(0.36f, 0.72f, s);
+                                    float vW = SmoothEdge(0.24f, 0.70f, v);
+                                    float dW = SmoothEdge(0.13f, 0.42f, c.r - c.b);
+                                    w = Mathf.Clamp01(sW * vW * dW * 1.15f);
+                                }
+                            }
+                            else
+                            {
+                                // Escolopendra: excluir estrictamente musgo verde (g >= r) y quitina marron mate
+                                if (c.r >= c.g * 1.16f && s >= 0.45f && v >= 0.32f && (c.r - c.b) >= 0.17f && c.r >= c.b * 2.0f)
+                                {
+                                    float sW = SmoothEdge(0.45f, 0.78f, s);
+                                    float vW = SmoothEdge(0.32f, 0.76f, v);
+                                    float dW = SmoothEdge(0.17f, 0.48f, c.r - c.b);
+                                    w = Mathf.Clamp01(sW * vW * dW * 1.22f);
+                                }
+                            }
+
+                            if (w > bestW)
+                            {
+                                bestW = w;
+                                bestHot = Mathf.Clamp01((v - 0.30f) / 0.58f);
+                            }
+                        }
+                    }
+
+                    if (bestW > 0.04f)
+                    {
+                        float shaped = Mathf.Pow(bestW, 0.78f);
+                        Color col = Color.Lerp(deepCol, hotCol, bestHot) * shaped;
+                        col.a = 1f;
+                        outWork[y * dstW + x] = col;
+                        if (shaped > 0.08f) litCount++;
+                    }
+                    else
+                    {
+                        outWork[y * dstW + x] = new Color(0f, 0f, 0f, 1f);
+                    }
+                }
+            }
+
+            return litCount;
         }
 
         private static int EvaluateAmberCoreMask(Color[] srcPixels, int srcW, int srcH, int dstW, int dstH, Color[] outWork)

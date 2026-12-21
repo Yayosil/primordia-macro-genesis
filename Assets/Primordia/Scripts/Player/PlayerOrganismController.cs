@@ -130,12 +130,45 @@ namespace Primordia.Player
         private float _prevLeapReady = 1f;
 
         // Salto Anfibio / Impacto Sismico [E] (Exclusivo Era III+)
-        private const float LeapDurationSeconds = 0.68f;
-        private const float LeapPeakHeight = 4.60f;
+        private float _activeLeapDuration = 0.62f;
+        private float _activeLeapPeakHeight = 3.20f;
+        private float _activeLeapAirControl = 4.2f;
         private float _leapCooldownRemaining;
         private float _leapActiveTimer;
         private Vector3 _leapStartXZ;
         private Vector3 _leapEndXZ;
+
+        public static float GetLeapPeakHeightForLevel(int level)
+        {
+            int lvl = Mathf.Clamp(level, 1, EconomyManager.MaxAbilityLevel);
+            return lvl switch
+            {
+                1 => 3.20f,
+                2 => 4.25f,
+                3 => 5.35f,
+                4 => 7.90f,
+                5 => 8.95f,
+                _ => 8.95f + (lvl - 5) * 0.30f
+            };
+        }
+
+        public static float GetLeapDurationForLevel(int level)
+        {
+            int lvl = Mathf.Clamp(level, 1, EconomyManager.MaxAbilityLevel);
+            if (lvl <= 5)
+                return Mathf.Lerp(0.62f, 0.84f, (lvl - 1) / 4f);
+            return Mathf.Lerp(0.84f, 0.92f, (lvl - 5) / 5f);
+        }
+
+        public static float GetLeapAirControlForLevel(int level)
+        {
+            int lvl = Mathf.Clamp(level, 1, EconomyManager.MaxAbilityLevel);
+            if (lvl <= 5)
+                return Mathf.Lerp(4.2f, 6.4f, (lvl - 1) / 4f);
+            return Mathf.Lerp(6.4f, 7.2f, (lvl - 5) / 5f);
+        }
+
+        public float CurrentLeapPeakHeightForLevel => GetLeapPeakHeightForLevel(LeapLevel);
         private bool _isPerchedOnCap;
         private float _perchedCapY;
         private float _prevWalkSin;
@@ -251,8 +284,8 @@ namespace Primordia.Player
         public bool IsRespawning { get; private set; }
         public float CurrentSpeed { get; private set; }
         public bool IsDashing => _dashActiveTimer > 0f;
-        public bool IsDashKnockbackActive => (IsDashing || _dashKnockbackGraceTimer > 0f) && DashLevel >= 7;
-        public float DashKnockbackStrength => IsDashKnockbackActive ? Mathf.Lerp(14f, 22f, (DashLevel - 7) / 3f) : 0f;
+        public bool IsDashKnockbackActive => (IsDashing || _dashKnockbackGraceTimer > 0f) && DashLevel >= 4;
+        public float DashKnockbackStrength => IsDashKnockbackActive ? Mathf.Lerp(14f, 22f, Mathf.Clamp01((DashLevel - 4) / 1f)) : 0f;
         public int DashAbilityLevel => DashLevel;
         public bool IsSlipstreaming => _slipstreamTimer > 0f || _dashActiveTimer > 0f;
         public bool IsInvulnerable => _invulnTimer > 0f || _silentProtectionTimer > 0f;
@@ -618,6 +651,8 @@ namespace Primordia.Player
             _velocity = Vector3.zero;
             _dashChargeTimer = 0f;
             _dashActiveTimer = 0f;
+            _dashCooldownRemaining = 0f;
+            _pulseCooldownRemaining = 0f;
             _dashReboundTimer = 0f;
             _dashKnockbackGraceTimer = 0f;
             _leapActiveTimer = 0f;
@@ -995,12 +1030,14 @@ namespace Primordia.Player
             if (_leapActiveTimer > 0f)
             {
                 _leapActiveTimer = Mathf.Max(0f, _leapActiveTimer - dt);
-                float u = 1f - Mathf.Clamp01(_leapActiveTimer / LeapDurationSeconds);
+                float leapDur = Mathf.Max(0.10f, _activeLeapDuration);
+                float leapPeak = Mathf.Max(1.0f, _activeLeapPeakHeight);
+                float u = 1f - Mathf.Clamp01(_leapActiveTimer / leapDur);
 
-                // Control aereo tactico ligero durante el salto [E]
+                // Control aereo tactico escalado por nivel durante el salto [E]
                 if (desiredDir.sqrMagnitude > 0.01f)
                 {
-                    _leapEndXZ += desiredDir * (4.4f * dt);
+                    _leapEndXZ += desiredDir * (_activeLeapAirControl * dt);
                     float maxR = lethalRadius + 16.0f;
                     Vector2 endXZ = new Vector2(_leapEndXZ.x, _leapEndXZ.z);
                     if (endXZ.magnitude > maxR)
@@ -1014,17 +1051,17 @@ namespace Primordia.Player
                 Vector3 pos = Vector3.Lerp(_leapStartXZ, _leapEndXZ, u);
                 float endGroundY = GroundYAt(_leapEndXZ);
                 float baseGroundY = Mathf.Lerp(_leapStartXZ.y, endGroundY, u);
-                float h = 4.0f * LeapPeakHeight * u * (1f - u);
+                float h = 4.0f * leapPeak * u * (1f - u);
                 CurrentLeapHeightOffset = h;
                 pos.y = baseGroundY + h;
 
                 float dCenter = new Vector2(pos.x, pos.z).magnitude;
                 IsInToxicZone = dCenter > zone2R;
                 IsInLethalZone = dCenter > lethalRadius;
-                CurrentSpeed = Vector3.Distance(_leapStartXZ, _leapEndXZ) / LeapDurationSeconds;
+                CurrentSpeed = Vector3.Distance(_leapStartXZ, _leapEndXZ) / leapDur;
                 _actualHorizontalSpeedXZ = 0f;
                 _actualForwardSpeedXZ = 0f;
-                float vy = 4.0f * LeapPeakHeight * (1f - 2f * u) / Mathf.Max(0.05f, LeapDurationSeconds);
+                float vy = 4.0f * leapPeak * (1f - 2f * u) / leapDur;
                 GetActiveEra3PbrLocomotion()?.SetAirborneVerticalVelocity(vy);
                 UpdateEra3ContactShadow(pos, h);
 
@@ -1034,12 +1071,12 @@ namespace Primordia.Player
                     Vector3 markerXZ = Vector3.Lerp(pos, _leapEndXZ, 0.35f);
                     float markerGroundY = GroundYAt(markerXZ);
                     leapGroundShadowTf.position = new Vector3(markerXZ.x, markerGroundY + 0.06f, markerXZ.z);
-                    float s = Mathf.Lerp(1.65f, 0.92f, Mathf.Clamp01(h / LeapPeakHeight));
+                    float s = Mathf.Lerp(1.65f, 0.92f, Mathf.Clamp01(h / leapPeak));
                     leapGroundShadowTf.localScale = new Vector3(s, 1f, s);
                     if (leapGroundShadowMr != null && _leapShadowMpb != null)
                     {
                         Color shadowCol = Color.Lerp(new Color(0.02f, 0.04f, 0.03f, 0.58f), new Color(0.68f, 0.52f, 0.16f, 0.42f), u * 0.45f);
-                        shadowCol.a = Mathf.Lerp(0.60f, 0.28f, Mathf.Clamp01(h / LeapPeakHeight));
+                        shadowCol.a = Mathf.Lerp(0.60f, 0.28f, Mathf.Clamp01(h / leapPeak));
                         _leapShadowMpb.SetColor("_BaseColor", shadowCol);
                         leapGroundShadowMr.SetPropertyBlock(_leapShadowMpb);
                     }
@@ -1258,7 +1295,7 @@ namespace Primordia.Player
             _era3ContactShadowTf.position = new Vector3(worldPos.x, gy, worldPos.z);
             _era3ContactShadowTf.rotation = Quaternion.FromToRotation(Vector3.up, gNorm);
 
-            float h01 = Mathf.Clamp01(heightAboveGround / Mathf.Max(0.5f, LeapPeakHeight));
+            float h01 = Mathf.Clamp01(heightAboveGround / Mathf.Max(0.5f, _activeLeapPeakHeight));
             float baseSize = 1.45f * Mathf.Lerp(1.0f, 0.58f, h01);
             _era3ContactShadowTf.localScale = new Vector3(baseSize, 1f, baseSize * 1.25f);
             if (_era3ContactShadowMr != null && _era3ShadowMpb != null)
@@ -1825,7 +1862,7 @@ namespace Primordia.Player
 
             if (_activeScale >= 3)
             {
-                float lvlT = (Mathf.Clamp(vortexLvl, 1, 10) - 1) / 9f;
+                float lvlT = (Mathf.Clamp(vortexLvl, 1, EconomyManager.MaxAbilityLevel) - 1) / (float)(EconomyManager.MaxAbilityLevel - 1);
                 float cloudRadius = Mathf.Lerp(6.0f, 12.5f, lvlT);
                 float cloudDuration = Mathf.Lerp(3.8f, 4.8f, lvlT);
                 SpawnVenomCloud(transform.position, cloudRadius, cloudDuration);
@@ -1874,11 +1911,11 @@ namespace Primordia.Player
                 var main = _venomSmokeParticles.main;
                 main.playOnAwake = false;
                 main.loop = false;
-                main.startLifetime = new ParticleSystem.MinMaxCurve(1.8f, 2.7f);
+                main.startLifetime = new ParticleSystem.MinMaxCurve(2.2f, 3.4f);
                 main.startSpeed = 0f;
-                main.startSize = new ParticleSystem.MinMaxCurve(1.75f, 3.05f);
+                main.startSize = new ParticleSystem.MinMaxCurve(3.0f, 5.2f);
                 main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-                main.maxParticles = 48;
+                main.maxParticles = 45;
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
 
                 var em = _venomSmokeParticles.emission;
@@ -1886,29 +1923,31 @@ namespace Primordia.Player
 
                 var rotLife = _venomSmokeParticles.rotationOverLifetime;
                 rotLife.enabled = true;
-                rotLife.z = new ParticleSystem.MinMaxCurve(-0.35f, 0.35f);
+                rotLife.z = new ParticleSystem.MinMaxCurve(-0.32f, 0.32f);
 
                 var noise = _venomSmokeParticles.noise;
                 noise.enabled = true;
-                noise.strength = 0.45f;
-                noise.frequency = 0.35f;
+                noise.strength = 0.55f;
+                noise.frequency = 0.32f;
 
                 var szLife = _venomSmokeParticles.sizeOverLifetime;
                 szLife.enabled = true;
                 szLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
-                    new Keyframe(0f, 0.50f),
-                    new Keyframe(0.32f, 1.05f),
-                    new Keyframe(1f, 1.38f)));
+                    new Keyframe(0f, 0.85f),
+                    new Keyframe(0.22f, 1.18f),
+                    new Keyframe(1f, 1.42f)));
 
                 var colLife = _venomSmokeParticles.colorOverLifetime;
                 colLife.enabled = true;
                 var sg = new Gradient();
                 sg.SetKeys(
                     new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.18f), new GradientAlphaKey(0.65f, 0.65f), new GradientAlphaKey(0f, 1f) });
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1.0f, 0.06f), new GradientAlphaKey(0.68f, 0.45f), new GradientAlphaKey(0f, 1f) });
                 colLife.color = sg;
 
                 var smPr = smGo.GetComponent<ParticleSystemRenderer>();
+                smPr.shadowCastingMode = ShadowCastingMode.Off;
+                smPr.receiveShadows = false;
                 Shader pUnlit = Shader.Find("Universal Render Pipeline/Particles/Unlit");
                 if (pUnlit == null) pUnlit = Shader.Find("Universal Render Pipeline/Unlit");
                 if (pUnlit != null)
@@ -1920,6 +1959,10 @@ namespace Primordia.Player
                     _venomSmokeMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
                     _venomSmokeMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
                     _venomSmokeMat.SetInt("_ZWrite", 0);
+                    _venomSmokeMat.SetFloat("_SoftParticlesEnabled", 1f);
+                    _venomSmokeMat.SetFloat("_SoftParticlesNearFadeDistance", 0.25f);
+                    _venomSmokeMat.SetFloat("_SoftParticlesFarFadeDistance", 1.85f);
+                    _venomSmokeMat.EnableKeyword("_SOFTPARTICLES_ON");
                     _venomSmokeMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                     _venomSmokeMat.renderQueue = 3016;
                     smPr.sharedMaterial = _venomSmokeMat;
@@ -1936,10 +1979,10 @@ namespace Primordia.Player
                 var main = _venomSprayParticles.main;
                 main.playOnAwake = false;
                 main.loop = false;
-                main.startLifetime = new ParticleSystem.MinMaxCurve(1.0f, 1.75f);
+                main.startLifetime = new ParticleSystem.MinMaxCurve(1.4f, 2.4f);
                 main.startSpeed = 0f;
-                main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
-                main.maxParticles = 72;
+                main.startSize = new ParticleSystem.MinMaxCurve(0.42f, 0.92f);
+                main.maxParticles = 30;
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
 
                 var em = _venomSprayParticles.emission;
@@ -1947,15 +1990,15 @@ namespace Primordia.Player
 
                 var limitVel = _venomSprayParticles.limitVelocityOverLifetime;
                 limitVel.enabled = true;
-                limitVel.limit = 0.85f;
-                limitVel.dampen = 0.18f;
+                limitVel.limit = 1.05f;
+                limitVel.dampen = 0.16f;
 
                 var sizeLife = _venomSprayParticles.sizeOverLifetime;
                 sizeLife.enabled = true;
                 AnimationCurve szCurve = new AnimationCurve(
                     new Keyframe(0f, 0.55f),
-                    new Keyframe(0.35f, 1.12f),
-                    new Keyframe(1f, 1.42f));
+                    new Keyframe(0.30f, 1.15f),
+                    new Keyframe(1f, 1.35f));
                 sizeLife.size = new ParticleSystem.MinMaxCurve(1f, szCurve);
 
                 var colLife = _venomSprayParticles.colorOverLifetime;
@@ -1963,19 +2006,21 @@ namespace Primordia.Player
                 Gradient g = new Gradient();
                 g.SetKeys(
                     new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.14f), new GradientAlphaKey(0.68f, 0.58f), new GradientAlphaKey(0f, 1f) }
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.95f, 0.12f), new GradientAlphaKey(0.70f, 0.56f), new GradientAlphaKey(0f, 1f) }
                 );
                 colLife.color = g;
 
                 var pr = psGo.GetComponent<ParticleSystemRenderer>();
+                pr.shadowCastingMode = ShadowCastingMode.Off;
+                pr.receiveShadows = false;
                 Shader sp = Shader.Find("Primordia/SoftParticle");
                 if (sp != null)
                 {
                     _venomParticleMat = new Material(sp);
                     _venomParticleMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
                     _venomParticleMat.SetColor("_BaseColor", Color.white);
-                    _venomParticleMat.SetFloat("_HdrScale", 1.0f);
-                    _venomParticleMat.SetFloat("_MaxHdr", 1.20f);
+                    _venomParticleMat.SetFloat("_HdrScale", 1.18f);
+                    _venomParticleMat.SetFloat("_MaxHdr", 1.48f);
                     pr.sharedMaterial = _venomParticleMat;
                 }
             }
@@ -2001,8 +2046,8 @@ namespace Primordia.Player
                         cols[y * size + x] = new Color(0f, 0f, 0f, 0f);
                         continue;
                     }
-                    float gauss = Mathf.Exp(-3.6f * r2) * (1f - r2);
-                    float wisp = 0.78f + 0.14f * Mathf.Sin(nx * 4.2f + ny * 3.1f) + 0.08f * Mathf.Cos(ny * 6.5f - nx * 4.8f);
+                    float gauss = Mathf.Exp(-2.6f * r2) * (1f - r2);
+                    float wisp = 0.82f + 0.12f * Mathf.Sin(nx * 3.8f + ny * 2.9f) + 0.06f * Mathf.Cos(ny * 5.8f - nx * 4.4f);
                     cols[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(gauss * wisp));
                 }
             }
@@ -2233,27 +2278,31 @@ namespace Primordia.Player
             ActiveVenomCloudCount = cnt;
             ActiveVenomCloudRemaining = Mathf.Max(ActiveVenomCloudRemaining, duration);
 
-            // Capas volumetricas suaves de humo acido + esporas luminosas contenidas (HDR < 1.25, cero discos planos ni contorno blanco)
+            // Nube toxica volumetrica grande, espesa y suave escalada por nivel (<= 75 particulas simultaneas, cero discos planos ni cortes contra el suelo)
+            float radScale = Mathf.Lerp(1.0f, 1.95f, Mathf.InverseLerp(6.0f, 12.5f, radius));
+            float smokeScale = Mathf.Lerp(1.0f, 1.48f, Mathf.InverseLerp(6.0f, 12.5f, radius));
             if (_venomSmokeParticles != null)
             {
-                for (int i = 0; i < 16; i++)
+                _venomSmokeParticles.Clear();
+                for (int i = 0; i < 32; i++)
                 {
-                    float ang = (i / 16f) * Mathf.PI * 2f + Random.Range(-0.22f, 0.22f);
-                    float radial = radius * Mathf.Sqrt(Random.Range(0.05f, 0.85f));
+                    float ang = (i / 32f) * Mathf.PI * 2f + Random.Range(-0.20f, 0.20f);
+                    float radial = radius * Mathf.Sqrt(Random.Range(0.04f, 0.88f));
                     Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
-                    float yOff = Random.Range(0.32f, 1.80f);
+                    float size = Random.Range(3.2f, 4.7f) * smokeScale;
+                    float yOff = size * 0.42f + Random.Range(0.25f, 1.15f);
                     float roll = Random.value;
-                    Color smokeCol = roll < 0.50f
-                        ? PrimordiaPalette.Hex("#1E6B3A")
-                        : (roll < 0.82f ? PrimordiaPalette.Hex("#3B7A28") : PrimordiaPalette.Hex("#4A2D5E"));
-                    smokeCol.a = Random.Range(0.16f, 0.25f);
+                    Color smokeCol = roll < 0.32f
+                        ? PrimordiaPalette.Hex("#1ED760")
+                        : (roll < 0.62f ? PrimordiaPalette.Hex("#24B84D") : (roll < 0.86f ? PrimordiaPalette.Hex("#58E62E") : PrimordiaPalette.Hex("#145932")));
+                    smokeCol.a = Random.Range(0.58f, 0.78f);
 
                     var ep = new ParticleSystem.EmitParams
                     {
                         position = groundOrigin + dir * radial + Vector3.up * yOff,
-                        velocity = dir * Random.Range(0.32f, 0.95f) + Vector3.up * Random.Range(0.08f, 0.36f),
-                        startSize = Random.Range(1.8f, 3.1f),
-                        startLifetime = Random.Range(1.8f, 2.6f),
+                        velocity = dir * Random.Range(0.28f, 0.90f) + Vector3.up * Random.Range(0.16f, 0.46f),
+                        startSize = size,
+                        startLifetime = Random.Range(duration * 0.55f, duration * 0.80f),
                         startColor = smokeCol
                     };
                     _venomSmokeParticles.Emit(ep, 1);
@@ -2262,25 +2311,24 @@ namespace Primordia.Player
 
             if (_venomSprayParticles != null)
             {
-                Color acidBright = PrimordiaPalette.Hex("#4CE632");
-                Color acidMid = PrimordiaPalette.Hex("#209C56");
-                Color toxicViolet = PrimordiaPalette.Hex("#8B4CA8");
+                _venomSprayParticles.Clear();
+                Color acidBright = PrimordiaPalette.Hex("#6BFF38");
+                Color acidEmerald = PrimordiaPalette.Hex("#22E58B");
 
-                for (int i = 0; i < 24; i++)
+                for (int i = 0; i < 20; i++)
                 {
-                    float ang = (i / 24f) * Mathf.PI * 2f + Random.Range(-0.18f, 0.18f);
+                    float ang = (i / 20f) * Mathf.PI * 2f + Random.Range(-0.22f, 0.22f);
+                    float dist = radius * Mathf.Sqrt(Random.Range(0.02f, 0.78f));
                     Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
-                    float spd = Random.Range(radius * 0.70f, radius * 1.25f);
-                    float roll = Random.value;
-                    Color c = roll < 0.55f ? acidBright : (roll < 0.85f ? acidMid : toxicViolet);
-                    c.a = roll >= 0.85f ? 0.28f : 0.42f;
+                    Color c = Random.value < 0.58f ? acidBright : acidEmerald;
+                    c.a = 0.78f;
 
                     var ep = new ParticleSystem.EmitParams
                     {
-                        position = groundOrigin + Vector3.up * Random.Range(0.28f, 0.85f) + dir * Random.Range(0.15f, 0.75f),
-                        velocity = dir * spd + Vector3.up * Random.Range(0.20f, 0.78f),
-                        startSize = Random.Range(0.24f, 0.56f),
-                        startLifetime = Random.Range(1.10f, 1.80f),
+                        position = groundOrigin + Vector3.up * Random.Range(0.35f, 1.25f) + dir * dist,
+                        velocity = dir * Random.Range(0.25f, 0.85f) + Vector3.up * Random.Range(0.55f, 1.35f),
+                        startSize = Random.Range(0.42f, 0.88f) * radScale,
+                        startLifetime = Random.Range(duration * 0.45f, duration * 0.72f),
                         startColor = c
                     };
                     _venomSprayParticles.Emit(ep, 1);
@@ -2352,48 +2400,52 @@ namespace Primordia.Player
                     c.mistMatB.SetColor("_BaseColor", colB);
                 }
 
-                if (remaining > 1.20f)
+                float life01 = Mathf.Clamp01(c.elapsed / Mathf.Max(0.1f, c.duration));
+                float density = Mathf.Pow(1f - life01, 2.0f);
+                float radScale = Mathf.Lerp(1.0f, 1.95f, Mathf.InverseLerp(6.0f, 12.5f, c.targetRadius));
+                if (life01 < 0.48f && remaining > 1.2f)
                 {
                     c.emitTimer -= dt;
                     if (c.emitTimer <= 0f)
                     {
-                        c.emitTimer = 0.16f;
+                        c.emitTimer = Mathf.Lerp(0.18f, 0.34f, life01 / 0.48f);
                         float ang = Random.Range(0f, Mathf.PI * 2f);
-                        float dist = curR * Mathf.Sqrt(Random.value);
+                        float dist = curR * Mathf.Sqrt(Random.Range(0.04f, 0.88f));
                         Vector3 p = new Vector3(c.center.x + Mathf.Cos(ang) * dist, 0f, c.center.z + Mathf.Sin(ang) * dist);
                         float baseG = GroundYAt(p);
+                        float maxLife = Mathf.Min(remaining * 0.85f, Random.Range(0.95f, 1.45f));
 
-                        if (_venomSmokeParticles != null)
+                        if (_venomSmokeParticles != null && _venomSmokeParticles.particleCount < 45)
                         {
                             float rollS = Random.value;
-                            Color sc = rollS < 0.50f
-                                ? PrimordiaPalette.Hex("#1E6B3A")
-                                : (rollS < 0.84f ? PrimordiaPalette.Hex("#3B7A28") : PrimordiaPalette.Hex("#4A2D5E"));
-                            sc.a = 0.18f * fade;
+                            Color sc = rollS < 0.36f
+                                ? PrimordiaPalette.Hex("#1ED760")
+                                : (rollS < 0.68f ? PrimordiaPalette.Hex("#24B84D") : (rollS < 0.90f ? PrimordiaPalette.Hex("#58E62E") : PrimordiaPalette.Hex("#145932")));
+                            sc.a = Random.Range(0.42f, 0.62f) * density;
+                            float cSize = Random.Range(2.8f, 4.1f) * Mathf.Lerp(1.0f, 1.48f, Mathf.InverseLerp(6.0f, 12.5f, c.targetRadius));
                             var epS = new ParticleSystem.EmitParams
                             {
-                                position = new Vector3(p.x, baseG + Random.Range(0.35f, 1.70f), p.z),
-                                velocity = new Vector3(Random.Range(-0.24f, 0.24f), Random.Range(0.08f, 0.24f), Random.Range(-0.24f, 0.24f)),
-                                startSize = Random.Range(1.8f, 3.0f),
-                                startLifetime = Random.Range(1.4f, 2.1f),
+                                position = new Vector3(p.x, baseG + cSize * 0.42f + Random.Range(0.20f, 1.05f), p.z),
+                                velocity = new Vector3(Random.Range(-0.30f, 0.30f), Random.Range(0.12f, 0.38f), Random.Range(-0.30f, 0.30f)),
+                                startSize = cSize,
+                                startLifetime = maxLife,
                                 startColor = sc
                             };
                             _venomSmokeParticles.Emit(epS, 1);
                         }
 
-                        if (_venomSprayParticles != null)
+                        if (_venomSprayParticles != null && _venomSprayParticles.particleCount < 30)
                         {
-                            float roll = Random.value;
-                            Color pc = roll < 0.55f
-                                ? PrimordiaPalette.Hex("#4CE632")
-                                : (roll < 0.85f ? PrimordiaPalette.Hex("#209C56") : PrimordiaPalette.Hex("#8B4CA8"));
-                            pc.a = (roll >= 0.85f ? 0.22f : 0.34f) * fade;
+                            Color pc = Random.value < 0.58f
+                                ? PrimordiaPalette.Hex("#6BFF38")
+                                : PrimordiaPalette.Hex("#22E58B");
+                            pc.a = 0.72f * density;
                             var ep = new ParticleSystem.EmitParams
                             {
-                                position = new Vector3(p.x, baseG + Random.Range(0.28f, 1.10f), p.z),
-                                velocity = new Vector3(Random.Range(-0.36f, 0.36f), Random.Range(0.10f, 0.36f), Random.Range(-0.36f, 0.36f)),
-                                startSize = Random.Range(0.26f, 0.56f),
-                                startLifetime = Random.Range(0.90f, 1.35f),
+                                position = new Vector3(p.x, baseG + Random.Range(0.32f, 1.20f), p.z),
+                                velocity = new Vector3(Random.Range(-0.28f, 0.28f), Random.Range(0.42f, 1.05f), Random.Range(-0.28f, 0.28f)),
+                                startSize = Random.Range(0.38f, 0.80f) * radScale,
+                                startLifetime = maxLife * 0.85f,
                                 startColor = pc
                             };
                             _venomSprayParticles.Emit(ep, 1);
@@ -2465,9 +2517,13 @@ namespace Primordia.Player
             }
             endPos.y = GroundYAt(endPos);
 
+            int leapLvl = LeapLevel;
+            _activeLeapPeakHeight = GetLeapPeakHeightForLevel(leapLvl);
+            _activeLeapDuration = GetLeapDurationForLevel(leapLvl);
+            _activeLeapAirControl = GetLeapAirControlForLevel(leapLvl);
             _leapStartXZ = new Vector3(transform.position.x, startY, transform.position.z);
             _leapEndXZ = endPos;
-            _leapActiveTimer = LeapDurationSeconds;
+            _leapActiveTimer = _activeLeapDuration;
             _leapCooldownRemaining = LeapCooldownDuration;
             _dashActiveTimer = 0f;
             _dashChargeTimer = 0f;
@@ -2496,6 +2552,9 @@ namespace Primordia.Player
             }
             target.y = GroundYAt(target);
             _isPerchedOnCap = false;
+            _activeLeapPeakHeight = 3.0f;
+            _activeLeapDuration = 0.42f;
+            _activeLeapAirControl = 2.0f;
             _leapStartXZ = transform.position;
             _leapEndXZ = target;
             _leapActiveTimer = 0.42f;
@@ -2642,7 +2701,7 @@ namespace Primordia.Player
             float squashZ = 1f;
             float squashXY = 1f;
             float forwardSurgeZ = 0f;
-            float dashLvlT = (DashLevel - 1) / 9f;
+            float dashLvlT = (Mathf.Clamp(DashLevel, 1, EconomyManager.MaxAbilityLevel) - 1) / (float)(EconomyManager.MaxAbilityLevel - 1);
             if (_dashChargeTimer > 0f)
             {
                 squashZ = 0.80f;
@@ -2708,7 +2767,7 @@ namespace Primordia.Player
 
                     if (dashProwRenderer != null && _prowMpb != null)
                     {
-                        Color prowCol = DashLevel >= 7
+                        Color prowCol = DashLevel >= 4
                             ? Color.Lerp(speciesAccent, PrimordiaPalette.Hex("#FFD166"), 0.55f)
                             : Color.Lerp(speciesPrimary, speciesAccent, 0.65f);
                         prowCol.a = Mathf.Lerp(0.45f, 0.85f, dashLvlT) * Mathf.Clamp01(activeFrac * 1.45f);
