@@ -619,6 +619,22 @@ namespace Primordia.Editor
                 };
                 return true;
             }
+            if (string.Equals(cleanName, "Char_E3_JumpingAmphipod_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Char_E3_JumpingAmphipod_Walk", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Char_E3_ArmoredIsopod_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Char_E3_FungalSalamander_01", StringComparison.OrdinalIgnoreCase))
+            {
+                spec = new BiolumSpec
+                {
+                    active = true,
+                    mode = BiolumMode.ChromaticPlusVeins,
+                    allowBrightAccentFallback = true,
+                    minSmoothness = 0.58f,
+                    baseColorTint = Color.white,
+                    emissionHdrColor = new Color(0.55f, 2.05f, 2.25f, 1f)
+                };
+                return true;
+            }
             if (string.Equals(cleanName, "Char_E3_Sovereign_01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(cleanName, "Char_E3_Sovereign_Walk", StringComparison.OrdinalIgnoreCase))
             {

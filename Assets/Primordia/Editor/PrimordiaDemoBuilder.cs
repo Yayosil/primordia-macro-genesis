@@ -9,14 +9,12 @@ namespace Primordia.Editor
 {
     public static class PrimordiaDemoBuilder
     {
-        public const string OutputDirectory = "Builds/Primordia_Demo";
-        public const string OutputExePath = "Builds/Primordia_Demo/Primordia_Demo.exe";
+        public const string OutputDirectory = "Builds/PRIMORDIA_Demo_Win64";
+        public const string OutputExePath = "Builds/PRIMORDIA_Demo_Win64/PRIMORDIA.exe";
 
         [MenuItem("PRIMORDIA/Compilar Demo Windows x64 (Release)")]
         public static string BuildWindowsDemoRelease()
         {
-            PrimordiaSceneBuilder.RebuildAll();
-
             if (Directory.Exists(OutputDirectory))
                 Directory.Delete(OutputDirectory, true);
             Directory.CreateDirectory(OutputDirectory);

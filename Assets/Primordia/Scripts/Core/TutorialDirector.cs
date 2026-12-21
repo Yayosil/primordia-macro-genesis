@@ -73,8 +73,59 @@ namespace Primordia.Core
             Instance = this;
         }
 
+        private void OnEnable()
+        {
+            if (ScaleSpaceManager.Instance != null)
+            {
+                ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChanged;
+                ScaleSpaceManager.Instance.ScaleChanged += OnScaleChanged;
+            }
+        }
+
+        private void Start()
+        {
+            if (ScaleSpaceManager.Instance != null)
+            {
+                ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChanged;
+                ScaleSpaceManager.Instance.ScaleChanged += OnScaleChanged;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (ScaleSpaceManager.Instance != null)
+                ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChanged;
+        }
+
+        private void OnScaleChanged(int scaleIndex)
+        {
+            if (scaleIndex > 1)
+                ForceDismissForHigherEra();
+        }
+
+        private void ForceDismissForHigherEra()
+        {
+            if (!IsTutorialActive && _step != TutorialStep.Inactive)
+            {
+                PrimordiaHUD.Instance?.HideTutorialDialogue();
+                return;
+            }
+            UnsubscribeGameplayEvents();
+            PredatorManager.Instance?.ClearTutorialPhage();
+            _tutorialPhageTf = null;
+            IsTutorialActive = false;
+            _step = TutorialStep.Completed;
+            ClearAllIsolationVisuals();
+            ResourceNodeManager.Instance?.SetAutoSpawnsPaused(false);
+            PredatorManager.Instance?.SetTutorialIsolation(false, clearActive: false);
+            EcosystemEventManager.Instance?.SetAutoSpawnsPaused(false);
+            PrimordiaHUD.Instance?.HideTutorialDialogue();
+        }
+
         private void OnDestroy()
         {
+            if (ScaleSpaceManager.Instance != null)
+                ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChanged;
             UnsubscribeGameplayEvents();
             if (Instance == this)
                 Instance = null;
@@ -264,6 +315,15 @@ namespace Primordia.Core
 
         private void Update()
         {
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex > 1)
+            {
+                if (IsTutorialActive)
+                    ForceDismissForHigherEra();
+                else
+                    PrimordiaHUD.Instance?.HideTutorialDialogue();
+                return;
+            }
+
             if (!IsTutorialActive)
                 return;
 

@@ -1,4 +1,6 @@
+#pragma warning disable UAC0009
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -6,6 +8,7 @@ using Primordia.Audio;
 using Primordia.Economy;
 using Primordia.Gameplay;
 using Primordia.Persistence;
+using Primordia.Player;
 using Primordia.Scales;
 
 namespace Primordia.Core
@@ -20,7 +23,8 @@ namespace Primordia.Core
         MutagenicChoice = 5,
         DemoEnd = 6,
         DiscoverySpotlight = 7,
-        EvolutionShowcase = 8
+        EvolutionShowcase = 8,
+        EraAbilityReveal = 9
     }
 
     /// <summary>
@@ -35,7 +39,41 @@ namespace Primordia.Core
         public PrimordiaMode Mode { get; private set; } = PrimordiaMode.Title;
         public bool IsLevelUpDeferred { get; private set; }
         public bool DevModeEnabled { get; private set; }
+        public int ActiveEraAbilityModalScale { get; private set; }
         private bool _demoEndPending;
+        private readonly HashSet<int> _seenEraAbilityModals = new HashSet<int>();
+        private int _pendingEraAbilityScale;
+        private float _bossHitstopRemaining;
+        private float _levelUpModalDelayRemaining;
+        private bool _delayedLevelUpWaiting;
+
+        public bool HasSeenEraAbilityModal(int scaleIndex) => _seenEraAbilityModals.Contains(scaleIndex);
+        public void LoadSeenEraAbilityModals(List<int> scales)
+        {
+            _seenEraAbilityModals.Clear();
+            if (scales == null) return;
+            for (int i = 0; i < scales.Count; i++)
+                if (scales[i] >= 2) _seenEraAbilityModals.Add(scales[i]);
+        }
+        public List<int> ExportSeenEraAbilityModals() => new List<int>(_seenEraAbilityModals);
+        public void ResetSeenEraAbilityModals()
+        {
+            _seenEraAbilityModals.Clear();
+            _pendingEraAbilityScale = 0;
+            ActiveEraAbilityModalScale = 0;
+        }
+        public void RequestEraAbilityRevealIfUnseen(int scaleIndex)
+        {
+            if (scaleIndex >= 2 && !_seenEraAbilityModals.Contains(scaleIndex))
+                _pendingEraAbilityScale = scaleIndex;
+        }
+        public void TriggerBossKillClimax(float hitstopSeconds = 0.18f, float modalDelaySeconds = 1.2f)
+        {
+            _bossHitstopRemaining = Mathf.Max(_bossHitstopRemaining, hitstopSeconds);
+            _levelUpModalDelayRemaining = Mathf.Max(_levelUpModalDelayRemaining, modalDelaySeconds);
+            if (Mode == PrimordiaMode.Playing && _bossHitstopRemaining > 0f)
+                Time.timeScale = 0.20f;
+        }
 
         public event Action<PrimordiaMode> ModeChanged;
         public event Action<bool> DevModeChanged;
@@ -57,6 +95,8 @@ namespace Primordia.Core
         {
             if (EconomyManager.Instance != null)
                 EconomyManager.Instance.LevelUpTriggered -= OnLevelUpTriggered;
+            if (ScaleSpaceManager.Instance != null)
+                ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChangedForAbilityModal;
             if (Instance == this)
                 Instance = null;
         }
@@ -83,7 +123,7 @@ namespace Primordia.Core
                     save.leapAbilityLevel,
                     save.activeScaleIndex);
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
-                PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated);
+                PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated, save.era3ColossiDefeated);
                 if (PrimordiaAudio.Instance != null)
                 {
                     PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
@@ -100,6 +140,13 @@ namespace Primordia.Core
 
             TutorialDirector.Instance?.InitializeFromSave(save != null && save.tutorialCompleted, startScale);
             DiscoverySpotlightManager.Instance?.LoadSeenIds(save != null ? save.seenDiscoveries : null);
+            LoadSeenEraAbilityModals(save != null ? save.seenEraAbilityModals : null);
+
+            if (ScaleSpaceManager.Instance != null)
+            {
+                ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChangedForAbilityModal;
+                ScaleSpaceManager.Instance.ScaleChanged += OnScaleChangedForAbilityModal;
+            }
 
             ScaleSpaceManager.Instance?.InitializeScaleState(startScale);
             int startStage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
@@ -107,6 +154,27 @@ namespace Primordia.Core
             if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldRunTutorial)
                 TutorialDirector.Instance.PrepareIsolatedArenaOnStart();
             GraphicsSettingsManager.Instance?.ApplyAllToSceneControllers();
+        }
+
+        private void OnScaleChangedForAbilityModal(int newScaleIndex)
+        {
+            if (Mode == PrimordiaMode.Title) return;
+            if (newScaleIndex >= 2 && !_seenEraAbilityModals.Contains(newScaleIndex))
+                _pendingEraAbilityScale = newScaleIndex;
+        }
+
+        public void CloseEraAbilityRevealModal()
+        {
+            if (Mode != PrimordiaMode.EraAbilityReveal) return;
+            if (ActiveEraAbilityModalScale >= 2)
+                _seenEraAbilityModals.Add(ActiveEraAbilityModalScale);
+            ActiveEraAbilityModalScale = 0;
+            SaveSystem.Instance?.SaveNow();
+            PlayerOrganismController.Instance?.BlockAbilityInputsForSeconds(0.24f);
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
         }
 
         private void OnLevelUpTriggered(int newLevel)
@@ -125,6 +193,11 @@ namespace Primordia.Core
                 IsLevelUpDeferred = false;
                 if (_demoEndPending && Mode == PrimordiaMode.Playing)
                     OpenDemoEndScreen();
+                return;
+            }
+            if (_levelUpModalDelayRemaining > 0f && Mode == PrimordiaMode.Playing)
+            {
+                _delayedLevelUpWaiting = true;
                 return;
             }
             if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldDeferLevelUpModal && Mode == PrimordiaMode.Playing)
@@ -208,6 +281,7 @@ namespace Primordia.Core
         public void CompleteMutagenicChoice()
         {
             if (Mode != PrimordiaMode.MutagenicChoice) return;
+            PlayerOrganismController.Instance?.BlockAbilityInputsForSeconds(0.22f);
             Mode = PrimordiaMode.Playing;
             Time.timeScale = 1f;
             ModeChanged?.Invoke(Mode);
@@ -250,22 +324,24 @@ namespace Primordia.Core
 
         public void ToggleDevMode()
         {
-            if (!Application.isEditor && !Debug.isDebugBuild) return;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             DevModeEnabled = !DevModeEnabled;
             PrimordiaAudio.Instance?.PlayUiClick();
             DevModeChanged?.Invoke(DevModeEnabled);
+#endif
         }
 
         public void CompleteLevelUpChoice()
         {
             if (EconomyManager.Instance != null && EconomyManager.Instance.HasPendingSkillPoints && EconomyManager.Instance.HasAnyUpgradeablePassiveBranch)
             {
+                // Mantener abierto el mismo modal sin cerrarlo/reabrirlo: el HUD refresca cartas in-place
                 IsLevelUpDeferred = false;
                 Mode = PrimordiaMode.LevelUpChoice;
                 Time.timeScale = 0f;
-                ModeChanged?.Invoke(Mode);
                 return;
             }
+            PlayerOrganismController.Instance?.BlockAbilityInputsForSeconds(0.22f);
             IsLevelUpDeferred = false;
             Mode = PrimordiaMode.Playing;
             Time.timeScale = 1f;
@@ -276,6 +352,49 @@ namespace Primordia.Core
         private void Update()
         {
             HandleKeyboardShortcuts();
+
+            if (_bossHitstopRemaining > 0f && Mode == PrimordiaMode.Playing)
+            {
+                _bossHitstopRemaining -= Time.unscaledDeltaTime;
+                if (_bossHitstopRemaining <= 0f)
+                {
+                    _bossHitstopRemaining = 0f;
+                    Time.timeScale = 1f;
+                }
+            }
+
+            if (_levelUpModalDelayRemaining > 0f)
+            {
+                _levelUpModalDelayRemaining -= Time.unscaledDeltaTime;
+                if (_levelUpModalDelayRemaining <= 0f && _delayedLevelUpWaiting && Mode == PrimordiaMode.Playing)
+                {
+                    _delayedLevelUpWaiting = false;
+                    EconomyManager e = EconomyManager.Instance;
+                    if (e != null && e.HasPendingSkillPoints && e.HasAnyUpgradeablePassiveBranch)
+                    {
+                        IsLevelUpDeferred = false;
+                        Mode = PrimordiaMode.LevelUpChoice;
+                        Time.timeScale = 0f;
+                        ModeChanged?.Invoke(Mode);
+                        return;
+                    }
+                }
+            }
+
+            if (_pendingEraAbilityScale >= 2
+                && Mode == PrimordiaMode.Playing
+                && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning)
+                && (EvolutionShowcaseController.Instance == null || !EvolutionShowcaseController.Instance.HasPendingOrActive)
+                && (DiscoverySpotlightManager.Instance == null || !DiscoverySpotlightManager.Instance.IsActive)
+                && (TutorialDirector.Instance == null || !TutorialDirector.Instance.IsTutorialActive))
+            {
+                ActiveEraAbilityModalScale = _pendingEraAbilityScale;
+                _pendingEraAbilityScale = 0;
+                Mode = PrimordiaMode.EraAbilityReveal;
+                Time.timeScale = 0f;
+                ModeChanged?.Invoke(Mode);
+                return;
+            }
 
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null) return;
@@ -313,12 +432,14 @@ namespace Primordia.Core
 
         public bool CanStartEvolutionShowcase =>
             Mode == PrimordiaMode.Playing
+            && _pendingEraAbilityScale == 0
             && (TutorialDirector.Instance == null || !TutorialDirector.Instance.IsTutorialActive)
             && (DiscoverySpotlightManager.Instance == null || !DiscoverySpotlightManager.Instance.IsActive)
             && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
 
         public bool CanStartDiscoverySpotlight =>
             Mode == PrimordiaMode.Playing
+            && _pendingEraAbilityScale == 0
             && (EvolutionShowcaseController.Instance == null || !EvolutionShowcaseController.Instance.HasPendingOrActive)
             && (TutorialDirector.Instance == null || !TutorialDirector.Instance.IsTutorialActive)
             && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
@@ -334,6 +455,7 @@ namespace Primordia.Core
         public void ExitEvolutionShowcase()
         {
             if (Mode != PrimordiaMode.EvolutionShowcase) return;
+            PlayerOrganismController.Instance?.BlockAbilityInputsForSeconds(0.22f);
             Mode = PrimordiaMode.Playing;
             Time.timeScale = 1f;
             ModeChanged?.Invoke(Mode);
@@ -350,6 +472,7 @@ namespace Primordia.Core
         public void ExitDiscoverySpotlight()
         {
             if (Mode != PrimordiaMode.DiscoverySpotlight) return;
+            PlayerOrganismController.Instance?.BlockAbilityInputsForSeconds(0.22f);
             Mode = PrimordiaMode.Playing;
             Time.timeScale = 1f;
             ModeChanged?.Invoke(Mode);
@@ -420,8 +543,12 @@ namespace Primordia.Core
             EcosystemEventManager.Instance?.RestoreMutagenicStep(0);
             TutorialDirector.Instance?.ResetForNewGame();
             DiscoverySpotlightManager.Instance?.ResetSeenDiscoveries();
+            ResetSeenEraAbilityModals();
             EvolutionShowcaseController.Instance?.ResetForNewRun();
             _demoEndPending = false;
+            _bossHitstopRemaining = 0f;
+            _levelUpModalDelayRemaining = 0f;
+            _delayedLevelUpWaiting = false;
             Time.timeScale = 1f;
             Scene active = SceneManager.GetActiveScene();
             SceneManager.LoadScene(active.buildIndex);
@@ -463,11 +590,20 @@ namespace Primordia.Core
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
-            if (kb.f12Key.wasPressedThisFrame && (Application.isEditor || Debug.isDebugBuild))
+            if (Mode == PrimordiaMode.EraAbilityReveal)
+            {
+                if (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame)
+                    CloseEraAbilityRevealModal();
+                return;
+            }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (kb.f12Key.wasPressedThisFrame)
             {
                 ToggleDevMode();
                 return;
             }
+#endif
 
             if (kb.tabKey.wasPressedThisFrame)
             {
@@ -540,7 +676,8 @@ namespace Primordia.Core
                 return;
             }
 
-            if ((Application.isEditor || Debug.isDebugBuild) && Mode == PrimordiaMode.Playing)
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Mode == PrimordiaMode.Playing)
             {
                 if (DevModeEnabled)
                 {
@@ -554,12 +691,9 @@ namespace Primordia.Core
 
                 if (DevModeEnabled || Application.isEditor)
                 {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
                     if (kb.f1Key.wasPressedThisFrame)
                         ResetTutorialAndDiscoveriesDebug();
-                    else
-#endif
-                    if (kb.f2Key.wasPressedThisFrame)
+                    else if (kb.f2Key.wasPressedThisFrame)
                     {
                         EcosystemEventManager.Instance?.SpawnCatalyticEnzymeDebug();
                         PrimordiaAudio.Instance?.PlayUiClick();
@@ -596,6 +730,7 @@ namespace Primordia.Core
                         EcosystemEventManager.Instance?.TriggerDetritusFallEvent();
                 }
             }
+#endif
         }
     }
 }

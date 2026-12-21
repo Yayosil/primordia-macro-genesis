@@ -12,9 +12,10 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 14;
+        public int saveVersion = 16;
         public bool tutorialCompleted;
         public List<string> seenDiscoveries = new List<string>();
+        public List<int> seenEraAbilityModals = new List<int>();
         public int activeScaleIndex = 1;
         public double biomass;
         public double totalBiomass;
@@ -39,6 +40,7 @@ namespace Primordia.Persistence
         public bool demoEndShown;
         public int totalPredatorsDevoured;
         public int totalLeviathansDefeated;
+        public int era3ColossiDefeated;
         public List<string> discoveredCodexIds = new List<string>();
         public List<string> seenCodexIds = new List<string>();
         public float ambientVolume = 0.58f;
@@ -105,6 +107,9 @@ namespace Primordia.Persistence
             List<string> seenDisc = DiscoverySpotlightManager.Instance != null
                 ? DiscoverySpotlightManager.Instance.ExportSeenIds()
                 : new List<string>();
+            List<int> seenEraModals = PrimordiaGameController.Instance != null
+                ? PrimordiaGameController.Instance.ExportSeenEraAbilityModals()
+                : new List<int>();
 
             // Solo guarda si hay progreso significativo o sesion activa para no pisar un borrado recien hecho
             if (eco.TotalBiomass <= 0.0 && eco.EraLevel <= 1 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile() && !tutorialDone && seenDisc.Count == 0)
@@ -123,9 +128,10 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 14,
+                saveVersion = 16,
                 tutorialCompleted = tutorialDone,
                 seenDiscoveries = seenDisc,
+                seenEraAbilityModals = seenEraModals,
                 activeScaleIndex = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1,
                 biomass = eco.Biomass,
                 totalBiomass = eco.TotalBiomass,
@@ -150,6 +156,7 @@ namespace Primordia.Persistence
                 demoEndShown = eco.DemoEndShown,
                 totalPredatorsDevoured = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.TotalDevoured : 0,
                 totalLeviathansDefeated = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.TotalLeviathansDefeated : 0,
+                era3ColossiDefeated = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.Era3ColossiDefeated : 0,
                 discoveredCodexIds = BiologicalCodex.ExportIds(),
                 seenCodexIds = BiologicalCodex.ExportSeenIds(),
                 ambientVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,
@@ -200,6 +207,22 @@ namespace Primordia.Persistence
                     data.vortexAbilityLevel = Mathf.Clamp(data.vortexAbilityLevel <= 0 ? 1 : data.vortexAbilityLevel, 1, 5);
                     data.leapAbilityLevel = Mathf.Clamp(data.leapAbilityLevel <= 0 ? 1 : data.leapAbilityLevel, 1, 5);
                     data.saveVersion = 14;
+                }
+                if (data.saveVersion < 15)
+                {
+                    data.seenEraAbilityModals ??= new List<int>();
+                    if (data.activeScaleIndex >= 2 && !data.seenEraAbilityModals.Contains(data.activeScaleIndex))
+                        data.seenEraAbilityModals.Add(data.activeScaleIndex);
+                    data.saveVersion = 15;
+                }
+                else if (data.seenEraAbilityModals == null)
+                {
+                    data.seenEraAbilityModals = new List<int>();
+                }
+                if (data.saveVersion < 16)
+                {
+                    data.era3ColossiDefeated = 0;
+                    data.saveVersion = 16;
                 }
                 return data;
             }

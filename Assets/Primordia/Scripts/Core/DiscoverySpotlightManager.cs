@@ -339,9 +339,19 @@ namespace Primordia.Core
             PrimordiaGameController.Instance?.EnterDiscoverySpotlight();
 
             OrbitalCameraRig.Instance?.BeginSpotlightFocus(target, fallbackPos, def.CameraDistance, CameraFocusDuration);
-            string title = LocalizationManager.GetOrFallback($"spotlight.{def.Id}.title", def.Title);
-            string what = LocalizationManager.GetOrFallback($"spotlight.{def.Id}.what", def.WhatItIs);
-            string todo = LocalizationManager.GetOrFallback($"spotlight.{def.Id}.todo", def.WhatToDo);
+            int scale = Primordia.Scales.ScaleSpaceManager.Instance != null ? Primordia.Scales.ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+            string titleKey = $"spotlight.{def.Id}.title";
+            string whatKey = $"spotlight.{def.Id}.what";
+            string todoKey = $"spotlight.{def.Id}.todo";
+            if (scale >= 3)
+            {
+                if (LocalizationManager.HasKey($"{titleKey}_e3")) titleKey += "_e3";
+                if (LocalizationManager.HasKey($"{whatKey}_e3")) whatKey += "_e3";
+                if (LocalizationManager.HasKey($"{todoKey}_e3")) todoKey += "_e3";
+            }
+            string title = LocalizationManager.GetOrFallback(titleKey, def.Title);
+            string what = LocalizationManager.GetOrFallback(whatKey, def.WhatItIs);
+            string todo = LocalizationManager.GetOrFallback(todoKey, def.WhatToDo);
             PrimordiaHUD.Instance?.ShowDiscoverySpotlightCard(
                 title,
                 what,

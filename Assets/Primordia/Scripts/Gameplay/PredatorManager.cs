@@ -462,6 +462,58 @@ namespace Primordia.Gameplay
         private readonly List<DuelDebrisStrike> _duelDebris = new List<DuelDebrisStrike>(18);
         private readonly List<StickyWeb> _stickyWebs = new List<StickyWeb>(8);
         private readonly List<Vector4> _venomCloudBuffer = new List<Vector4>(4);
+        private readonly List<Renderer> _showcaseHiddenRenderers = new List<Renderer>(64);
+        private float _quakeTremorThrottleTimer;
+
+        public void SetNearbyEnemiesHiddenForShowcase(Vector3 focusPos, float radius, bool hidden)
+        {
+            if (!hidden)
+            {
+                for (int i = 0; i < _showcaseHiddenRenderers.Count; i++)
+                    if (_showcaseHiddenRenderers[i] != null) _showcaseHiddenRenderers[i].enabled = true;
+                _showcaseHiddenRenderers.Clear();
+                return;
+            }
+            Vector2 fXZ = new Vector2(focusPos.x, focusPos.z);
+            float rSq = radius * radius;
+            for (int i = 0; i < _predators.Count; i++)
+            {
+                RegularPredator p = _predators[i];
+                if (p == null || p.state == PredState.Dead || p.root == null || !p.root.activeSelf) continue;
+                Vector2 pXZ = new Vector2(p.tf.position.x, p.tf.position.z);
+                if ((pXZ - fXZ).sqrMagnitude <= rSq)
+                {
+                    if (p.warnLine != null) p.warnLine.gameObject.SetActive(false);
+                    var rends = p.root.GetComponentsInChildren<Renderer>(false);
+                    for (int r = 0; r < rends.Length; r++)
+                    {
+                        if (rends[r] != null && rends[r].enabled)
+                        {
+                            rends[r].enabled = false;
+                            _showcaseHiddenRenderers.Add(rends[r]);
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < _leviathans.Count; i++)
+            {
+                LeviathanActor act = _leviathans[i];
+                if (act == null || !act.active || act.root == null) continue;
+                Vector2 lXZ = new Vector2(act.tf.position.x, act.tf.position.z);
+                if ((lXZ - fXZ).sqrMagnitude <= (radius + 6.5f) * (radius + 6.5f))
+                {
+                    var rends = act.root.GetComponentsInChildren<Renderer>(false);
+                    for (int r = 0; r < rends.Length; r++)
+                    {
+                        if (rends[r] != null && rends[r].enabled)
+                        {
+                            rends[r].enabled = false;
+                            _showcaseHiddenRenderers.Add(rends[r]);
+                        }
+                    }
+                }
+            }
+        }
         private ParticleSystem _wakeParticles;
         private PlayerOrganismController _subscribedPlayer;
 
@@ -515,6 +567,7 @@ namespace Primordia.Gameplay
         public float EraElapsedSeconds { get; private set; }
         public int TotalDevoured { get; private set; }
         public int TotalLeviathansDefeated { get; private set; }
+        public int Era3ColossiDefeated { get; private set; }
         public int TotalHitsTaken { get; private set; }
         public int TotalColossusQuakesDebug { get; private set; }
         public int TotalQuakeRocksLaunchedDebug { get; private set; }
@@ -785,16 +838,18 @@ namespace Primordia.Gameplay
             TotalDevoured = Mathf.Max(0, count);
         }
 
-        public void RestoreRunStats(int devoured, int leviathansDefeated)
+        public void RestoreRunStats(int devoured, int leviathansDefeated, int era3ColossiDefeated = 0)
         {
             TotalDevoured = Mathf.Max(0, devoured);
             TotalLeviathansDefeated = Mathf.Max(0, leviathansDefeated);
+            Era3ColossiDefeated = Mathf.Max(0, era3ColossiDefeated);
         }
 
         public void ResetRunStats()
         {
             TotalDevoured = 0;
             TotalLeviathansDefeated = 0;
+            Era3ColossiDefeated = 0;
             TotalHitsTaken = 0;
             ResetLeviathanDuelState();
         }
@@ -2058,7 +2113,8 @@ namespace Primordia.Gameplay
             crackGo.transform.SetParent(_root, false);
             crackGo.AddComponent<MeshFilter>().sharedMesh = stickyWebMesh != null ? stickyWebMesh : discMesh;
             var crackMr = crackGo.AddComponent<MeshRenderer>();
-            act.quakeCrackMat = CreateTransparentUnlit(new Color(0.95f, 0.56f, 0.16f, 0.65f));
+            act.quakeCrackMat = CreateTransparentUnlit(new Color(0.95f, 0.56f, 0.16f, 0.72f));
+            if (act.quakeCrackMat != null) act.quakeCrackMat.SetInt("_Cull", 0);
             crackMr.sharedMaterial = act.quakeCrackMat;
             crackMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             crackMr.receiveShadows = false;
@@ -2977,6 +3033,16 @@ namespace Primordia.Gameplay
                 UpdateLeviathan(_leviathans[i], dt, player, playerPos, playerInSanctuary);
             }
 
+            // Separacion pasiva entre Colosos Musgosos fuera de duelo para evitar solapes
+            if (_scaleIndex >= 3 && _duelPhase == LeviathanDuelPhase.None && _leviathans.Count > 1)
+            {
+                for (int i = 0; i < _leviathans.Count; i++)
+                {
+                    for (int j = i + 1; j < _leviathans.Count; j++)
+                        EnforceColossusDuelSeparation(_leviathans[i], _leviathans[j], 11.8f);
+                }
+            }
+
             UpdateOrbs(dt, player, playerPos, eco);
         }
 
@@ -3244,7 +3310,17 @@ namespace Primordia.Gameplay
                             Vector3 toLead = leadPos - p.tf.position;
                             toLead.y = 0f;
                             p.lungeDir = toLead.sqrMagnitude > 0.01f ? toLead.normalized : (distPlayer > 0.01f ? toPlayer / distPlayer : p.tf.forward);
-                            p.warnLine.gameObject.SetActive(true);
+                            if (p.species == RegularSpecies.AshArachnid)
+                            {
+                                if (p.warnLine != null) p.warnLine.gameObject.SetActive(false);
+                                Vector3 gPos = new Vector3(p.tf.position.x, GroundYAt(p.tf.position) + 0.14f, p.tf.position.z);
+                                for (int k = 0; k < 4; k++)
+                                    EmitWakeParticle(gPos + UnityEngine.Random.insideUnitSphere * 0.35f, Vector3.up * 0.5f + p.lungeDir * 0.6f, k % 2 == 0 ? PrimordiaPalette.Hex("#FF2B18") : PrimordiaPalette.Hex("#2A2226"), 0.24f);
+                            }
+                            else if (p.warnLine != null)
+                            {
+                                p.warnLine.gameObject.SetActive(true);
+                            }
                             PrimordiaAudio.Instance?.PlayPredatorWarning();
                         }
                         break;
@@ -3255,6 +3331,11 @@ namespace Primordia.Gameplay
                         if (distPlayer > 0.01f)
                             p.lungeDir = Vector3.Slerp(p.lungeDir, toPlayer / distPlayer, 1f - Mathf.Exp(-4.5f * dt)).normalized;
                         desiredVel = -p.lungeDir * 0.45f; // ligero retroceso tenso antes de embestir
+                        if (p.species == RegularSpecies.AshArachnid && UnityEngine.Random.value < dt * 8f)
+                        {
+                            Vector3 gPos = new Vector3(p.tf.position.x, GroundYAt(p.tf.position) + 0.12f, p.tf.position.z);
+                            EmitWakeParticle(gPos, Vector3.up * 0.45f - p.lungeDir * 0.35f, PrimordiaPalette.Hex("#FF3B1F"), 0.18f);
+                        }
 
                         if (effectiveSanctuary)
                         {
@@ -3468,8 +3549,13 @@ namespace Primordia.Gameplay
             // Squash / stretch de anticipacion y animacion especifica amortiguada de cada especie
             AnimateRegularSpecies(p, vulnerable, dt, actualFwdSpeed);
 
-            // Linea de telegrafia carmesi
-            if (p.state == PredState.Telegraph && p.warnLine != null)
+            // Linea de telegrafia carmesi (desactivada para AshArachnid: usa destello organico MPB + cenizas/chispas)
+            if (p.species == RegularSpecies.AshArachnid)
+            {
+                if (p.warnLine != null && p.warnLine.gameObject.activeSelf)
+                    p.warnLine.gameObject.SetActive(false);
+            }
+            else if (p.state == PredState.Telegraph && p.warnLine != null)
             {
                 Vector3 a = p.tf.position + Vector3.up * 0.16f;
                 Vector3 b = a + p.lungeDir * LungeDistance;
@@ -3985,9 +4071,9 @@ namespace Primordia.Gameplay
                 }
                 else if (p.state == PredState.Telegraph)
                 {
-                    float flash = Mathf.Abs(Mathf.Sin(Time.time * 20f));
-                    pbrBase = Color.Lerp(pbrBase, new Color(1.0f, 0.32f, 0.18f, 1f), 0.26f * flash);
-                    emCol = Color.Lerp(emCol, new Color(3.65f, 0.68f, 0.28f, 1f), 0.55f * flash);
+                    float flash = Mathf.Abs(Mathf.Sin(Time.time * 22f));
+                    pbrBase = Color.Lerp(pbrBase, new Color(1.0f, 0.28f, 0.14f, 1f), 0.38f * flash);
+                    emCol = Color.Lerp(emCol, new Color(4.20f, 0.72f, 0.24f, 1f), 0.72f * flash);
                 }
                 else if (p.state == PredState.Recover)
                 {
@@ -5936,6 +6022,8 @@ namespace Primordia.Gameplay
                 if (act.hpBarRoot != null) act.hpBarRoot.SetActive(false);
                 act.colossusLocomotion?.TriggerDeathCollapse(0.85f);
                 PrimordiaAudio.Instance?.PlayLeviathanDefeated();
+                PrimordiaGameController.Instance?.TriggerBossKillClimax(hitstopSeconds: 0.18f, modalDelaySeconds: 1.2f);
+                ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(act.tf.position + Vector3.up * 0.8f, 7.5f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.Hex("#8B6947"), 30, 3.2f, 10.5f);
                 return;
             }
 
@@ -5961,6 +6049,7 @@ namespace Primordia.Gameplay
 
             if (_scaleIndex >= 3 && act.profile != null && act.profile.isColossusQuadruped)
             {
+                Era3ColossiDefeated++;
                 int readyTruffles = 0;
                 for (int tr = 0; tr < act.colossusTruffleReady.Length; tr++)
                 {
@@ -5983,7 +6072,7 @@ namespace Primordia.Gameplay
                 PrimordiaAudio.Instance?.PlayLeviathanDefeated();
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(wp, PrimordiaPalette.AnomalocarisGold);
             ShockwavePulseEffect.Instance?.SpawnLethalLysisBurst(wp, PrimordiaPalette.MedusaMagenta);
-            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(wp, 9.5f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.S1BioCyan, 75, 4f, 13f);
+            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(wp, 9.5f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.S1BioCyan, 35, 4f, 13f);
             PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.leviathan_slain", NumberFormatter.Format(totalLoot)), wp + Vector3.up * 2.4f, PrimordiaPalette.AnomalocarisGold);
             ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.leviathan_slain"), PrimordiaPalette.AnomalocarisGold);
         }
@@ -6268,7 +6357,7 @@ namespace Primordia.Gameplay
                 act.areaCooldown -= dt;
                 if (act.areaCooldown <= 0f)
                 {
-                    act.areaChargeTimer = 0.65f;
+                    act.areaChargeTimer = 0.85f;
                     act.areaDamageApplied = false;
                     PrimordiaAudio.Instance?.PlayColossusQuakeTelegraph();
                     ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.leviathan_quake"), PrimordiaPalette.AnomalocarisGold);
@@ -6281,11 +6370,11 @@ namespace Primordia.Gameplay
                 }
             }
 
-            // Fase 1: Anticipacion / Telegrafo (0.65s) -> alza dramaticamente el torso hasta -18 deg con patas traseras en TerrainRelief
+            // Fase 1: Anticipacion / Telegrafo (0.85s) -> alza dramaticamente el torso hasta -18 deg con aviso claro en suelo para [E]
             if (act.areaChargeTimer > 0f)
             {
                 act.areaChargeTimer = Mathf.Max(0f, act.areaChargeTimer - dt);
-                float charge01 = 1f - (act.areaChargeTimer / 0.65f);
+                float charge01 = 1f - (act.areaChargeTimer / 0.85f);
                 float easeOut = 1f - (1f - charge01) * (1f - charge01);
                 act.quakePitchOffset = -18.0f * easeOut;
                 act.quakeLiftY = 0.04f * easeOut;
@@ -6294,15 +6383,24 @@ namespace Primordia.Gameplay
                 if (act.quakeCrackTf != null)
                 {
                     if (!act.quakeCrackTf.gameObject.activeSelf) act.quakeCrackTf.gameObject.SetActive(true);
-                    act.quakeCrackTf.position = new Vector3(wp.x, groundY + 0.08f, wp.z);
-                    act.quakeCrackTf.Rotate(Vector3.up, dt * 18f, Space.World);
-                    float crackScale = Mathf.Lerp(3.2f, 7.4f, charge01);
+                    act.quakeCrackTf.position = new Vector3(wp.x, groundY + 0.16f, wp.z);
+                    act.quakeCrackTf.Rotate(Vector3.up, dt * 22f, Space.World);
+                    float crackScale = Mathf.Lerp(4.8f, 12.5f, charge01);
                     act.quakeCrackTf.localScale = Vector3.one * crackScale;
                     if (act.quakeCrackMat != null)
                     {
-                        Color kc = Color.Lerp(new Color(0.92f, 0.54f, 0.14f, 0.35f), new Color(1.0f, 0.80f, 0.20f, 0.90f), charge01);
+                        float pulse = 0.82f + 0.18f * Mathf.Sin(Time.time * 22f);
+                        Color kc = Color.Lerp(new Color(0.96f, 0.56f, 0.12f, 0.45f), new Color(1.0f, 0.86f, 0.24f, 0.96f), charge01) * pulse;
+                        kc.a = Mathf.Lerp(0.45f, 0.96f, charge01);
                         act.quakeCrackMat.SetColor("_BaseColor", kc);
                     }
+                }
+
+                _quakeTremorThrottleTimer -= dt;
+                if (_quakeTremorThrottleTimer <= 0f)
+                {
+                    _quakeTremorThrottleTimer = 0.14f;
+                    OrbitalCameraRig.Instance?.AddCameraShake(0.10f * charge01, 0.08f);
                 }
 
                 if (UnityEngine.Random.value < dt * 14f)

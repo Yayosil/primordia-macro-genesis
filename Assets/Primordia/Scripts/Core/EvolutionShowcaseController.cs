@@ -267,6 +267,8 @@ namespace Primordia.Core
             _climaxTriggered = false;
             PlayerOrganismController.Instance?.SetEvolutionShowcaseStageOverride(-1);
             PlayerOrganismController.Instance?.SetTrailsSuppressed(false);
+            PlayerOrganismController.Instance?.SetVenomCloudsHiddenForShowcase(false);
+            Primordia.Gameplay.PredatorManager.Instance?.SetNearbyEnemiesHiddenForShowcase(Vector3.zero, 0f, false);
             PrimordiaHUD.Instance?.HideEvolutionShowcaseCard();
             OrbitalCameraRig.Instance?.CancelSpotlightImmediate();
             PrimordiaGameController.Instance?.ExitEvolutionShowcase();
@@ -382,7 +384,9 @@ namespace Primordia.Core
             Vector3 playerPos = playerTf != null ? playerTf.position : Vector3.zero;
             player?.SetEvolutionShowcaseStageOverride(Mathf.Max(0, def.StageIndex - 1));
             player?.SetTrailsSuppressed(true);
+            player?.SetVenomCloudsHiddenForShowcase(true);
             player?.GrantSilentProtection(4.0f);
+            Primordia.Gameplay.PredatorManager.Instance?.SetNearbyEnemiesHiddenForShowcase(playerPos, 12.0f, true);
 
             PrimordiaGameController.Instance?.EnterEvolutionShowcase();
             OrbitalCameraRig.Instance?.BeginSpotlightFocus(playerTf, playerPos, def.FocusDistance, CameraFocusDuration);
@@ -433,7 +437,9 @@ namespace Primordia.Core
             _activeDef = null;
             _climaxTriggered = false;
             PlayerOrganismController.Instance?.SetTrailsSuppressed(false);
+            PlayerOrganismController.Instance?.SetVenomCloudsHiddenForShowcase(false);
             PlayerOrganismController.Instance?.SetEvolutionShowcaseStageOverride(-1);
+            Primordia.Gameplay.PredatorManager.Instance?.SetNearbyEnemiesHiddenForShowcase(Vector3.zero, 0f, false);
             PrimordiaGameController.Instance?.ExitEvolutionShowcase();
         }
     }

@@ -639,6 +639,8 @@ namespace Primordia.Player
             _activeScale = Mathf.Max(1, scaleIndex);
             _activeConfig = cfg;
             _lastActiveStage = -1;
+            if (_activeScale > 1)
+                _tutorialBoundsRadius = 0f;
             _obstacles.Clear();
             if (obstacles != null)
                 _obstacles.AddRange(obstacles);
@@ -1360,14 +1362,14 @@ namespace Primordia.Player
                 for (int i = 0; i < obsList.Count; i++)
                 {
                     Vector3 obs = obsList[i];
-                    Vector2 toPlayer = new Vector2(pos.x - obs.x, pos.z - obs.z);
+                    Vector2 toPlayer = new Vector2(pos.x - obs.x, pos.z - obs.y);
                     float minDist = obs.z + playerRadius;
                     float d = toPlayer.magnitude;
-                    if (d < minDist && d > 0.001f)
+                    if (d < minDist)
                     {
-                        Vector2 push = toPlayer / d * minDist;
-                        pos.x = obs.x + push.x;
-                        pos.z = obs.z + push.y;
+                        Vector2 dir = d > 0.001f ? toPlayer / d : Vector2.right;
+                        pos.x = obs.x + dir.x * minDist;
+                        pos.z = obs.y + dir.y * minDist;
                     }
                 }
             }
@@ -1767,8 +1769,29 @@ namespace Primordia.Player
             }
         }
 
+        private float _abilityInputBlockUntilUnscaled;
+        private bool _venomHiddenForShowcase;
+
+        public void BlockAbilityInputsForSeconds(float seconds = 0.22f)
+        {
+            _abilityInputBlockUntilUnscaled = Mathf.Max(_abilityInputBlockUntilUnscaled, Time.unscaledTime + Mathf.Max(0.05f, seconds));
+        }
+
+        public void SetVenomCloudsHiddenForShowcase(bool hidden)
+        {
+            if (_venomHiddenForShowcase == hidden) return;
+            _venomHiddenForShowcase = hidden;
+            if (_venomCloudRoot != null)
+                _venomCloudRoot.gameObject.SetActive(!hidden);
+            if (_venomSmokeParticles != null && _venomSmokeParticles.TryGetComponent<ParticleSystemRenderer>(out var smPr))
+                smPr.enabled = !hidden;
+            if (_venomSprayParticles != null && _venomSprayParticles.TryGetComponent<ParticleSystemRenderer>(out var spPr))
+                spPr.enabled = !hidden;
+        }
+
         private void HandleDashInput()
         {
+            if (Time.unscaledTime < _abilityInputBlockUntilUnscaled) return;
             Keyboard kb = Keyboard.current;
             if (kb != null && (kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame))
                 TriggerDash();
@@ -1817,6 +1840,7 @@ namespace Primordia.Player
 
         private void HandleAbsorptionPulseInput()
         {
+            if (Time.unscaledTime < _abilityInputBlockUntilUnscaled) return;
             Keyboard kb = Keyboard.current;
             if (kb != null && kb.spaceKey.wasPressedThisFrame)
             {
@@ -2483,6 +2507,7 @@ namespace Primordia.Player
         private void HandleLeapInput()
         {
             if (!IsLeapUnlocked) return;
+            if (Time.unscaledTime < _abilityInputBlockUntilUnscaled) return;
             Keyboard kb = Keyboard.current;
             if (kb != null && kb.eKey.wasPressedThisFrame)
                 TriggerAmphibiousLeap();

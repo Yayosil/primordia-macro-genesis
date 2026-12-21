@@ -1,3 +1,4 @@
+#pragma warning disable UAC0009
 using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
@@ -71,12 +72,16 @@ namespace Primordia.UI
         private static readonly Vector2[] PopupLaneOffsets =
         {
             new Vector2(0f, 0f),
-            new Vector2(68f, 28f),
-            new Vector2(-68f, 28f),
-            new Vector2(44f, 58f),
-            new Vector2(-44f, 58f),
-            new Vector2(0f, 86f)
+            new Vector2(74f, 38f),
+            new Vector2(-74f, 38f),
+            new Vector2(52f, 78f),
+            new Vector2(-52f, 78f),
+            new Vector2(0f, 114f)
         };
+
+        private readonly double[] _smallPopupBuffer = new double[4];
+        public int EmittedSubOnePopupCountDebug { get; private set; }
+        public bool StartupFadeInitializedDebug => _startupFadeImg != null;
 
         private readonly Vector3[] _abilityCornerBuf = new Vector3[4];
 
@@ -284,7 +289,27 @@ namespace Primordia.UI
 
         // Modal de hasta 3 Cartas del Nucleo Mutagenico (Era I: 1, Era II: 2, Era III: 3)
         private GameObject _mutagenicChoiceScreen;
+        private TextMeshProUGUI _mutagenicTitleText;
+        private TextMeshProUGUI _mutDashNameText;
+        private TextMeshProUGUI _mutDashHintLabel;
         private GameObject _mutDashCardObj;
+
+        // Modal de "Nueva Habilidad Desarrollada" al cambiar de Era (Era II / Era III)
+        private GameObject _eraAbilityRevealScreen;
+        private TextMeshProUGUI _eraRevealSubtitleText;
+        private TextMeshProUGUI _eraRevealAb1KeyText;
+        private TextMeshProUGUI _eraRevealAb1TitleText;
+        private TextMeshProUGUI _eraRevealAb1DescText;
+        private TextMeshProUGUI _eraRevealAb2KeyText;
+        private TextMeshProUGUI _eraRevealAb2TitleText;
+        private TextMeshProUGUI _eraRevealAb2DescText;
+        private TextMeshProUGUI _eraRevealAb3NoteText;
+        private TextMeshProUGUI _eraRevealTipsText;
+
+        // Fade-out negro inicial (0.35s) para ocultar flash de Era I al abrir menu sobre Era III
+        private Image _startupFadeImg;
+        private float _startupFadeTimer = 0.35f;
+        private int _startupFadeDelayFrames = 2;
         private Image _mutDashAccent;
         private TextMeshProUGUI _mutDashLevelText;
         private TextMeshProUGUI _mutDashDescText;
@@ -312,6 +337,7 @@ namespace Primordia.UI
         private TextMeshProUGUI _diegeticVortexGlyph;
         private TextMeshProUGUI _diegeticLeapGlyph;
         private TextMeshProUGUI _mycorrhizalHudText;
+        private TextMeshProUGUI _era3GoalHudText;
         private Image _lethalVignetteImg;
         private GameObject _lethalBannerObj;
         private Image _lethalBannerBorder;
@@ -497,12 +523,14 @@ namespace Primordia.UI
         private RectTransform _abilityClusterRt;
         private readonly List<AbilitySlotUI> _abilitySlots = new List<AbilitySlotUI>(3);
         private CanvasGroup _tutorialCanvasGroup;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         private GameObject _devOverlayObj;
-        private Button _muteButton;
-        private TextMeshProUGUI _muteLabelText;
         private TextMeshProUGUI _inspect1Text;
         private TextMeshProUGUI _inspect2Text;
         private TextMeshProUGUI _inspect3Text;
+#endif
+        private Button _muteButton;
+        private TextMeshProUGUI _muteLabelText;
         private TextMeshProUGUI _transitionBannerText;
 
         // Popups numericos flotantes
@@ -637,8 +665,10 @@ namespace Primordia.UI
             {
                 PrimordiaGameController.Instance.ModeChanged -= RefreshMode;
                 PrimordiaGameController.Instance.ModeChanged += RefreshMode;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
                 PrimordiaGameController.Instance.DevModeChanged -= RefreshDevOverlay;
                 PrimordiaGameController.Instance.DevModeChanged += RefreshDevOverlay;
+#endif
             }
             if (EconomyManager.Instance != null)
             {
@@ -729,7 +759,9 @@ namespace Primordia.UI
             if (PrimordiaGameController.Instance != null)
             {
                 PrimordiaGameController.Instance.ModeChanged -= RefreshMode;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
                 PrimordiaGameController.Instance.DevModeChanged -= RefreshDevOverlay;
+#endif
             }
             if (EconomyManager.Instance != null)
             {
@@ -788,6 +820,24 @@ namespace Primordia.UI
 
         private void Update()
         {
+            if (_startupFadeImg != null && _startupFadeImg.gameObject.activeSelf)
+            {
+                if (_startupFadeDelayFrames > 0)
+                {
+                    _startupFadeDelayFrames--;
+                }
+                else
+                {
+                    _startupFadeTimer -= Time.unscaledDeltaTime;
+                    float a = Mathf.Clamp01(_startupFadeTimer / 0.35f);
+                    Color fc = _startupFadeImg.color;
+                    fc.a = a;
+                    _startupFadeImg.color = fc;
+                    if (_startupFadeTimer <= 0f)
+                        _startupFadeImg.gameObject.SetActive(false);
+                }
+            }
+
             if (_cam == null) _cam = Camera.main;
 
             EconomyManager eco = EconomyManager.Instance;
@@ -1835,10 +1885,34 @@ namespace Primordia.UI
             return start;
         }
 
+        private static string FormatCleanPopupAmount(double val)
+        {
+            return val < 1000.0 ? System.Math.Round(val).ToString("0") : NumberFormatter.Format(val);
+        }
+
         private void SpawnFloatingPopup(double amount, Vector3 worldPos, int tier)
         {
             if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.IsTransitioning) return;
             if (_popupLayer == null || _cam == null) return;
+            if (amount <= 0.0) return;
+
+            int bufIdx = Mathf.Clamp(tier, 0, _smallPopupBuffer.Length - 1);
+            double displayAmount = amount;
+            if (amount < 1.0)
+            {
+                _smallPopupBuffer[bufIdx] += amount;
+                if (_smallPopupBuffer[bufIdx] < 1.0) return;
+                displayAmount = System.Math.Floor(_smallPopupBuffer[bufIdx]);
+                _smallPopupBuffer[bufIdx] -= displayAmount;
+            }
+            else if (_smallPopupBuffer[bufIdx] > 0.0)
+            {
+                double total = amount + _smallPopupBuffer[bufIdx];
+                displayAmount = System.Math.Floor(total);
+                _smallPopupBuffer[bufIdx] = total - displayAmount;
+            }
+            if (displayAmount < 1.0)
+                return;
 
             bool highFlow = EconomyManager.Instance != null && EconomyManager.Instance.IsHighFlow;
             bool eraThree = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
@@ -1856,11 +1930,11 @@ namespace Primordia.UI
                     continue;
                 if ((now - existing.lastMergedTime) <= 0.18f && existing.age < existing.duration * 0.65f)
                 {
-                    existing.accumulatedAmount += amount;
+                    existing.accumulatedAmount += displayAmount;
                     existing.lastMergedTime = now;
                     existing.age = Mathf.Min(existing.age, 0.05f);
                     existing.worldOrigin = Vector3.Lerp(existing.worldOrigin, worldPos + Vector3.up * 0.65f, 0.35f);
-                    string mergedNum = "+" + NumberFormatter.Format(existing.accumulatedAmount) + " " + bioTag;
+                    string mergedNum = "+" + FormatCleanPopupAmount(existing.accumulatedAmount) + " " + bioTag;
                     existing.text.text = highFlow ? $"{mergedNum}!" : mergedNum;
                     existing.text.rectTransform.localScale = Vector3.one * 1.34f;
                     return;
@@ -1889,7 +1963,7 @@ namespace Primordia.UI
             p.active = true;
             p.isResourcePopup = true;
             p.resourceTier = tier;
-            p.accumulatedAmount = amount;
+            p.accumulatedAmount = displayAmount;
             p.lastMergedTime = now;
             p.laneIndex = lane;
             p.screenOffset = PopupLaneOffsets[lane];
@@ -1907,7 +1981,7 @@ namespace Primordia.UI
                 c = Color.Lerp(c, Color.white, 0.22f);
 
             p.baseColor = c;
-            string num = "+" + NumberFormatter.Format(amount) + " " + bioTag;
+            string num = "+" + FormatCleanPopupAmount(displayAmount) + " " + bioTag;
             p.text.text = highFlow ? $"{num}!" : num;
             float baseFont = tier >= 3 ? 23f : (tier == 2 ? 19f : 16f);
             p.text.fontSize = highFlow ? baseFont + 3f : baseFont;
@@ -2530,8 +2604,24 @@ namespace Primordia.UI
             BuildDiscoverySpotlightOverlay(canvasGo.transform);
             BuildEvolutionShowcaseOverlay(canvasGo.transform);
             BuildEvolutionTimelineOverlay(canvasGo.transform);
+            BuildEraAbilityRevealScreen(canvasGo.transform);
             BuildGraphicsScreen(canvasGo.transform);
             BuildFpsCounterOverlay(canvasGo.transform);
+
+            var fadeGo = new GameObject("StartupFadeCurtain");
+            fadeGo.transform.SetParent(canvasGo.transform, false);
+            var fadeRt = fadeGo.AddComponent<RectTransform>();
+            fadeRt.anchorMin = Vector2.zero;
+            fadeRt.anchorMax = Vector2.one;
+            fadeRt.offsetMin = Vector2.zero;
+            fadeRt.offsetMax = Vector2.zero;
+            _startupFadeImg = fadeGo.AddComponent<Image>();
+            _startupFadeImg.sprite = _solidSprite;
+            _startupFadeImg.color = new Color(0f, 0f, 0f, 1f);
+            _startupFadeImg.raycastTarget = false;
+            fadeGo.transform.SetAsLastSibling();
+            _startupFadeTimer = 0.35f;
+            _startupFadeDelayFrames = 2;
         }
 
         private void BuildTitleScreen(Transform parent)
@@ -2760,6 +2850,12 @@ namespace Primordia.UI
             ConfigureFitText(_mycorrhizalHudText, 10f, 12.5f);
             _mycorrhizalHudText.gameObject.SetActive(false);
 
+            _era3GoalHudText = CreateText("Era3GoalHudText", _hudScreen.transform, string.Empty,
+                12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(28f, -368f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era3GoalHudText, 9.5f, 12f);
+            _era3GoalHudText.gameObject.SetActive(false);
+
             // Banner Superior Central de Micro-Eventos
             _eventBannerObj = CreateSciFiPanel("EventBanner", _hudScreen.transform,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(640f, 56f),
@@ -2950,6 +3046,7 @@ namespace Primordia.UI
                 PrimordiaGameController.Instance?.TogglePause();
             });
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             // Overlay de Desarrollador oculto por defecto (exclusivo Editor/Development Build con F12)
             _devOverlayObj = CreateSciFiPanel("DevOverlayPanel", _hudScreen.transform,
                 Vector2.zero, Vector2.zero, new Vector2(28f, 120f), new Vector2(676f, 76f),
@@ -2987,14 +3084,13 @@ namespace Primordia.UI
                 PrimordiaAudio.Instance?.PlayUiClick();
                 PrimordiaGameController.Instance?.InspectScale(3);
             });
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
             var resetQaBtn = CreateSciFiButton("ResetTutDiscBtn", _devOverlayObj.transform, "RESET TUT/DISC [F1]", 11.5f,
                 Vector2.zero, Vector2.zero, new Vector2(358f, 10f), new Vector2(178f, 34f),
                 out Image resetQaBorder, out _);
             resetQaBorder.color = PrimordiaPalette.UiAccentAmber;
             resetQaBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ResetTutorialAndDiscoveriesDebug());
-#endif
             _devOverlayObj.SetActive(false);
+#endif
 
             // Boton discreto de BICHOPEDIA justo encima en esquina inferior izquierda con indicador de novedad
             var bichoBtn = CreateSciFiButton("BichopediaHudBtn", _hudScreen.transform, LocalizationManager.Format("hud.bichopedia_btn", 1, BiologicalCodex.TotalCount), 13f,
@@ -3593,10 +3689,11 @@ namespace Primordia.UI
             modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             modalBorder.color = PrimordiaPalette.MedusaMagenta;
 
-            var title = BindLoc(CreateText("MutagenicTitle", modal.transform, "",
+            var title = CreateText("MutagenicTitle", modal.transform, "",
                 26f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(0f, -22f), new Vector2(900f, 36f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("mutagenic.title"));
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            _mutagenicTitleText = title;
             ConfigureFitText(title, 19f, 26f);
             title.rectTransform.pivot = new Vector2(0.5f, 1f);
 
@@ -3623,8 +3720,9 @@ namespace Primordia.UI
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
             ConfigureFitText(_mutDashLevelText, 11.5f, 14.5f);
             _mutDashLevelText.rectTransform.pivot = new Vector2(1f, 1f);
-            var dashNameTxt = BindLoc(CreateText("Name", _mutDashCardObj.transform, "", 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(14f, -44f), new Vector2(260f, 54f), TextAlignmentOptions.Center), () => LocalizationManager.Get("mutagenic.dash_title"));
+            var dashNameTxt = CreateText("Name", _mutDashCardObj.transform, "", 17.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(14f, -44f), new Vector2(260f, 54f), TextAlignmentOptions.Center);
+            _mutDashNameText = dashNameTxt;
             ConfigureFitText(dashNameTxt, 13f, 17.5f, wrap: true);
             _mutDashDescText = CreateText("Desc", _mutDashCardObj.transform, "", 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
                 new Vector2(16f, -104f), new Vector2(256f, 110f), TextAlignmentOptions.TopLeft);
@@ -3633,8 +3731,9 @@ namespace Primordia.UI
                 new Color(0.07f, 0.24f, 0.22f, 0.92f), _glassPanelSprite);
             dashHint.type = Image.Type.Sliced;
             dashHint.rectTransform.pivot = new Vector2(0.5f, 0f);
-            var dashHintLbl = BindLoc(CreateText("HintLbl", dashHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one), () => LocalizationManager.Get("mutagenic.dash_hint"));
+            var dashHintLbl = CreateText("HintLbl", dashHint.transform, "", 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            _mutDashHintLabel = dashHintLbl;
             ConfigureFitText(dashHintLbl, 10f, 12.5f);
 
             // Card 2: Vortice
@@ -3773,6 +3872,12 @@ namespace Primordia.UI
             if (_mutDashDescText != null)
                 _mutDashDescText.text = LocalizationManager.Get(eco.DashAbilityLevel >= 3 ? "mutagenic.dash_desc_high" : "mutagenic.dash_desc_low");
             bool era3Venom = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+            if (_mutagenicTitleText != null)
+                _mutagenicTitleText.text = LocalizationManager.Get(era3Venom ? "mutagenic.title_e3" : "mutagenic.title");
+            if (_mutDashNameText != null)
+                _mutDashNameText.text = LocalizationManager.Get(era3Venom ? "mutagenic.dash_title_e3" : "mutagenic.dash_title");
+            if (_mutDashHintLabel != null)
+                _mutDashHintLabel.text = LocalizationManager.Get(era3Venom ? "mutagenic.dash_hint_e3" : "mutagenic.dash_hint");
             Color spaceCol = era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
             if (_mutVortexCardObj != null)
             {
@@ -4703,6 +4808,13 @@ namespace Primordia.UI
                 if (showMut)
                     PopulateMutagenicChoiceModal();
             }
+            if (_eraAbilityRevealScreen != null)
+            {
+                bool showReveal = mode == PrimordiaMode.EraAbilityReveal;
+                _eraAbilityRevealScreen.SetActive(showReveal);
+                if (showReveal && PrimordiaGameController.Instance != null)
+                    PopulateEraAbilityRevealModal(PrimordiaGameController.Instance.ActiveEraAbilityModalScale);
+            }
             if (_demoEndScreen != null)
             {
                 bool showDemoEnd = mode == PrimordiaMode.DemoEnd;
@@ -4734,7 +4846,8 @@ namespace Primordia.UI
 
             if (_tutorialPanelObj != null)
             {
-                bool showTut = TutorialDirector.Instance != null && TutorialDirector.Instance.IsTutorialActive
+                bool inEra1 = ScaleSpaceManager.Instance == null || ScaleSpaceManager.Instance.ActiveScaleIndex <= 1;
+                bool showTut = inEra1 && TutorialDirector.Instance != null && TutorialDirector.Instance.IsTutorialActive
                     && (mode == PrimordiaMode.Playing || mode == PrimordiaMode.LevelUpChoice);
                 if (_tutorialPanelObj.activeSelf != showTut)
                     _tutorialPanelObj.SetActive(showTut);
@@ -5373,6 +5486,19 @@ namespace Primordia.UI
                 }
             }
 
+            if (_era3GoalHudText != null)
+            {
+                bool showGoal = activeScale >= 3 && Scale3MycorrhizalRig.Instance != null;
+                if (_era3GoalHudText.gameObject.activeSelf != showGoal)
+                    _era3GoalHudText.gameObject.SetActive(showGoal);
+                if (showGoal)
+                {
+                    var rig3 = Scale3MycorrhizalRig.Instance;
+                    int colDef = PredatorManager.Instance != null ? Mathf.Min(1, PredatorManager.Instance.Era3ColossiDefeated) : 0;
+                    _era3GoalHudText.text = LocalizationManager.Format("hud.era3_objective", rig3.AwakeMotherNodeCount, rig3.TotalMotherNodes, colDef, 1);
+                }
+            }
+
             RefreshPendingPointsPill(PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing);
 
             RefreshDevOverlay(PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.DevModeEnabled);
@@ -5399,10 +5525,10 @@ namespace Primordia.UI
 
         private void RefreshDevOverlay(bool devEnabled)
         {
-            bool allowDev = Application.isEditor || Debug.isDebugBuild;
-            bool show = allowDev && devEnabled;
-            if (_devOverlayObj != null && _devOverlayObj.activeSelf != show)
-                _devOverlayObj.SetActive(show);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (_devOverlayObj != null && _devOverlayObj.activeSelf != devEnabled)
+                _devOverlayObj.SetActive(devEnabled);
+#endif
         }
 
         private void OnAbilityUpgraded(bool isVortex, int newLevel)
@@ -5431,12 +5557,14 @@ namespace Primordia.UI
 
         private void RefreshInspectorButtons(int activeScale)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             if (_inspect1Text != null)
                 _inspect1Text.color = activeScale == 1 ? PrimordiaPalette.UiAccentCyan : PrimordiaPalette.UiTextSecondary;
             if (_inspect2Text != null)
                 _inspect2Text.color = activeScale == 2 ? PrimordiaPalette.UiAccentCyan : PrimordiaPalette.UiTextSecondary;
             if (_inspect3Text != null)
                 _inspect3Text.color = activeScale == 3 ? PrimordiaPalette.UiAccentCyan : PrimordiaPalette.UiTextSecondary;
+#endif
         }
 
         private void RefreshMuteLabel()
@@ -6007,7 +6135,7 @@ namespace Primordia.UI
                 string abilityMaxSuffix = LocalizationManager.GetOrFallback("common.max", "MÁX");
                 if (_myOrgDashTitle != null)
                 {
-                    string baseDashTitle = LocalizationManager.Format("myorg.dash_title", dLvl, EconomyManager.MaxAbilityLevel);
+                    string baseDashTitle = LocalizationManager.Format(activeScale >= 3 ? "myorg.dash_title_e3" : "myorg.dash_title", dLvl, EconomyManager.MaxAbilityLevel);
                     _myOrgDashTitle.text = dLvl >= EconomyManager.MaxAbilityLevel ? $"{baseDashTitle} · {abilityMaxSuffix}" : baseDashTitle;
                 }
                 if (_myOrgDashStat != null)
@@ -6401,9 +6529,119 @@ namespace Primordia.UI
             _tutorialPanelObj.SetActive(false);
         }
 
+        private void BuildEraAbilityRevealScreen(Transform parent)
+        {
+            _eraAbilityRevealScreen = CreateFullscreenLayer("EraAbilityRevealScreen", parent);
+            var dim = _eraAbilityRevealScreen.AddComponent<Image>();
+            dim.sprite = _solidSprite;
+            dim.color = new Color(0.01f, 0.03f, 0.05f, 0.84f);
+
+            var modal = CreateSciFiPanel("EraAbilityRevealModal", _eraAbilityRevealScreen.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(960f, 540f),
+                out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
+            modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
+            modalBorder.color = PrimordiaPalette.UiAccentCyan;
+
+            var hdr = BindLoc(CreateText("Header", modal.transform, "", 28f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -24f), new Vector2(880f, 38f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("ability_reveal.header"));
+            ConfigureFitText(hdr, 20f, 28f);
+            hdr.rectTransform.pivot = new Vector2(0.5f, 1f);
+
+            _eraRevealSubtitleText = CreateText("Subtitle", modal.transform, "", 14.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                new Vector2(0f, -66f), new Vector2(860f, 24f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            ConfigureFitText(_eraRevealSubtitleText, 11f, 14.5f);
+            _eraRevealSubtitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
+
+            // Card 1
+            var c1 = CreateSciFiPanel("AbCard1", modal.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(-225f, -108f), new Vector2(420f, 168f), out Image b1, pivot: new Vector2(0.5f, 1f));
+            c1.GetComponent<Image>().color = new Color(0.03f, 0.10f, 0.08f, 0.94f);
+            b1.color = PrimordiaPalette.Hex("#6BFF3B");
+            _eraRevealAb1KeyText = CreateText("Key1", c1.transform, "", 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(18f, -14f), new Vector2(160f, 24f), TextAlignmentOptions.Left);
+            _eraRevealAb1TitleText = CreateText("Title1", c1.transform, "", 20f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(18f, -42f), new Vector2(384f, 30f), TextAlignmentOptions.Left);
+            ConfigureFitText(_eraRevealAb1TitleText, 15f, 20f);
+            _eraRevealAb1DescText = CreateText("Desc1", c1.transform, "", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                new Vector2(18f, -76f), new Vector2(384f, 76f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_eraRevealAb1DescText, 11.5f, 14f, wrap: true);
+
+            // Card 2
+            var c2 = CreateSciFiPanel("AbCard2", modal.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(225f, -108f), new Vector2(420f, 168f), out Image b2, pivot: new Vector2(0.5f, 1f));
+            c2.GetComponent<Image>().color = new Color(0.04f, 0.09f, 0.14f, 0.94f);
+            b2.color = PrimordiaPalette.UiAccentCyan;
+            _eraRevealAb2KeyText = CreateText("Key2", c2.transform, "", 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(18f, -14f), new Vector2(160f, 24f), TextAlignmentOptions.Left);
+            _eraRevealAb2TitleText = CreateText("Title2", c2.transform, "", 20f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(18f, -42f), new Vector2(384f, 30f), TextAlignmentOptions.Left);
+            ConfigureFitText(_eraRevealAb2TitleText, 15f, 20f);
+            _eraRevealAb2DescText = CreateText("Desc2", c2.transform, "", 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                new Vector2(18f, -76f), new Vector2(384f, 76f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_eraRevealAb2DescText, 11.5f, 14f, wrap: true);
+
+            _eraRevealAb3NoteText = CreateText("Ab3Note", modal.transform, "", 13f, FontStyles.Italic, PrimordiaPalette.UiTextSecondary,
+                new Vector2(0f, -286f), new Vector2(860f, 22f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            _eraRevealAb3NoteText.rectTransform.pivot = new Vector2(0.5f, 1f);
+
+            var tipsBox = CreateSciFiPanel("TipsBox", modal.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -318f), new Vector2(870f, 132f), out Image tipsBorder, pivot: new Vector2(0.5f, 1f));
+            tipsBox.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.11f, 0.90f);
+            tipsBorder.color = PrimordiaPalette.AnomalocarisGold;
+            BindLoc(CreateText("TipsHdr", tipsBox.transform, "", 13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(20f, -12f), new Vector2(830f, 22f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("ability_reveal.tips_header"));
+            _eraRevealTipsText = CreateText("TipsBody", tipsBox.transform, "", 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(20f, -38f), new Vector2(830f, 84f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_eraRevealTipsText, 11f, 13.5f, wrap: true);
+
+            var okBtn = CreateSciFiButton("EraRevealOkBtn", modal.transform, "", 16f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(290f, 46f),
+                out Image okBorder, out TextMeshProUGUI okLbl);
+            okBorder.color = PrimordiaPalette.UiAccentEmerald;
+            BindLoc(okLbl, () => LocalizationManager.Get("ability_reveal.continue"));
+            okBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.CloseEraAbilityRevealModal());
+
+            _eraAbilityRevealScreen.SetActive(false);
+        }
+
+        private void PopulateEraAbilityRevealModal(int scaleIndex)
+        {
+            if (_eraAbilityRevealScreen == null) return;
+            string p = scaleIndex >= 3 ? "ability_reveal.e3" : "ability_reveal.e2";
+            if (_eraRevealSubtitleText != null) _eraRevealSubtitleText.text = LocalizationManager.Get($"{p}.subtitle");
+            if (_eraRevealAb1KeyText != null) _eraRevealAb1KeyText.text = LocalizationManager.Get($"{p}.ab1_key");
+            if (_eraRevealAb1TitleText != null) _eraRevealAb1TitleText.text = LocalizationManager.Get($"{p}.ab1_title");
+            if (_eraRevealAb1DescText != null) _eraRevealAb1DescText.text = LocalizationManager.Get($"{p}.ab1_desc");
+            if (_eraRevealAb2KeyText != null) _eraRevealAb2KeyText.text = LocalizationManager.Get($"{p}.ab2_key");
+            if (_eraRevealAb2TitleText != null) _eraRevealAb2TitleText.text = LocalizationManager.Get($"{p}.ab2_title");
+            if (_eraRevealAb2DescText != null) _eraRevealAb2DescText.text = LocalizationManager.Get($"{p}.ab2_desc");
+            if (_eraRevealAb3NoteText != null)
+            {
+                bool hasNote = scaleIndex >= 3 && LocalizationManager.HasKey($"{p}.ab3_note");
+                _eraRevealAb3NoteText.gameObject.SetActive(hasNote);
+                if (hasNote) _eraRevealAb3NoteText.text = LocalizationManager.Get($"{p}.ab3_note");
+            }
+            if (_eraRevealTipsText != null)
+            {
+                string tips = $"{LocalizationManager.Get($"{p}.tip1")}\n{LocalizationManager.Get($"{p}.tip2")}";
+                if (scaleIndex >= 3 && LocalizationManager.HasKey($"{p}.tip3"))
+                    tips += $"\n{LocalizationManager.Get($"{p}.tip3")}";
+                _eraRevealTipsText.text = tips;
+            }
+        }
+
         public void ShowTutorialDialogue(int step, int totalSteps, string title, string body, string objective, bool canSkip, System.Action onSkip)
         {
             if (_tutorialPanelObj == null) return;
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex > 1)
+            {
+                _tutorialPanelObj.SetActive(false);
+                return;
+            }
             _tutorialSkipCallback = onSkip;
             if (_tutorialStepTagText != null) _tutorialStepTagText.text = LocalizationManager.Format("tutorial.tag", step, totalSteps);
             if (_tutorialTitleText != null) _tutorialTitleText.text = title;

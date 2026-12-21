@@ -387,8 +387,6 @@ namespace Primordia.Scales
                 else if (n.StartsWith("StratifiedRock_", StringComparison.Ordinal))
                 {
                     oldRocks.Add(ch);
-                    float approxR = Mathf.Clamp(ch.localScale.x * 1.25f, 0.8f, 2.1f);
-                    _staticRockObstacles.Add(new Vector3(ch.localPosition.x, ch.localPosition.z, approxR));
                 }
             }
 
@@ -407,10 +405,12 @@ namespace Primordia.Scales
                     Vector3 lp = old.localPosition;
                     float gy = groundBaseY + TerrainRelief.SampleHeight(lp.x, lp.z) - 0.04f;
                     float rXZ = new Vector2(lp.x, lp.z).magnitude;
-                    // Interior de la arena jugable: altura contenida para no obstruir la camara sin hundir hongos
-                    float targetHeight = rXZ < 30.0f
-                        ? (2.25f + (float)rng.NextDouble() * 0.55f)
-                        : (3.20f + (float)rng.NextDouble() * 0.75f);
+                    // Perfil estatico de alturas (cero hundimiento dinamico): despeja centro y anillo medio de las esquinas de camara
+                    float targetHeight = rXZ < 22.0f
+                        ? (2.20f + (float)rng.NextDouble() * 0.45f)
+                        : (rXZ <= 38.0f
+                            ? (2.45f + (float)rng.NextDouble() * 0.45f)
+                            : (3.20f + (float)rng.NextDouble() * 0.70f));
                     float uniformScale = targetHeight / unitH;
                     float yaw = old.localEulerAngles.y;
 
@@ -424,6 +424,7 @@ namespace Primordia.Scales
 
                     Bounds wb = ComputeCombinedRendererBounds(inst);
                     ComputeUpperCapCenterAndRadius(inst, wb, out Vector2 capCenterXZ, out float capR);
+                    ComputeLowerStemCenterAndRadius(inst, wb, 0.32f, out Vector2 stemCenterXZ, out float stemBaseR);
                     int capIdx = mushroomCaps.Count;
                     mushroomCaps.Add(new GiantMushroomCapData
                     {
@@ -432,7 +433,16 @@ namespace Primordia.Scales
                         walkableRadius = capR,
                         isActive = true
                     });
-                    Vector3 stemObs = new Vector3(lp.x, lp.z, Mathf.Clamp(capR * 0.34f, 0.55f, 0.95f));
+                    float stemRadius = Mathf.Clamp(stemBaseR * 0.80f, 0.25f, 0.62f);
+                    Vector3 stemObs = new Vector3(stemCenterXZ.x, stemCenterXZ.y, stemRadius);
+                    CapsuleCollider stemCol = inst.GetComponent<CapsuleCollider>();
+                    if (stemCol != null)
+                    {
+                        float invScale = 1f / Mathf.Max(0.01f, uniformScale);
+                        stemCol.radius = stemRadius * invScale;
+                        stemCol.height = Mathf.Max(stemCol.radius * 2f, unitH * 0.65f);
+                        stemCol.center = new Vector3(0f, stemCol.height * 0.5f, 0f);
+                    }
                     int propIdx = _interactiveProps.Count;
                     _interactiveProps.Add(new InteractivePropEntry
                     {
@@ -494,13 +504,19 @@ namespace Primordia.Scales
                     EnableRealShadows(inst, castShadows: true);
 
                     Bounds wb = ComputeCombinedRendererBounds(inst);
-                    Vector3 fwd = inst.transform.forward;
-                    Vector2 fwdXZ = new Vector2(fwd.x, fwd.z);
+                    bool longAlongZ = unitBounds.size.z >= unitBounds.size.x;
+                    Vector3 longDir = longAlongZ ? inst.transform.forward : inst.transform.right;
+                    Vector2 fwdXZ = new Vector2(longDir.x, longDir.z);
                     if (fwdXZ.sqrMagnitude < 0.0001f) fwdXZ = Vector2.up;
                     fwdXZ.Normalize();
 
-                    float halfLen = Mathf.Clamp(unitBounds.size.z * uniformScale * 0.44f, 1.3f, 2.3f);
-                    float halfWid = Mathf.Clamp(unitBounds.size.x * uniformScale * 0.40f, 0.42f, 0.85f);
+                    float longSize = (longAlongZ ? unitBounds.size.z : unitBounds.size.x) * uniformScale;
+                    float shortSize = (longAlongZ ? unitBounds.size.x : unitBounds.size.z) * uniformScale;
+                    float halfLen = Mathf.Clamp(longSize * 0.41f, 1.05f, 2.10f);
+                    float halfWid = Mathf.Clamp(shortSize * 0.38f, 0.30f, 0.68f);
+                    CapsuleCollider logCol = inst.GetComponent<CapsuleCollider>();
+                    if (logCol != null)
+                        logCol.radius = Mathf.Min(logCol.radius, (shortSize * 0.40f) / Mathf.Max(0.01f, uniformScale));
                     var logObb = new OrientedBoxObstacle
                     {
                         centerXZ = new Vector2(wb.center.x, wb.center.z),
@@ -594,8 +610,10 @@ namespace Primordia.Scales
                         CapsuleCollider cR = pRCol.GetComponent<CapsuleCollider>();
                         Vector3 wL = pLCol.position;
                         Vector3 wR = pRCol.position;
-                        float rL = cL != null ? Mathf.Clamp(cL.radius * uniformScale, 0.40f, 0.95f) : 0.60f;
-                        float rR = cR != null ? Mathf.Clamp(cR.radius * uniformScale, 0.40f, 0.95f) : 0.60f;
+                        float rL = cL != null ? Mathf.Clamp(cL.radius * uniformScale * 0.72f, 0.30f, 0.72f) : 0.48f;
+                        float rR = cR != null ? Mathf.Clamp(cR.radius * uniformScale * 0.72f, 0.30f, 0.72f) : 0.48f;
+                        if (cL != null) cL.radius *= 0.72f;
+                        if (cR != null) cR.radius *= 0.72f;
                         pillarObsL = new Vector3(wL.x, wL.z, rL);
                         pillarObsR = new Vector3(wR.x, wR.z, rR);
                     }
@@ -694,6 +712,9 @@ namespace Primordia.Scales
                         Renderer[] oldRends = node.nodeTf.GetComponentsInChildren<Renderer>(true);
                         for (int r = 0; r < oldRends.Length; r++)
                             if (oldRends[r] != null) oldRends[r].enabled = false;
+                        Collider[] oldCols = node.nodeTf.GetComponentsInChildren<Collider>(true);
+                        for (int oc = 0; oc < oldCols.Length; oc++)
+                            if (oldCols[oc] != null) Destroy(oldCols[oc]);
                     }
 
                     Vector3 np = node.position;
@@ -786,7 +807,20 @@ namespace Primordia.Scales
                     for (int c = 0; c < cols.Length; c++)
                         if (cols[c] != null) Destroy(cols[c]);
 
+                    Bounds rockWb = ComputeCombinedRendererBounds(inst);
+                    ComputeLowerStemCenterAndRadius(inst, rockWb, 0.45f, out Vector2 rockCenterXZ, out float rockBaseR);
+                    _staticRockObstacles.Add(new Vector3(rockCenterXZ.x, rockCenterXZ.y, Mathf.Clamp(rockBaseR * 0.80f, 0.25f, 1.55f)));
+
                     PbrStratifiedRocksCount++;
+                }
+            }
+            else
+            {
+                for (int r = 0; r < oldRocks.Count; r++)
+                {
+                    Transform ch = oldRocks[r];
+                    float approxR = Mathf.Clamp(ch.localScale.x * 1.25f, 0.8f, 2.1f);
+                    _staticRockObstacles.Add(new Vector3(ch.localPosition.x, ch.localPosition.z, approxR));
                 }
             }
 
@@ -909,6 +943,9 @@ namespace Primordia.Scales
             inst.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
             inst.transform.localScale = Vector3.one * uniformScale;
             EnableRealShadows(inst, castShadows: false);
+            Collider[] mcCols = inst.GetComponentsInChildren<Collider>(true);
+            for (int c = 0; c < mcCols.Length; c++)
+                if (mcCols[c] != null) Destroy(mcCols[c]);
             _interactiveProps.Add(new InteractivePropEntry
             {
                 kind = Era3PropKind.MushroomCluster,
@@ -920,7 +957,7 @@ namespace Primordia.Scales
                 baseLocalScale = inst.transform.localScale,
                 worldXZ = new Vector2(x, z),
                 propRadius = 0.95f,
-                colliders = inst.GetComponentsInChildren<Collider>(true)
+                colliders = null
             });
             PbrMushroomClustersCount++;
         }
@@ -954,6 +991,38 @@ namespace Primordia.Scales
             {
                 centerXZ = new Vector2((minX + maxX) * 0.5f, (minZ + maxZ) * 0.5f);
                 capRadius = Mathf.Clamp(Mathf.Max(maxX - minX, maxZ - minZ) * 0.44f, 1.55f, 3.05f);
+            }
+        }
+
+        private static void ComputeLowerStemCenterAndRadius(GameObject go, Bounds wb, float yFraction, out Vector2 centerXZ, out float radius)
+        {
+            centerXZ = new Vector2(wb.center.x, wb.center.z);
+            radius = Mathf.Max(0.25f, Mathf.Min(wb.extents.x, wb.extents.z) * 0.28f);
+
+            float yCut = wb.min.y + wb.size.y * Mathf.Clamp01(yFraction);
+            MeshFilter[] mfs = go.GetComponentsInChildren<MeshFilter>(true);
+            float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            int cnt = 0;
+            for (int i = 0; i < mfs.Length; i++)
+            {
+                if (mfs[i] == null || mfs[i].sharedMesh == null || !mfs[i].sharedMesh.isReadable) continue;
+                Vector3[] v = mfs[i].sharedMesh.vertices;
+                Matrix4x4 l2w = mfs[i].transform.localToWorldMatrix;
+                for (int k = 0; k < v.Length; k++)
+                {
+                    Vector3 wp = l2w.MultiplyPoint3x4(v[k]);
+                    if (wp.y <= yCut)
+                    {
+                        cnt++;
+                        if (wp.x < minX) minX = wp.x; if (wp.x > maxX) maxX = wp.x;
+                        if (wp.z < minZ) minZ = wp.z; if (wp.z > maxZ) maxZ = wp.z;
+                    }
+                }
+            }
+            if (cnt > 8)
+            {
+                centerXZ = new Vector2((minX + maxX) * 0.5f, (minZ + maxZ) * 0.5f);
+                radius = Mathf.Max(0.20f, Mathf.Max(maxX - minX, maxZ - minZ) * 0.5f);
             }
         }
 

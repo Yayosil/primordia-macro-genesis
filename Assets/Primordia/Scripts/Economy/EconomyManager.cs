@@ -933,7 +933,7 @@ namespace Primordia.Economy
             int lvl = Mathf.Clamp(currentLevel, 1, AscensionTargetLevel - 1);
             if (eraIndex >= 3)
             {
-                if (lvl <= 5) return 46.0 + (lvl - 1) * 7.0;
+                if (lvl <= 5) return 58.0 + (lvl - 1) * 9.0;
                 return 76.0 + (lvl - 6) * 1.4;
             }
             // Era de ~22.5 min (1..22): primeros 5 niveles (1->6) en ~4.0 min (36s..60s), luego ~66s..82s

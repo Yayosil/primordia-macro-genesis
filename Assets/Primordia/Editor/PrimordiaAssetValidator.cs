@@ -480,9 +480,9 @@ namespace Primordia.Editor
                     col.center = postBounds.center;
                     colliderDesc = $"CapsuleCollider(dir=Z, r={r:F2}, h={h:F2})";
                 }
-                else if (isPickup || isEventProp || isSymbioticMite)
+                else if (isPickup || isEventProp || isSymbioticMite || string.Equals(cleanName, "Prop_E3_MushroomCluster_01", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Guardrail 1: eventos, pickups y ácaros animados solo mueven VisualRoot y NO llevan Collider en el prefab
+                    // Guardrail 1: eventos, pickups, flora aplastable y ácaros animados solo mueven VisualRoot y NO llevan Collider sólido en el prefab
                     colliderDesc = "None (ColliderFree VisualRoot Guardrail)";
                     if (isSymbioticMite && hasRig && fbxAvatar != null && fbxAvatar.isValid)
                     {
@@ -491,6 +491,36 @@ namespace Primordia.Editor
                         anim.applyRootMotion = false;
                         anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
                     }
+                }
+                else if (string.Equals(cleanName, "Prop_E3_GiantMushroom_01", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Collider ceñido estrictamente al tallo inferior (<=32% altura) para dejar libre el espacio bajo el sombrero
+                    List<Vector3> pts = CollectMeshVerticesWorld(prefabRoot);
+                    float yCut = postBounds.min.y + postBounds.size.y * 0.32f;
+                    float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+                    int cnt = 0;
+                    for (int vi = 0; vi < pts.Count; vi++)
+                    {
+                        if (pts[vi].y <= yCut)
+                        {
+                            cnt++;
+                            if (pts[vi].x < minX) minX = pts[vi].x; if (pts[vi].x > maxX) maxX = pts[vi].x;
+                            if (pts[vi].z < minZ) minZ = pts[vi].z; if (pts[vi].z > maxZ) maxZ = pts[vi].z;
+                        }
+                    }
+                    float r = cnt > 8
+                        ? Mathf.Clamp(Mathf.Max(maxX - minX, maxZ - minZ) * 0.40f, 0.08f, 0.16f)
+                        : Mathf.Clamp(Mathf.Max(postBounds.size.x, postBounds.size.z) * 0.18f, 0.08f, 0.16f);
+                    float h = Mathf.Max(r * 2f, postBounds.size.y * 0.65f);
+                    Vector3 center = cnt > 8
+                        ? new Vector3((minX + maxX) * 0.5f, postBounds.min.y + h * 0.5f, (minZ + maxZ) * 0.5f)
+                        : new Vector3(postBounds.center.x, postBounds.min.y + h * 0.5f, postBounds.center.z);
+                    CapsuleCollider col = prefabRoot.AddComponent<CapsuleCollider>();
+                    col.direction = 1;
+                    col.radius = r;
+                    col.height = h;
+                    col.center = center;
+                    colliderDesc = $"CapsuleCollider(stem dir=Y, r={r:F2}, h={h:F2})";
                 }
                 else if (isProp)
                 {
