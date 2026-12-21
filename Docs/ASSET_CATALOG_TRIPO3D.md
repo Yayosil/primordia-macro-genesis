@@ -1,6 +1,6 @@
 # ASSET CATALOG TRIPO3D — PRIMORDIA: Macro-Genesis
 
-> **Alcance:** Catálogo maestro de los **33 activos MVP externos (`.FBX` PBR)** para las **Eras III, IV y V** (`19` en Era III + `7` en Era IV + `7` en Era V), más clips de animación *In-Place* bajo `Animations/`, generados mediante flujo *Imagen de Referencia $\rightarrow$ Tripo3D $\rightarrow$ Unity URP*.  
+> **Alcance:** Catálogo maestro de los **34 activos MVP externos (`.FBX` PBR)** para las **Eras III, IV y V** (`20` en Era III + `7` en Era IV + `7` en Era V), más clips de animación *In-Place* bajo `Animations/`, generados mediante flujo *Imagen de Referencia $\rightarrow$ Tripo3D $\rightarrow$ Unity URP*.  
 > **Regla de Arquitectura Permanente (Fase 0+):** Queda prohibido el modelado procedural para props mayores y criaturas complejas a partir de Era III. El terreno, redes miceliales, agua/cascadas, partículas y atmósfera permanecen en código y shaders HLSL.
 
 ---
@@ -30,7 +30,7 @@ Antes de subir cualquier concepto a Tripo3D, generar la imagen de referencia sig
 
 ---
 
-## 3. Lote Era III — III. Era Micorrízica (19 Activos PBR + 2 Clips Híbridos · Completado)
+## 3. Lote Era III — III. Era Micorrízica (20 Activos PBR + 2 Clips Híbridos · Completado)
 
 **Paleta y materiales:** Humus húmedo, roca estratificada oscura, corteza micelial, musgo profundo (`#1B2418` / `#2E3B23` / `#594633`) y bioluminiscencia ámbar cálido (`#FFB347`), turquesa (`#19F5D8`) y oro en trufas (`#FFD166`).
 
@@ -46,15 +46,16 @@ Antes de subir cualquier concepto a Tripo3D, generar la imagen de referencia sig
 | 8 | `Char_E3_ArmoredIsopod_01` | Jugador Forma 2 (*Isópodo Acorazado*) | `14,906` | `Capsule (Z)` · `Generic + Avatar` (`30` huesos) | **Validado e Integrado** (`Override (0,-90,0)` -> `+Z`). Onda metacrónica en `8/8` patas y rodillas vía `boneWeights` + capas de estado. |
 | 9 | `Char_E3_FungalSalamander_01` | Jugador Forma 3 (*Salamandra Fúngica*) | `15,458` | `Capsule (Z)` · `Generic + Avatar` (`40` huesos) | **Validado e Integrado** (`URP/Lit` + `ASTC 1K`). Locomoción procedural en `LateUpdate()` (`4/4` patas/rodillas, cola y estados). |
 | 10 | `Char_E3_Sovereign_01` | Jugador Forma 4 (*Soberano Micorrízico*) | `11,800` | `Capsule (Z)` · `Generic + Avatar` (`29` huesos) | **Validado e Integrado** (`Override (0,-90,0)` -> `+Z`). `4/4` patas vía `boneWeights` (`deform=0.2251m`), huellas de musgo en `OnFootPlant` y estados en `LateUpdate()`. |
-| 11 | `Char_E3_GiantCentipede_01` | Depredador (*Escolopendra / Ciempiés Gigante*) | `14,956` | `Capsule (Z)` · `Generic + Avatar` (`89` huesos) | **Validado e Integrado** (`URP/Lit` + `ASTC 1K`). Onda en S frontal sin patinaje, `14/13` patas/rodillas e IA con histéresis de rodeo. |
-| 12 | `Char_E3_MossColossus_01` | Leviatán (*Coloso Musgoso*, escala `+25%`) | `14,926` | `Capsule (Z)` · `Generic + Avatar` (`28` huesos) | **Validado Híbrido** (`Src=WalkFBX`, `AC_E3_MossColossus`). Deformación `BakeMesh` verificada (`0.2734m` pico), `OnFootPlant`, giro con cadencia de pasos y Terremoto Sísmico en 3 fases. |
+| 11 | `Char_E3_GiantCentipede_01` | Depredador (*Escolopendra / Ciempiés Gigante*) | `14,956` | `Capsule (Z)` · `Generic + Avatar` (`89` huesos) | **Validado e Integrado** (`URP/Lit` + `ASTC 1K`). Onda en S frontal sin patinaje, `14/13` patas/rodillas, emisión roja neón/carmesí nítida (`512×512`, `6.47%`, `HDR 3.15/0.36/0.32`), pulso hostil MPB e IA con histéresis de rodeo. |
+| 12 | `Char_E3_MossColossus_01` | Leviatán (*Coloso Musgoso*) | `14,926` | `Capsule (Z)` · `Generic + Avatar` (`28` huesos) | **Validado e Integrado** (marcha procedural rígida desde `BaseFBX`, `stride=3.65`, `refSpeed=3.45`, `maxHp=2650`, `cruise=3.45 / chase=5.31`, resistencia a veneno de nivel bajo). 3 Trufas Colosales ámbar-doradas ancladas al dorso alto (`+7.49–7.55m`) con validación de recolección vertical 3D. |
 | 13 | `Prop_E3_MutagenicRelic_01` | Evento terrestre *Reliquia Micorrízica* | `3,912` | `None` (VisualRoot) · `Shadows=Off` · Instancing | **Validado e Integrado** (`rot=(-90,0,0)` -> `minY=0.000`). Animación en 3 fases (`Emerge/Idle/Consume`) con 5 raíces coiling y polvo gaussiano sin mover colliders. |
 | 14 | `Prop_E3_SporePod_01` | Evento terrestre *Saco de Esporas* (reemplaza Quiste) | `3,602` | `None` (VisualRoot) · `Shadows=Off` · Instancing | **Validado e Integrado** (`rot=(-90,0,0)` -> `minY=0.000`). Squash-and-stretch de brote, respiración fúngica con bocanadas de esporas (`<= 22`) y colapso al consumir. |
 | 15 | `Prop_E3_AmberResin_01` | Evento terrestre *Nódulo de Savia Ámbar* (reemplaza Enzima) | `3,980` | `None` (VisualRoot) · `Shadows=Off` · Instancing | **Validado e Integrado** (`rot=(-90,0,0)` -> `minY=0.000`). Aflora con 4 raíces basales sobre `TerrainRelief`, pulso cálido MPB y hundimiento al drenar. |
 | 16 | `Char_E3_SymbioticMite_01` | Aliados simbióticos (*Enjambre Micorrízico*) | `4,836` | `None` (VisualRoot) · `Shadows=Off` · Instancing | **Validado e Integrado** (`28` huesos, `minY=0.000`, Animator desactivado en pool). Corre sobre `TerrainRelief` orientado a `+Z` con inclinación en curvas y micro-saltos. |
 | 17 | `Pickup_E3_SporeCluster_01` | Recolectable Tier 1 (*Esporas*) | `1,492` | `None` (Pool `PbrPickupHolder`) · `Shadows=Off` · Instancing | **Validado e Integrado** (`rot=(-90,0,0)` -> `minY=0.000`, `<= 3,500` tris). Brote `0->1` sobre humus con respiración suave y vuelo en arco al ser absorbido. |
 | 18 | `Pickup_E3_AmberDrop_01` | Recolectable Tier 2 (*Gota de Ámbar*) | `1,498` | `None` (Pool `PbrPickupHolder`) · `Shadows=Off` · Instancing | **Validado e Integrado** (`rot=(-90,0,0)` -> `minY=0.000`, `<= 3,500` tris). Enraizada al relieve de `TerrainRelief` sin giro arcade ni deriva. |
-| 19 | `Pickup_E3_TruffleBulb_01` | Recolectable Tier 3 (*Bulbo de Trufa / Dosel*) | `1,498` | `None` (Pool `PbrPickupHolder`) · `Shadows=Off` · Instancing | **Validado e Integrado** (`rot=(0,0,0)` -> `minY=0.000`, `<= 3,500` tris). Compartida entre suelo del bosque y sombreros en *Trufas de Dosel*. |
+| 19 | `Pickup_E3_TruffleBulb_01` | Recolectable Tier 3 (*Bulbo de Trufa / Dosel*) | `1,498` | `None` (Pool `PbrPickupHolder`) · `Shadows=Off` · Instancing | **Validado e Integrado** (`rot=(0,0,0)` -> `minY=0.000`, `<= 3,500` tris). Compartida entre suelo del bosque, *Trufas de Dosel* y *Trufas Colosales*. |
+| 20 | `Char_E3_AshArachnid_01` | Depredador (*Arácnido de Ceniza*) | `9,778` | `Capsule (Z)` · `Generic + Avatar` (`45` huesos) · GPU Instancing | **Validado e Integrado** (`URP/Lit` + `ASTC 1K`, `Override (0,180,0)` -> `+Z`, `minY=0.000`). Locomoción procedural de `8/8` patas limpias con `localPosition`/`localScale` bloqueados (`updateWhenOffscreen=False`), emisión roja brasa nítida (`512×512`, `7.80%`, `HDR 3.25/0.52/0.24`) y pulso hostil MPB. |
 
 ### Fuentes de Animación Híbrida (`Assets/Primordia/Models/Era3/Animations/`)
 
@@ -101,10 +102,10 @@ Antes de subir cualquier concepto a Tripo3D, generar la imagen de referencia sig
 
 | Era | Total MVP | Validados | Pendientes | Fase del Roadmap |
 | :--- | :---: | :---: | :---: | :--- |
-| **III. Era Micorrízica** | `19` | `19` | `0` | Fase 1 + Cohesión Total PBR *(Completada)* |
+| **III. Era Micorrízica** | `20` | `20` | `0` | Fase 1 + Cohesión Total PBR + Balanceo Era III *(Completada)* |
 | **IV. Era Silvestre** | `7` | `0` | `7` | Fase 3 |
 | **V. Era Titánica** | `7` | `0` | `7` | Fase 4 |
-| **Total** | **`33`** | **`19`** | **`14`** | — |
+| **Total** | **`34`** | **`20`** | **`14`** | — |
 
 ---
 
