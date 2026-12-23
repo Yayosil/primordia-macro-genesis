@@ -576,6 +576,8 @@ namespace Primordia.Gameplay
         private ParticleSystem _colossusClashBurstPs;
         private Material _colossusClashMat;
         private Texture2D _colossusClashTex;
+        private Mesh _quakeRingMesh;
+        private double _orbPopupFractionBuffer;
         public int TotalColossusClashBurstsDebug { get; private set; }
         public int ColossusClashMaxParticlesDebug => _colossusClashBurstPs != null ? _colossusClashBurstPs.main.maxParticles : 0;
 
@@ -851,6 +853,7 @@ namespace Primordia.Gameplay
             TotalLeviathansDefeated = 0;
             Era3ColossiDefeated = 0;
             TotalHitsTaken = 0;
+            _orbPopupFractionBuffer = 0.0;
             ResetLeviathanDuelState();
         }
 
@@ -987,7 +990,11 @@ namespace Primordia.Gameplay
             HideDuelBioArcs();
             HideAllDuelDebris();
             for (int i = 0; i < _leviathans.Count; i++)
-                ResetLeviathanVisualPose(_leviathans[i]);
+            {
+                LeviathanActor act = _leviathans[i];
+                if (act != null && act.active && !act.isDyingCollapse && act.currentHp > 0f)
+                    ResetLeviathanVisualPose(act);
+            }
         }
 
         private void HideAllDuelDebris()
@@ -1041,9 +1048,6 @@ namespace Primordia.Gameplay
             act.currentVelocityXZ = Vector3.zero;
             act.currentForwardSpeed = 0f;
             act.venomSlowTimer = 0f;
-            act.isDyingCollapse = false;
-            act.deathCollapseTimer = 0f;
-            act.deathCollapseDustDone = false;
             act.lastActualSpeedXZ = 0f;
             act.lastTurnBias = 0f;
             act.animRateMult = 1f;
@@ -1438,6 +1442,7 @@ namespace Primordia.Gameplay
             if (arachnidBodyMesh == null) arachnidBodyMesh = ProceduralSculptMeshFactory.CreateArachnidBodyMesh(0.88f);
             if (arachnidLegMesh == null) arachnidLegMesh = ProceduralSculptMeshFactory.CreateArticulatedLegMesh(0.70f, 0.08f);
             if (stickyWebMesh == null) stickyWebMesh = ProceduralSculptMeshFactory.CreateStickyWebDiscMesh(1.0f);
+            if (_quakeRingMesh == null) _quakeRingMesh = ProceduralSculptMeshFactory.CreateThinRingMesh(1.0f, 0.022f, 64);
             if (colossusBodyMesh == null) colossusBodyMesh = ProceduralSculptMeshFactory.CreateMossColossusBodyMesh(1.0f);
             if (colossusHeadMesh == null) colossusHeadMesh = ProceduralSculptMeshFactory.CreateMossColossusHeadMesh(1.0f);
             if (colossusLegMesh == null) colossusLegMesh = ProceduralSculptMeshFactory.CreateColossusPillarLegMesh(1.65f, 0.38f);
@@ -2111,9 +2116,10 @@ namespace Primordia.Gameplay
 
             var crackGo = new GameObject($"QuakeCrackTelegraph_{idx}");
             crackGo.transform.SetParent(_root, false);
-            crackGo.AddComponent<MeshFilter>().sharedMesh = stickyWebMesh != null ? stickyWebMesh : discMesh;
+            if (_quakeRingMesh == null) _quakeRingMesh = ProceduralSculptMeshFactory.CreateThinRingMesh(1.0f, 0.022f, 64);
+            crackGo.AddComponent<MeshFilter>().sharedMesh = _quakeRingMesh;
             var crackMr = crackGo.AddComponent<MeshRenderer>();
-            act.quakeCrackMat = CreateTransparentUnlit(new Color(0.95f, 0.56f, 0.16f, 0.72f));
+            act.quakeCrackMat = CreateTransparentUnlit(new Color(1.0f, 0.16f, 0.14f, 0.42f));
             if (act.quakeCrackMat != null) act.quakeCrackMat.SetInt("_Cull", 0);
             crackMr.sharedMaterial = act.quakeCrackMat;
             crackMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -3049,6 +3055,9 @@ namespace Primordia.Gameplay
         private bool IsLeviathanControlledByDuel(int index)
         {
             if (_duelPhase == LeviathanDuelPhase.None) return false;
+            if (index < 0 || index >= _leviathans.Count) return false;
+            LeviathanActor act = _leviathans[index];
+            if (act == null || !act.active || act.isDyingCollapse || act.currentHp <= 0f) return false;
             if (_duelPhase == LeviathanDuelPhase.CorpseDissolve) return index == _duelLoserIdx;
             return index == _duelVictorIdx || index == _duelLoserIdx;
         }
@@ -4215,6 +4224,11 @@ namespace Primordia.Gameplay
                     FinalizeColossusDefeat(act);
                 return;
             }
+            if (act.currentHp <= 0f)
+            {
+                DefeatLeviathan(act);
+                return;
+            }
 
             if (act.overloadTimer > 0f)
                 act.overloadTimer = Mathf.Max(0f, act.overloadTimer - dt);
@@ -5074,9 +5088,16 @@ namespace Primordia.Gameplay
 
             LeviathanActor victor = (_duelVictorIdx >= 0 && _duelVictorIdx < _leviathans.Count) ? _leviathans[_duelVictorIdx] : null;
             LeviathanActor loser = (_duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count) ? _leviathans[_duelLoserIdx] : null;
-            if (victor == null || loser == null || !victor.active || !loser.active)
+            bool victorDead = victor == null || !victor.active || victor.isDyingCollapse || victor.currentHp <= 0f || (victor.root != null && !victor.root.activeSelf);
+            bool loserDeadByPlayer = loser == null || !loser.active || loser.isDyingCollapse || loser.currentHp <= 0f || (loser.root != null && !loser.root.activeSelf);
+            if (victorDead)
             {
-                ResetLeviathanDuelState();
+                AbortDuelDueToParticipantDeath(victor);
+                return;
+            }
+            if (loserDeadByPlayer)
+            {
+                AbortDuelDueToParticipantDeath(loser);
                 return;
             }
 
@@ -5636,6 +5657,7 @@ namespace Primordia.Gameplay
 
             loser.hitFlashTimer = 0.6f;
             victor.overloadTimer = 3.5f;
+            ReleaseColossusTrufflesOnDeath(loser, spawnGroundDrops: true);
             PrimordiaAudio.Instance?.PlayLeviathanDischarge();
             PrimordiaAudio.Instance?.PlayLeviathanDuelImpact();
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(crashPos, PrimordiaPalette.AnomalocarisGold);
@@ -5720,15 +5742,20 @@ namespace Primordia.Gameplay
 
             if (_duelPhaseTimer <= 0f)
             {
+                LeviathanActor victor = (_duelVictorIdx >= 0 && _duelVictorIdx < _leviathans.Count) ? _leviathans[_duelVictorIdx] : null;
+                ReleaseColossusTrufflesOnDeath(loser, spawnGroundDrops: true);
                 loser.active = false;
+                loser.currentHp = 0f;
+                loser.isDyingCollapse = false;
                 loser.respawnTimer = 95f;
-                loser.root.SetActive(false);
-                ResetLeviathanVisualPose(loser);
+                if (loser.root != null) loser.root.SetActive(false);
                 _duelPhase = LeviathanDuelPhase.None;
                 _duelVictorIdx = -1;
                 _duelLoserIdx = -1;
                 _bothLeviathansAliveSeconds = 0f;
                 _duelEvalTimer = DuelEvalInterval;
+                if (victor != null && victor.active && !victor.isDyingCollapse && victor.currentHp > 0f)
+                    ResetLeviathanVisualPose(victor);
             }
         }
 
@@ -5785,7 +5812,7 @@ namespace Primordia.Gameplay
 
         private void EnforceColossusDuelSeparation(LeviathanActor a, LeviathanActor b, float minSep)
         {
-            if (a == null || b == null || !a.active || !b.active || a.tf == null || b.tf == null)
+            if (a == null || b == null || !a.active || !b.active || a.isDyingCollapse || b.isDyingCollapse || a.currentHp <= 0f || b.currentHp <= 0f || a.tf == null || b.tf == null)
                 return;
             if (a.profile == null || !a.profile.isColossusQuadruped)
                 return;
@@ -5972,9 +5999,66 @@ namespace Primordia.Gameplay
             }
         }
 
+        private void ReleaseColossusTrufflesOnDeath(LeviathanActor act, bool spawnGroundDrops)
+        {
+            if (act == null || act.colossusTruffles == null || act.colossusTruffleReady == null) return;
+            int readyTruffles = 0;
+            for (int tr = 0; tr < act.colossusTruffles.Length; tr++)
+            {
+                if (tr < act.colossusTruffleReady.Length && act.colossusTruffleReady[tr])
+                {
+                    readyTruffles++;
+                    act.colossusTruffleReady[tr] = false;
+                }
+                if (act.colossusTruffles[tr] != null && act.colossusTruffles[tr].gameObject.activeSelf)
+                    act.colossusTruffles[tr].gameObject.SetActive(false);
+            }
+            if (spawnGroundDrops && readyTruffles > 0 && _scaleIndex >= 3 && act.tf != null)
+                ResourceNodeManager.Instance?.SpawnColossusDroppedTruffles(act.tf.position, readyTruffles);
+        }
+
+        private void AbortDuelDueToParticipantDeath(LeviathanActor deadActor)
+        {
+            if (_duelPhase == LeviathanDuelPhase.None) return;
+
+            LeviathanActor victor = (_duelVictorIdx >= 0 && _duelVictorIdx < _leviathans.Count) ? _leviathans[_duelVictorIdx] : null;
+            LeviathanActor loser = (_duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count) ? _leviathans[_duelLoserIdx] : null;
+            if (deadActor != null && deadActor != victor && deadActor != loser) return;
+
+            LeviathanActor survivor = (deadActor == victor) ? loser : victor;
+
+            _duelPhase = LeviathanDuelPhase.None;
+            _duelPhaseTimer = 0f;
+            _duelVictorIdx = -1;
+            _duelLoserIdx = -1;
+            _duelTurnIndex = 0;
+            _duelSubStage = 0;
+            _duelSubTimer = 0f;
+            _duelBioArcTimer = 0f;
+            _bothLeviathansAliveSeconds = 0f;
+            _duelEvalTimer = DuelEvalInterval;
+            _duelLoserIntegrity = 1f;
+            _duelSecondLootSpawned = false;
+            HideDuelBioArcs();
+            HideAllDuelDebris();
+
+            if (survivor != null && survivor.active && !survivor.isDyingCollapse && survivor.currentHp > 0f && (survivor.root == null || survivor.root.activeSelf))
+            {
+                ResetLeviathanVisualPose(survivor);
+                survivor.angle = Mathf.Atan2(survivor.tf.position.z, survivor.tf.position.x);
+                survivor.corpseDecay01 = 0f;
+                survivor.calmRetreatTimer = 0f;
+            }
+        }
+
         private void DamageLeviathan(LeviathanActor act, float damage, Vector3 hitPos, bool isVortex, bool silent = false)
         {
-            if (act == null || !act.active || act.isDyingCollapse || act.currentHp <= 0f || damage <= 0f || !IsLeviathanDamageableNow) return;
+            if (act == null || !act.active || act.isDyingCollapse || damage <= 0f || !IsLeviathanDamageableNow) return;
+            if (act.currentHp <= 0f)
+            {
+                DefeatLeviathan(act);
+                return;
+            }
             if (_duelPhase >= LeviathanDuelPhase.DeathSequence && _duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count && act == _leviathans[_duelLoserIdx])
                 return;
 
@@ -6012,8 +6096,14 @@ namespace Primordia.Gameplay
         {
             if (act == null || !act.active) return;
 
+            AbortDuelDueToParticipantDeath(act);
+
+            if (act.profile != null && act.profile.isColossusQuadruped)
+                ReleaseColossusTrufflesOnDeath(act, spawnGroundDrops: true);
+
             if (act.profile != null && act.profile.isColossusQuadruped && !act.isDyingCollapse)
             {
+                act.currentHp = 0f;
                 act.isDyingCollapse = true;
                 act.deathCollapseTimer = 0.85f;
                 act.deathCollapseDustDone = false;
@@ -6032,12 +6122,17 @@ namespace Primordia.Gameplay
 
         private void FinalizeColossusDefeat(LeviathanActor act)
         {
+            if (act == null || !act.active) return;
+            AbortDuelDueToParticipantDeath(act);
+
             Vector3 wp = act.tf.position;
             act.active = false;
+            act.currentHp = 0f;
             act.isDyingCollapse = false;
             act.respawnTimer = 90f;
             act.root.SetActive(false);
             if (act.areaFieldGo != null) act.areaFieldGo.SetActive(false);
+            if (act.quakeCrackTf != null) act.quakeCrackTf.gameObject.SetActive(false);
             if (act.hpBarRoot != null) act.hpBarRoot.SetActive(false);
 
             TotalLeviathansDefeated++;
@@ -6050,19 +6145,7 @@ namespace Primordia.Gameplay
             if (_scaleIndex >= 3 && act.profile != null && act.profile.isColossusQuadruped)
             {
                 Era3ColossiDefeated++;
-                int readyTruffles = 0;
-                for (int tr = 0; tr < act.colossusTruffleReady.Length; tr++)
-                {
-                    if (act.colossusTruffleReady[tr])
-                    {
-                        readyTruffles++;
-                        act.colossusTruffleReady[tr] = false;
-                        if (act.colossusTruffles[tr] != null)
-                            act.colossusTruffles[tr].gameObject.SetActive(false);
-                    }
-                }
-                if (readyTruffles > 0)
-                    ResourceNodeManager.Instance?.SpawnColossusDroppedTruffles(wp, readyTruffles);
+                ReleaseColossusTrufflesOnDeath(act, spawnGroundDrops: true);
             }
 
             if (act.profile != null)
@@ -6073,7 +6156,7 @@ namespace Primordia.Gameplay
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(wp, PrimordiaPalette.AnomalocarisGold);
             ShockwavePulseEffect.Instance?.SpawnLethalLysisBurst(wp, PrimordiaPalette.MedusaMagenta);
             ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(wp, 9.5f, PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.S1BioCyan, 35, 4f, 13f);
-            PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.leviathan_slain", NumberFormatter.Format(totalLoot)), wp + Vector3.up * 2.4f, PrimordiaPalette.AnomalocarisGold);
+            PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.leviathan_slain", FormatPopupInt(totalLoot)), wp + Vector3.up * 2.4f, PrimordiaPalette.AnomalocarisGold);
             ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get("toast.leviathan_slain"), PrimordiaPalette.AnomalocarisGold);
         }
 
@@ -6221,7 +6304,7 @@ namespace Primordia.Gameplay
                         ShockwavePulseEffect.Instance?.SpawnCollectPop(wPos, PrimordiaPalette.Hex("#FBBF24"));
                         ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(wPos, 2.4f,
                             PrimordiaPalette.Hex("#FDE047"), PrimordiaPalette.MycelialVein, 26, 2.5f, 7.5f);
-                        PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.colossal_truffle", NumberFormatter.Format(reward)), wPos + Vector3.up * 1.1f, PrimordiaPalette.Hex("#FDE047"));
+                        PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.colossal_truffle", FormatPopupInt(reward)), wPos + Vector3.up * 1.1f, PrimordiaPalette.Hex("#FDE047"));
 
                         Vector3 away = playerPos - act.tf.position;
                         away.y = 0f;
@@ -6383,16 +6466,14 @@ namespace Primordia.Gameplay
                 if (act.quakeCrackTf != null)
                 {
                     if (!act.quakeCrackTf.gameObject.activeSelf) act.quakeCrackTf.gameObject.SetActive(true);
-                    act.quakeCrackTf.position = new Vector3(wp.x, groundY + 0.16f, wp.z);
-                    act.quakeCrackTf.Rotate(Vector3.up, dt * 22f, Space.World);
-                    float crackScale = Mathf.Lerp(4.8f, 12.5f, charge01);
-                    act.quakeCrackTf.localScale = Vector3.one * crackScale;
+                    act.quakeCrackTf.position = new Vector3(wp.x, groundY + 0.30f, wp.z);
+                    act.quakeCrackTf.localRotation = Quaternion.identity;
+                    act.quakeCrackTf.localScale = Vector3.one * 8.4f;
                     if (act.quakeCrackMat != null)
                     {
-                        float pulse = 0.82f + 0.18f * Mathf.Sin(Time.time * 22f);
-                        Color kc = Color.Lerp(new Color(0.96f, 0.56f, 0.12f, 0.45f), new Color(1.0f, 0.86f, 0.24f, 0.96f), charge01) * pulse;
-                        kc.a = Mathf.Lerp(0.45f, 0.96f, charge01);
-                        act.quakeCrackMat.SetColor("_BaseColor", kc);
+                        float fadeIn = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(charge01 * 2.8f));
+                        float pulse = 0.90f + 0.10f * Mathf.Sin(Time.time * 16f);
+                        act.quakeCrackMat.SetColor("_BaseColor", new Color(1.0f, 0.16f, 0.14f, 0.42f * fadeIn * pulse));
                     }
                 }
 
@@ -6423,6 +6504,16 @@ namespace Primordia.Gameplay
                 act.quakeLiftY = Mathf.Lerp(0.04f, 0f, easeIn);
                 act.quakeSquashY = 1f;
 
+                if (act.quakeCrackTf != null)
+                {
+                    if (!act.quakeCrackTf.gameObject.activeSelf) act.quakeCrackTf.gameObject.SetActive(true);
+                    act.quakeCrackTf.position = new Vector3(wp.x, groundY + 0.30f, wp.z);
+                    act.quakeCrackTf.localRotation = Quaternion.identity;
+                    act.quakeCrackTf.localScale = Vector3.one * 8.4f;
+                    if (act.quakeCrackMat != null)
+                        act.quakeCrackMat.SetColor("_BaseColor", new Color(1.0f, 0.16f, 0.14f, 0.46f));
+                }
+
                 if (act.quakeImpactTimer <= 0f)
                 {
                     act.quakePitchOffset = 0f;
@@ -6434,7 +6525,7 @@ namespace Primordia.Gameplay
             }
             else
             {
-                // Fase 3: Rebote pesado (0.35s) + desvanecimiento de grietas
+                // Fase 3: Rebote pesado (0.35s) + desvanecimiento de anillo rojo
                 if (act.quakeRecoverTimer > 0f)
                 {
                     act.quakeRecoverTimer = Mathf.Max(0f, act.quakeRecoverTimer - dt);
@@ -6451,14 +6542,10 @@ namespace Primordia.Gameplay
                     act.areaDischargeTimer = Mathf.Max(0f, act.areaDischargeTimer - dt);
                     if (act.quakeCrackTf != null)
                     {
-                        float u = act.areaDischargeTimer / 0.85f;
+                        float fade = Mathf.Clamp01(act.areaDischargeTimer / 0.35f);
                         if (act.quakeCrackMat != null)
-                        {
-                            Color kc = PrimordiaPalette.AnomalocarisGold;
-                            kc.a = Mathf.Clamp01(u * 0.85f);
-                            act.quakeCrackMat.SetColor("_BaseColor", kc);
-                        }
-                        if (act.areaDischargeTimer <= 0f)
+                            act.quakeCrackMat.SetColor("_BaseColor", new Color(1.0f, 0.16f, 0.14f, 0.42f * fade));
+                        if (fade <= 0.01f)
                             act.quakeCrackTf.gameObject.SetActive(false);
                     }
                     if (act.areaDischargeTimer <= 0f)
@@ -6700,7 +6787,8 @@ namespace Primordia.Gameplay
             TotalHitsTaken++;
             PrimordiaAudio.Instance?.PlayPredatorHit();
             ShockwavePulseEffect.Instance?.SpawnCollectPop(playerPos, PrimordiaPalette.PredatorCrimson);
-            PopupRequested?.Invoke($"-{NumberFormatter.Format(lost)}", playerPos + Vector3.up * 1.4f, PrimordiaPalette.PredatorCrimson);
+            if (Math.Round(lost) >= 1.0)
+                PopupRequested?.Invoke($"-{FormatPopupInt(lost)}", playerPos + Vector3.up * 1.4f, PrimordiaPalette.PredatorCrimson);
             ToastRequested?.Invoke(Primordia.Core.LocalizationManager.Get(isLeviathan ? "toast.hit_leviathan" : "toast.hit_predator"),
                 PrimordiaPalette.PredatorCrimson);
         }
@@ -6799,7 +6887,13 @@ namespace Primordia.Gameplay
                     eco?.RefundRecoveredOrb(o.value);
                     PrimordiaAudio.Instance?.PlayOrbRecover();
                     ShockwavePulseEffect.Instance?.SpawnCollectPop(tf.position, PrimordiaPalette.AnomalocarisGold);
-                    PopupRequested?.Invoke($"+{NumberFormatter.Format(o.value)}", tf.position + Vector3.up * 0.9f, PrimordiaPalette.AnomalocarisGold);
+                    _orbPopupFractionBuffer += o.value;
+                    if (_orbPopupFractionBuffer >= 1.0)
+                    {
+                        double whole = Math.Floor(_orbPopupFractionBuffer);
+                        _orbPopupFractionBuffer -= whole;
+                        PopupRequested?.Invoke($"+{FormatPopupInt(whole)}", tf.position + Vector3.up * 0.9f, PrimordiaPalette.AnomalocarisGold);
+                    }
                     DeactivateOrb(o);
                     continue;
                 }
@@ -6813,6 +6907,11 @@ namespace Primordia.Gameplay
                     o.mr.SetPropertyBlock(o.mpb);
                 }
             }
+        }
+
+        private static string FormatPopupInt(double val)
+        {
+            return val < 1000.0 ? Math.Round(val).ToString("0") : NumberFormatter.Format(val);
         }
 
         private void DevourPredator(RegularPredator p)
@@ -6840,7 +6939,7 @@ namespace Primordia.Gameplay
             PrimordiaAudio.Instance?.PlayPredatorDevour();
             ShockwavePulseEffect.Instance?.SpawnMetamorphosisFlash(pos, PrimordiaPalette.PredatorVulnerable);
             PlayerOrganismController.Instance?.NotifyNodeAbsorbed(3);
-            PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.devoured", NumberFormatter.Format(reward)), pos + Vector3.up * 1.6f, PrimordiaPalette.PredatorVulnerable);
+            PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format("popup.devoured", FormatPopupInt(reward)), pos + Vector3.up * 1.6f, PrimordiaPalette.PredatorVulnerable);
 
             string spName = p.species switch
             {

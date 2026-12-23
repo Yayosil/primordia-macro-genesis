@@ -81,6 +81,7 @@ namespace Primordia.UI
 
         private readonly double[] _smallPopupBuffer = new double[4];
         public int EmittedSubOnePopupCountDebug { get; private set; }
+        public int EmittedDecimalPopupCountDebug { get; private set; }
         public bool StartupFadeInitializedDebug => _startupFadeImg != null;
 
         private readonly Vector3[] _abilityCornerBuf = new Vector3[4];
@@ -2067,6 +2068,37 @@ namespace Primordia.UI
         {
             if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.IsTransitioning) return;
             if (_popupLayer == null || _cam == null || _popups.Count == 0) return;
+            if (string.IsNullOrEmpty(text)) return;
+
+            string trimmed = text.Trim();
+            if (trimmed.Length >= 2 && (trimmed[0] == '+' || trimmed[0] == '-'))
+            {
+                string numPart = trimmed.Substring(1).Trim();
+                if (double.TryParse(numPart, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedVal))
+                {
+                    if (System.Math.Abs(parsedVal) < 1.0)
+                        return;
+                    if (System.Math.Abs(parsedVal) < 1000.0 && numPart.IndexOf('.') >= 0)
+                        text = trimmed[0] + System.Math.Round(parsedVal).ToString("0", CultureInfo.InvariantCulture);
+                }
+            }
+            if (text.IndexOf('.') >= 0 && text.IndexOf("K", System.StringComparison.Ordinal) < 0 && text.IndexOf("M", System.StringComparison.Ordinal) < 0)
+            {
+                // Defensa extra para numeros decimales embebidos (ej. "+8.7 TRUFA!")
+                if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\d+\.\d+"))
+                {
+                    text = System.Text.RegularExpressions.Regex.Replace(text, @"\d+\.\d+", m =>
+                        double.TryParse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double dv)
+                            ? System.Math.Round(dv).ToString("0", CultureInfo.InvariantCulture)
+                            : m.Value);
+                }
+            }
+            if (text.IndexOf('.') >= 0
+                && text.IndexOf(" K", System.StringComparison.Ordinal) < 0
+                && text.IndexOf(" M", System.StringComparison.Ordinal) < 0
+                && text.IndexOf(" B", System.StringComparison.Ordinal) < 0
+                && System.Text.RegularExpressions.Regex.IsMatch(text, @"^[+-]?\d+\.\d+"))
+                EmittedDecimalPopupCountDebug++;
 
             FloatingPopup p = null;
             float oldestAge = -1f;
@@ -6459,7 +6491,14 @@ namespace Primordia.UI
                 {
                     Transform ch = _orgPreviewSubject.transform.GetChild(i);
                     string n = ch.name;
-                    if (n.StartsWith("Flagellum") || n.StartsWith("Tentacle") || n.StartsWith("Cerata"))
+                    if (n.StartsWith("Cerata"))
+                    {
+                        float side = (i % 2 == 0) ? 1f : -1f;
+                        int pair = i / 2;
+                        float ph = t * 4.8f - pair * 0.8f;
+                        ch.localRotation = Quaternion.Euler(-8f + Mathf.Sin(ph) * 24f, side * 22f, side * (-46f + Mathf.Cos(ph) * 20f));
+                    }
+                    else if (n.StartsWith("Flagellum") || n.StartsWith("Tentacle"))
                         ch.localRotation = Quaternion.Euler(Mathf.Sin(t * 4.5f + i) * 14f, Mathf.Cos(t * 3.8f + i) * 12f, 0f);
                     else if (n.StartsWith("Fin") || n.StartsWith("Lobe"))
                         ch.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 5.2f + i * 0.5f) * 16f);

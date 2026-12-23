@@ -1296,7 +1296,8 @@ namespace Primordia.Gameplay
             {
                 PrimordiaAudio.Instance?.PlayCanopyTrufflePickup();
                 string key = wasColossalDrop ? "popup.colossal_truffle" : "popup.canopy_truffle";
-                SpecialPopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format(key, NumberFormatter.Format(gained)), collectWorldPos + Vector3.up * 0.95f, PrimordiaPalette.Hex("#FDE047"));
+                string gainedStr = gained < 1000.0 ? System.Math.Round(gained).ToString("0") : NumberFormatter.Format(gained);
+                SpecialPopupRequested?.Invoke(Primordia.Core.LocalizationManager.Format(key, gainedStr), collectWorldPos + Vector3.up * 0.95f, PrimordiaPalette.Hex("#FDE047"));
             }
             else
             {

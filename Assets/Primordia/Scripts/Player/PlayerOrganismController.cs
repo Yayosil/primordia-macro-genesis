@@ -452,6 +452,25 @@ namespace Primordia.Player
                 }
                 if (era2Forms.Length > 2 && era2Forms[2] != null)
                 {
+                    bool cerataIncomplete = nudibranchCerata == null || nudibranchCerata.Length == 0;
+                    if (!cerataIncomplete)
+                    {
+                        for (int ci = 0; ci < nudibranchCerata.Length; ci++)
+                            if (nudibranchCerata[ci] == null) { cerataIncomplete = true; break; }
+                    }
+                    if (cerataIncomplete)
+                    {
+                        var foundCerata = new List<Transform>(10);
+                        for (int i = 0; i < era2Forms[2].childCount; i++)
+                        {
+                            Transform c = era2Forms[2].GetChild(i);
+                            if (c != null && c.name.StartsWith("Cerata_"))
+                                foundCerata.Add(c);
+                        }
+                        if (foundCerata.Count > 0)
+                            nudibranchCerata = foundCerata.ToArray();
+                    }
+
                     for (int i = 0; i < era2Forms[2].childCount; i++)
                     {
                         Transform c = era2Forms[2].GetChild(i);
@@ -3225,27 +3244,45 @@ namespace Primordia.Player
                         }
                         break;
 
-                    case 2: // Nudibranquio Abisal: 10 cerata laterales ondeando + ondulacion sinuosa del cuerpo
+                    case 2: // Nudibranquio Abisal: 10 cerata desplegadas en onda viajera + ondulacion peristaltica visible desde arriba
+                        float nudiRate = IsDashing ? 16.5f : (5.8f + combinedFactor * 4.8f);
+                        float bodyRate = IsDashing ? 13.5f : (4.8f + combinedFactor * 4.2f);
                         if (nudibranchCerata != null)
                         {
-                            float rate = IsDashing ? 16f : (5.5f + combinedFactor * 4.5f);
-                            float swept = IsDashing ? 12f : 32f;
+                            float baseOutwardZ = IsDashing ? -62f : -48f;
                             for (int i = 0; i < nudibranchCerata.Length; i++)
                             {
                                 Transform c = nudibranchCerata[i];
                                 if (c == null) continue;
                                 float side = (i % 2 == 0) ? 1f : -1f;
                                 int pair = i / 2;
-                                float flap = Mathf.Sin(t * rate - pair * 0.7f) * (IsDashing ? 26f : 18f);
-                                c.localRotation = Quaternion.Euler(IsDashing ? -18f : 14f, side * (swept + flap) - turnBias * 0.6f, side * (-28f + flap * 0.6f));
+                                float phase = t * nudiRate - pair * 0.85f;
+                                float pitchWave = (IsDashing ? -28f : -8f) + Mathf.Sin(phase) * (IsDashing ? 28f : (24f + combinedFactor * 12f));
+                                float rollWave = side * (baseOutwardZ + Mathf.Cos(phase) * (IsDashing ? 22f : (22f + combinedFactor * 10f)));
+                                float yawWave = side * (22f + Mathf.Sin(phase + 0.5f) * 18f) - turnBias * 0.75f;
+                                c.localRotation = Quaternion.Euler(pitchWave, yawWave, rollWave);
+                                float sPulse = 1.05f * (1f + Mathf.Sin(phase) * 0.10f);
+                                c.localScale = new Vector3(sPulse, sPulse, sPulse);
                             }
                         }
                         if (_nudibranchBodyTf != null)
                         {
-                            float bodyRate = IsDashing ? 14f : (4.8f + combinedFactor * 4.0f);
-                            float yawFlex = Mathf.Sin(t * bodyRate) * (5.5f + combinedFactor * 6.5f) - turnBias * 0.65f;
-                            float rollFlex = Mathf.Cos(t * bodyRate) * 4.5f;
-                            _nudibranchBodyTf.localRotation = Quaternion.Euler(0f, yawFlex, rollFlex);
+                            float yawFlex = Mathf.Sin(t * bodyRate) * (11.5f + combinedFactor * 10.5f) - turnBias * 0.85f;
+                            float pitchFlex = Mathf.Sin(t * bodyRate * 1.15f + 0.6f) * (5.5f + combinedFactor * 4.5f);
+                            float rollFlex = Mathf.Cos(t * bodyRate) * (9.0f + combinedFactor * 6.5f);
+                            _nudibranchBodyTf.localRotation = Quaternion.Euler(pitchFlex, yawFlex, rollFlex);
+                            float swimPulse = Mathf.Sin(t * bodyRate);
+                            _nudibranchBodyTf.localScale = new Vector3(
+                                1.05f * (1f - swimPulse * 0.065f),
+                                1.05f * (1f + swimPulse * 0.055f),
+                                1.05f * (1f + swimPulse * 0.085f));
+                        }
+                        if (era2Forms != null && era2Forms.Length > 2 && era2Forms[2] != null)
+                        {
+                            era2Forms[2].localRotation = Quaternion.Euler(
+                                Mathf.Sin(t * bodyRate * 0.85f) * 4.0f,
+                                Mathf.Sin(t * bodyRate) * (5.5f + combinedFactor * 4.5f),
+                                Mathf.Cos(t * bodyRate) * 4.5f);
                         }
                         break;
 

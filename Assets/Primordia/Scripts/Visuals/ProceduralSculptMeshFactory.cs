@@ -877,5 +877,41 @@ namespace Primordia.Visuals
 
             return FinalizeMesh("Sculpt_StickyWeb", verts, uvs, tris);
         }
+
+        public static Mesh CreateThinRingMesh(float outerRadius = 1.0f, float thickness = 0.022f, int segments = 64)
+        {
+            int seg = Mathf.Max(16, segments);
+            float outR = Mathf.Max(0.05f, outerRadius);
+            float inR = Mathf.Max(0.01f, outR - Mathf.Clamp(thickness, 0.005f, outR * 0.25f));
+
+            var verts = new List<Vector3>((seg + 1) * 2);
+            var uvs = new List<Vector2>((seg + 1) * 2);
+            var tris = new List<int>(seg * 6);
+
+            for (int i = 0; i <= seg; i++)
+            {
+                float u = i / (float)seg;
+                float ang = u * Mathf.PI * 2f;
+                float cx = Mathf.Cos(ang);
+                float sz = Mathf.Sin(ang);
+                verts.Add(new Vector3(cx * inR, 0f, sz * inR));
+                verts.Add(new Vector3(cx * outR, 0f, sz * outR));
+                uvs.Add(new Vector2(u, 0f));
+                uvs.Add(new Vector2(u, 1f));
+            }
+
+            for (int i = 0; i < seg; i++)
+            {
+                int i0 = i * 2;
+                int o0 = i0 + 1;
+                int i1 = i0 + 2;
+                int o1 = i0 + 3;
+                // Unity LH coords: upward +Y normal
+                tris.Add(i0); tris.Add(o1); tris.Add(o0);
+                tris.Add(i0); tris.Add(i1); tris.Add(o1);
+            }
+
+            return FinalizeMesh("Proc_ThinRing", verts, uvs, tris);
+        }
     }
 }
