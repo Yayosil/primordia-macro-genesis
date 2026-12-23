@@ -80,6 +80,7 @@ namespace Primordia.Gameplay
             public float bankRoll;
             public float prevYaw;
             public int appliedVisualTier = -1;
+            public float swarmBiteCooldown;
         }
 
         private readonly Mesh[] _e3PickupMeshes = new Mesh[3];
@@ -146,6 +147,23 @@ namespace Primordia.Gameplay
         private float _canopyRespawnTimer = 4f;
         private float _canopySporeTimer;
         private float _playerIdleSeconds;
+        private float _chainHarvestTimer;
+        private float _chainHarvestBonusRadius;
+        private float _chainHarvestVisualThrottle;
+
+        public bool IsChainHarvestActiveDebug => _chainHarvestTimer > 0f;
+
+        public void TriggerChainHarvestPulse(Vector3 center, float extraRadius = 4.5f, float duration = 1.5f)
+        {
+            _chainHarvestBonusRadius = Mathf.Max(_chainHarvestBonusRadius, extraRadius);
+            _chainHarvestTimer = Mathf.Max(_chainHarvestTimer, duration);
+            if (Time.unscaledTime >= _chainHarvestVisualThrottle)
+            {
+                _chainHarvestVisualThrottle = Time.unscaledTime + 0.6f;
+                ShockwavePulseEffect.Instance?.SpawnPulse(center, extraRadius + 1.5f);
+            }
+            TriggerAbsorptionPulse(center, (EconomyManager.Instance != null ? EconomyManager.Instance.AbsorptionRadius : 2.8f) + extraRadius);
+        }
 
         public bool AutoSpawnsPaused { get; private set; }
         public int TotalCanopyTrufflesCollectedDebug { get; private set; }
@@ -946,7 +964,11 @@ namespace Primordia.Gameplay
             Transform playerTf = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform : null;
             Vector3 playerPos = playerTf != null ? playerTf.position : Vector3.zero;
 
+            if (_chainHarvestTimer > 0f)
+                _chainHarvestTimer = Mathf.Max(0f, _chainHarvestTimer - dt);
             float absRadius = eco != null ? eco.AbsorptionRadius : 2.4f;
+            if (_chainHarvestTimer > 0f)
+                absRadius += _chainHarvestBonusRadius;
             if (PlayerOrganismController.Instance != null && PlayerOrganismController.Instance.IsSlipstreaming)
                 absRadius *= 1.28f;
             float pullSpeed = eco != null ? eco.MagnetPullSpeed : 8.5f;
@@ -1272,6 +1294,11 @@ namespace Primordia.Gameplay
                 }
             }
 
+            if (n.tier >= 2 && n.pulledByPlayer && eco != null && eco.HasKeystone("ks_sym_chain_harvest"))
+            {
+                TriggerChainHarvestPulse(collectWorldPos, 4.5f, 1.5f);
+            }
+
             if (n.tier >= 3 && n.pulledByPlayer && eco != null && eco.HasMilestoneChainCatalysis && PlayerOrganismController.Instance != null)
             {
                 float chainRadius = eco.AbsorptionRadius * 1.65f;
@@ -1529,9 +1556,20 @@ namespace Primordia.Gameplay
                 float allySpeed = baseAllySpeed * (isManta ? 1.15f : (isSpringtail ? 1.18f : 1.0f));
 
                 Transform atf = ally.go.transform;
-                bool era3AfkOrbit = _scaleIndex >= 3 && _playerIdleSeconds >= 2.5f && PlayerOrganismController.Instance != null;
-                int targetIdx = era3AfkOrbit ? -1 : ally.targetNodeIndex;
-                if (era3AfkOrbit)
+                if (ally.swarmBiteCooldown > 0f)
+                    ally.swarmBiteCooldown = Mathf.Max(0f, ally.swarmBiteCooldown - dt);
+
+                bool hasVenomSwarm = eco != null && eco.HasKeystone("ks_sym_venom_swarm");
+                Vector3 swarmTargetPos = Vector3.zero;
+                int swarmRegIdx = -1;
+                int swarmLevIdx = -1;
+                bool attackingMarked = hasVenomSwarm
+                    && PredatorManager.Instance != null
+                    && PredatorManager.Instance.TryFindSwarmMarkedTarget(atf.position, 18.0f, out swarmTargetPos, out swarmRegIdx, out swarmLevIdx);
+
+                bool era3AfkOrbit = !attackingMarked && _scaleIndex >= 3 && _playerIdleSeconds >= 2.5f && PlayerOrganismController.Instance != null;
+                int targetIdx = (attackingMarked || era3AfkOrbit) ? -1 : ally.targetNodeIndex;
+                if (attackingMarked || era3AfkOrbit)
                 {
                     ally.targetNodeIndex = -1;
                 }
@@ -1542,7 +1580,21 @@ namespace Primordia.Gameplay
                 }
 
                 Vector3 moveDir;
-                if (era3AfkOrbit)
+                if (attackingMarked)
+                {
+                    Vector3 toEnemy = swarmTargetPos - atf.position;
+                    toEnemy.y = 0f;
+                    float distEnemy = toEnemy.magnitude;
+                    moveDir = distEnemy > 0.1f ? toEnemy / distEnemy : ally.wanderDir;
+                    float biteRange = swarmLevIdx >= 0 ? 4.8f : 1.75f;
+                    if (distEnemy <= biteRange && ally.swarmBiteCooldown <= 0f)
+                    {
+                        ally.swarmBiteCooldown = 0.65f;
+                        float biteDmg = swarmLevIdx >= 0 ? 18f : 14f;
+                        PredatorManager.Instance.ApplySymbioticSwarmBite(swarmRegIdx, swarmLevIdx, biteDmg);
+                    }
+                }
+                else if (era3AfkOrbit)
                 {
                     Vector3 plPos = PlayerOrganismController.Instance.transform.position;
                     float orbitAng = Time.time * 0.95f + i * (Mathf.PI * 2f / Mathf.Max(1, count));

@@ -12,7 +12,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 16;
+        public int saveVersion = 17;
         public bool tutorialCompleted;
         public List<string> seenDiscoveries = new List<string>();
         public List<int> seenEraAbilityModals = new List<int>();
@@ -41,6 +41,13 @@ namespace Primordia.Persistence
         public int totalPredatorsDevoured;
         public int totalLeviathansDefeated;
         public int era3ColossiDefeated;
+        public int symbioticAffinity;
+        public int seismicAffinity;
+        public int techRadAffinity;
+        public List<string> unlockedKeystones = new List<string>();
+        public bool era1Mastery100;
+        public bool era2Mastery100;
+        public bool era3Mastery100;
         public List<string> discoveredCodexIds = new List<string>();
         public List<string> seenCodexIds = new List<string>();
         public float ambientVolume = 0.58f;
@@ -112,7 +119,8 @@ namespace Primordia.Persistence
                 : new List<int>();
 
             // Solo guarda si hay progreso significativo o sesion activa para no pisar un borrado recien hecho
-            if (eco.TotalBiomass <= 0.0 && eco.EraLevel <= 1 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile() && !tutorialDone && seenDisc.Count == 0)
+            if (eco.TotalBiomass <= 0.0 && eco.EraLevel <= 1 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile() && !tutorialDone && seenDisc.Count == 0
+                && eco.UnlockedKeystones.Count == 0 && !eco.Era1Mastery100 && !eco.Era2Mastery100 && !eco.Era3Mastery100)
                 return;
 
             eco.ExportSaveLevels(
@@ -128,7 +136,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 16,
+                saveVersion = 17,
                 tutorialCompleted = tutorialDone,
                 seenDiscoveries = seenDisc,
                 seenEraAbilityModals = seenEraModals,
@@ -157,6 +165,13 @@ namespace Primordia.Persistence
                 totalPredatorsDevoured = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.TotalDevoured : 0,
                 totalLeviathansDefeated = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.TotalLeviathansDefeated : 0,
                 era3ColossiDefeated = Primordia.Gameplay.PredatorManager.Instance != null ? Primordia.Gameplay.PredatorManager.Instance.Era3ColossiDefeated : 0,
+                symbioticAffinity = eco.SymbioticAffinity,
+                seismicAffinity = eco.SeismicAffinity,
+                techRadAffinity = eco.TechRadAffinity,
+                unlockedKeystones = eco.ExportUnlockedKeystones(),
+                era1Mastery100 = eco.Era1Mastery100,
+                era2Mastery100 = eco.Era2Mastery100,
+                era3Mastery100 = eco.Era3Mastery100,
                 discoveredCodexIds = BiologicalCodex.ExportIds(),
                 seenCodexIds = BiologicalCodex.ExportSeenIds(),
                 ambientVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,
@@ -183,54 +198,71 @@ namespace Primordia.Persistence
             try
             {
                 string json = File.ReadAllText(SavePath);
-                if (string.IsNullOrEmpty(json))
-                    return null;
-                PrimordiaSaveData data = JsonUtility.FromJson<PrimordiaSaveData>(json);
-                if (data == null || data.saveVersion < 2)
-                    return null;
-                if (data.saveVersion < 11)
-                    MigrateLegacySaveToV11(data);
-                if (data.saveVersion < 13)
-                {
-                    data.tutorialCompleted = true;
-                    if (data.seenDiscoveries == null)
-                        data.seenDiscoveries = new List<string>();
-                    data.saveVersion = 13;
-                }
-                else if (data.seenDiscoveries == null)
-                {
-                    data.seenDiscoveries = new List<string>();
-                }
-                if (data.saveVersion < 14)
-                {
-                    data.dashAbilityLevel = Mathf.Clamp(data.dashAbilityLevel <= 0 ? 1 : data.dashAbilityLevel, 1, 5);
-                    data.vortexAbilityLevel = Mathf.Clamp(data.vortexAbilityLevel <= 0 ? 1 : data.vortexAbilityLevel, 1, 5);
-                    data.leapAbilityLevel = Mathf.Clamp(data.leapAbilityLevel <= 0 ? 1 : data.leapAbilityLevel, 1, 5);
-                    data.saveVersion = 14;
-                }
-                if (data.saveVersion < 15)
-                {
-                    data.seenEraAbilityModals ??= new List<int>();
-                    if (data.activeScaleIndex >= 2 && !data.seenEraAbilityModals.Contains(data.activeScaleIndex))
-                        data.seenEraAbilityModals.Add(data.activeScaleIndex);
-                    data.saveVersion = 15;
-                }
-                else if (data.seenEraAbilityModals == null)
-                {
-                    data.seenEraAbilityModals = new List<int>();
-                }
-                if (data.saveVersion < 16)
-                {
-                    data.era3ColossiDefeated = 0;
-                    data.saveVersion = 16;
-                }
-                return data;
+                return ParseAndMigrateJson(json);
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[PRIMORDIA] Error al leer partida local: {ex.Message}");
                 return null;
             }
+        }
+
+        public static PrimordiaSaveData ParseAndMigrateJson(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return null;
+            PrimordiaSaveData data = JsonUtility.FromJson<PrimordiaSaveData>(json);
+            if (data == null || data.saveVersion < 2)
+                return null;
+            if (data.saveVersion < 11)
+                MigrateLegacySaveToV11(data);
+            if (data.saveVersion < 13)
+            {
+                data.tutorialCompleted = true;
+                if (data.seenDiscoveries == null)
+                    data.seenDiscoveries = new List<string>();
+                data.saveVersion = 13;
+            }
+            else if (data.seenDiscoveries == null)
+            {
+                data.seenDiscoveries = new List<string>();
+            }
+            if (data.saveVersion < 14)
+            {
+                data.dashAbilityLevel = Mathf.Clamp(data.dashAbilityLevel <= 0 ? 1 : data.dashAbilityLevel, 1, 5);
+                data.vortexAbilityLevel = Mathf.Clamp(data.vortexAbilityLevel <= 0 ? 1 : data.vortexAbilityLevel, 1, 5);
+                data.leapAbilityLevel = Mathf.Clamp(data.leapAbilityLevel <= 0 ? 1 : data.leapAbilityLevel, 1, 5);
+                data.saveVersion = 14;
+            }
+            if (data.saveVersion < 15)
+            {
+                data.seenEraAbilityModals ??= new List<int>();
+                if (data.activeScaleIndex >= 2 && !data.seenEraAbilityModals.Contains(data.activeScaleIndex))
+                    data.seenEraAbilityModals.Add(data.activeScaleIndex);
+                data.saveVersion = 15;
+            }
+            else if (data.seenEraAbilityModals == null)
+            {
+                data.seenEraAbilityModals = new List<int>();
+            }
+            if (data.saveVersion < 16)
+            {
+                data.era3ColossiDefeated = 0;
+                data.saveVersion = 16;
+            }
+            if (data.saveVersion < 17)
+            {
+                data.symbioticAffinity = Mathf.Max(0, data.symbioticAffinity);
+                data.seismicAffinity = Mathf.Max(0, data.seismicAffinity);
+                data.techRadAffinity = Mathf.Max(0, data.techRadAffinity);
+                data.unlockedKeystones ??= new List<string>();
+                data.saveVersion = 17;
+            }
+            else if (data.unlockedKeystones == null)
+            {
+                data.unlockedKeystones = new List<string>();
+            }
+            return data;
         }
 
         private static void MigrateLegacySaveToV11(PrimordiaSaveData data)

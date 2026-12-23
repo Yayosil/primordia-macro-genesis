@@ -24,7 +24,8 @@ namespace Primordia.Core
         DemoEnd = 6,
         DiscoverySpotlight = 7,
         EvolutionShowcase = 8,
-        EraAbilityReveal = 9
+        EraAbilityReveal = 9,
+        KeystoneChoice = 10
     }
 
     /// <summary>
@@ -46,6 +47,9 @@ namespace Primordia.Core
         private float _bossHitstopRemaining;
         private float _levelUpModalDelayRemaining;
         private bool _delayedLevelUpWaiting;
+        private bool _pendingKeystoneChoice;
+        private int _lastKeystoneTaxonEra = -1;
+        private int _lastKeystoneTaxonStage = -1;
 
         public bool HasSeenEraAbilityModal(int scaleIndex) => _seenEraAbilityModals.Contains(scaleIndex);
         public void LoadSeenEraAbilityModals(List<int> scales)
@@ -94,7 +98,10 @@ namespace Primordia.Core
         private void OnDestroy()
         {
             if (EconomyManager.Instance != null)
+            {
                 EconomyManager.Instance.LevelUpTriggered -= OnLevelUpTriggered;
+                EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlockedForKeystone;
+            }
             if (ScaleSpaceManager.Instance != null)
                 ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChangedForAbilityModal;
             if (Instance == this)
@@ -122,6 +129,14 @@ namespace Primordia.Core
                     save.scale2DisplayOffsetInitialized,
                     save.leapAbilityLevel,
                     save.activeScaleIndex);
+                EconomyManager.Instance?.ApplyLoadedGenomeState(
+                    save.symbioticAffinity,
+                    save.seismicAffinity,
+                    save.techRadAffinity,
+                    save.unlockedKeystones,
+                    save.era1Mastery100,
+                    save.era2Mastery100,
+                    save.era3Mastery100);
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
                 PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated, save.era3ColossiDefeated);
                 if (PrimordiaAudio.Instance != null)
@@ -136,6 +151,8 @@ namespace Primordia.Core
             {
                 EconomyManager.Instance.LevelUpTriggered -= OnLevelUpTriggered;
                 EconomyManager.Instance.LevelUpTriggered += OnLevelUpTriggered;
+                EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlockedForKeystone;
+                EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlockedForKeystone;
             }
 
             TutorialDirector.Instance?.InitializeFromSave(save != null && save.tutorialCompleted, startScale);
@@ -250,11 +267,48 @@ namespace Primordia.Core
             ModeChanged?.Invoke(Mode);
         }
 
+        private void OnTaxonomicFormUnlockedForKeystone(int scaleIndex, int stageIndex, string speciesName, string fact)
+        {
+            if (Mode == PrimordiaMode.Title) return;
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null || !eco.HasAvailableKeystoneChoices(scaleIndex)) return;
+            bool shouldTrigger = (stageIndex == 1) || (stageIndex == 3 && eco.UnlockedKeystones.Count < scaleIndex);
+            if (!shouldTrigger) return;
+            if (scaleIndex == _lastKeystoneTaxonEra && stageIndex == _lastKeystoneTaxonStage) return;
+            _lastKeystoneTaxonEra = scaleIndex;
+            _lastKeystoneTaxonStage = stageIndex;
+            _pendingKeystoneChoice = true;
+        }
+
+        public bool OpenKeystoneChoiceModal()
+        {
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null || !eco.HasAvailableKeystoneChoices(eco.CurrentScaleIndex)) return false;
+            _pendingKeystoneChoice = false;
+            Mode = PrimordiaMode.KeystoneChoice;
+            Time.timeScale = 0f;
+            PrimordiaAudio.Instance?.PlayMutationChord();
+            ModeChanged?.Invoke(Mode);
+            return true;
+        }
+
+        public void CompleteKeystoneChoice()
+        {
+            if (Mode != PrimordiaMode.KeystoneChoice) return;
+            PlayerOrganismController.Instance?.BlockAbilityInputsForSeconds(0.24f);
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            SaveSystem.Instance?.SaveNow();
+            ModeChanged?.Invoke(Mode);
+            if (_demoEndPending) OpenDemoEndScreen();
+        }
+
         public void OpenMutagenicChoiceModal()
         {
             if (Mode != PrimordiaMode.Playing) return;
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null) return;
+            bool hasKeystones = eco.HasAvailableKeystoneChoices(eco.CurrentScaleIndex);
             int eligible = eco.EligibleMutagenicAbilityCount;
             if (eligible < 2)
             {
@@ -264,15 +318,24 @@ namespace Primordia.Core
                     if (idx == 0) eco.GrantMutagenicDashUpgrade();
                     else if (idx == 1) eco.GrantMutagenicVortexUpgrade();
                     else if (idx == 2) eco.GrantMutagenicLeapUpgrade();
+                    if (hasKeystones && eco.UnlockedKeystones.Count < eco.CurrentScaleIndex)
+                        _pendingKeystoneChoice = true;
                 }
                 else
                 {
                     eco.ActivateMutagenicFrenzy();
                     PrimordiaAudio.Instance?.PlayMutagenicFrenzyStart();
+                    if (hasKeystones)
+                    {
+                        OpenKeystoneChoiceModal();
+                        return;
+                    }
                 }
                 Time.timeScale = 1f;
                 return;
             }
+            if (hasKeystones && eco.UnlockedKeystones.Count < eco.CurrentScaleIndex)
+                _pendingKeystoneChoice = true;
             Mode = PrimordiaMode.MutagenicChoice;
             Time.timeScale = 0f;
             ModeChanged?.Invoke(Mode);
@@ -393,6 +456,17 @@ namespace Primordia.Core
                 Mode = PrimordiaMode.EraAbilityReveal;
                 Time.timeScale = 0f;
                 ModeChanged?.Invoke(Mode);
+                return;
+            }
+
+            if (_pendingKeystoneChoice
+                && Mode == PrimordiaMode.Playing
+                && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning)
+                && (EvolutionShowcaseController.Instance == null || !EvolutionShowcaseController.Instance.HasPendingOrActive)
+                && (DiscoverySpotlightManager.Instance == null || !DiscoverySpotlightManager.Instance.IsActive)
+                && (TutorialDirector.Instance == null || !TutorialDirector.Instance.IsTutorialActive))
+            {
+                OpenKeystoneChoiceModal();
                 return;
             }
 
@@ -546,6 +620,9 @@ namespace Primordia.Core
             ResetSeenEraAbilityModals();
             EvolutionShowcaseController.Instance?.ResetForNewRun();
             _demoEndPending = false;
+            _pendingKeystoneChoice = false;
+            _lastKeystoneTaxonEra = -1;
+            _lastKeystoneTaxonStage = -1;
             _bossHitstopRemaining = 0f;
             _levelUpModalDelayRemaining = 0f;
             _delayedLevelUpWaiting = false;
@@ -569,11 +646,10 @@ namespace Primordia.Core
         {
             if (Mode != PrimordiaMode.Playing) return;
             if (ScaleSpaceManager.Instance == null || EconomyManager.Instance == null) return;
-            if (!EconomyManager.Instance.CanExpandScale) return;
+            if (!EconomyManager.Instance.CanAscendNextEra) return;
 
             EconomyManager.Instance.ConsumeAscensionCost();
-            int nextScale = Mathf.Clamp(EconomyManager.Instance.CurrentScaleIndex + 1, 2, ScaleSpaceManager.Instance.MaxRegisteredScaleIndex);
-            ScaleSpaceManager.Instance.TransitionToScale(nextScale);
+            ScaleSpaceManager.Instance.AdvanceToNextScale();
             SaveSystem.Instance?.SaveNow();
             PrimordiaAudio.Instance?.PlayScaleExpansion();
         }
@@ -651,6 +727,33 @@ namespace Primordia.Core
             if (kb.bKey.wasPressedThisFrame && (Mode == PrimordiaMode.Playing || Mode == PrimordiaMode.Paused || Mode == PrimordiaMode.Bichopedia))
             {
                 ToggleBichopedia();
+                return;
+            }
+
+            if (Mode == PrimordiaMode.KeystoneChoice)
+            {
+                if (UI.PrimordiaHUD.Instance != null && UI.PrimordiaHUD.Instance.IsDnaMutationAnimating)
+                {
+                    if (kb.anyKey.wasPressedThisFrame)
+                        UI.PrimordiaHUD.Instance.TrySkipDnaMutationAnimation();
+                    return;
+                }
+                if (kb.digit1Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectKeystoneCard(0);
+                else if (kb.digit2Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectKeystoneCard(1);
+                else if (kb.digit3Key.wasPressedThisFrame)
+                    UI.PrimordiaHUD.Instance?.SelectKeystoneCard(2);
+                return;
+            }
+
+            if (Mode == PrimordiaMode.Playing
+                && kb.gKey.wasPressedThisFrame
+                && EconomyManager.Instance != null
+                && EconomyManager.Instance.CanAscendNextEra
+                && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning))
+            {
+                TriggerScaleExpansion();
                 return;
             }
 

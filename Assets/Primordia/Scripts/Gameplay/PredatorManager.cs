@@ -224,6 +224,12 @@ namespace Primordia.Gameplay
             public float stunTimer;
             public float venomSlowTimer;
             public float venomDamageAccum;
+            public float reactiveSlowTimer;
+            public float corrosiveSlowTimer;
+            public float swarmMarkedTimer;
+            public int isotopeStacks;
+            public float isotopeTimer;
+            public int venomTickCounter;
             public float maxHp;
             public float currentHp;
             public float wakeTimer;
@@ -342,6 +348,10 @@ namespace Primordia.Gameplay
             public float hitFlashTimer;
             public float dashHitCooldown;
             public float symbiontNibbleTimer;
+            public float swarmMarkedTimer;
+            public int isotopeStacks;
+            public float isotopeTimer;
+            public int venomTickCounter;
             public float respawnTimer;
             public float lastSpeedMultiplier;
             public float rollDeg;
@@ -573,6 +583,39 @@ namespace Primordia.Gameplay
         public int TotalQuakeRocksLaunchedDebug { get; private set; }
         public int TotalColossalTrufflesCollectedDebug { get; private set; }
         public int TotalVenomTicksHitDebug { get; private set; }
+        public int TotalSporeBurstsTriggeredDebug { get; private set; }
+        public int TotalQuakeSlamsTriggeredDebug { get; private set; }
+        public int TotalArcDischargesTriggeredDebug { get; private set; }
+        public float CurrentAscensionPressureMultiplierDebug => EconomyManager.Instance != null ? EconomyManager.Instance.AscensionPressureMultiplier : 1.0f;
+
+        private int _sporeBurstDepth;
+        private sealed class VoltaicArcVfx
+        {
+            public LineRenderer lr;
+            public float remaining;
+        }
+        private readonly List<VoltaicArcVfx> _voltaicArcs = new List<VoltaicArcVfx>(4);
+        private Material _voltaicArcMat;
+        private sealed class QuakeSlamRingVfx
+        {
+            public GameObject go;
+            public Material mat;
+            public float elapsed;
+            public float duration;
+            public float targetRadius;
+            public bool active;
+        }
+        private readonly List<QuakeSlamRingVfx> _quakeSlamRings = new List<QuakeSlamRingVfx>(2);
+        public int ActiveVoltaicArcCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _voltaicArcs.Count; i++)
+                    if (_voltaicArcs[i].lr != null && _voltaicArcs[i].lr.gameObject.activeSelf) c++;
+                return c;
+            }
+        }
         private ParticleSystem _colossusClashBurstPs;
         private Material _colossusClashMat;
         private Texture2D _colossusClashTex;
@@ -2481,6 +2524,12 @@ namespace Primordia.Gameplay
             p.stunTimer = 0f;
             p.venomSlowTimer = 0f;
             p.venomDamageAccum = 0f;
+            p.reactiveSlowTimer = 0f;
+            p.corrosiveSlowTimer = 0f;
+            p.swarmMarkedTimer = 0f;
+            p.isotopeStacks = 0;
+            p.isotopeTimer = 0f;
+            p.venomTickCounter = 0;
             p.maxHp = _scaleIndex >= 3 ? 220f : 100f;
             p.currentHp = p.maxHp;
             p.wakeTimer = 0f;
@@ -2778,11 +2827,279 @@ namespace Primordia.Gameplay
             return true;
         }
 
+        private static float GetIsotopeDamageMultiplier(int stacks) => 1.0f + Mathf.Clamp(stacks, 0, 5) * 0.08f;
+
+        private void EnsureKeystoneVfxPools()
+        {
+            if (_voltaicArcs.Count == 0)
+            {
+                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+                if (_voltaicArcMat == null && unlit != null)
+                {
+                    _voltaicArcMat = new Material(unlit);
+                    _voltaicArcMat.SetColor("_BaseColor", PrimordiaPalette.Hex("#8BFF5C"));
+                }
+                for (int i = 0; i < 4; i++)
+                {
+                    var go = new GameObject($"__VoltaicArc_{i}");
+                    if (_root != null) go.transform.SetParent(_root, false);
+                    var lr = go.AddComponent<LineRenderer>();
+                    lr.positionCount = 5;
+                    lr.useWorldSpace = true;
+                    lr.startWidth = 0.14f;
+                    lr.endWidth = 0.06f;
+                    lr.sharedMaterial = _voltaicArcMat;
+                    lr.shadowCastingMode = ShadowCastingMode.Off;
+                    lr.receiveShadows = false;
+                    go.SetActive(false);
+                    _voltaicArcs.Add(new VoltaicArcVfx { lr = lr });
+                }
+            }
+            if (_quakeSlamRings.Count == 0)
+            {
+                if (_quakeRingMesh == null) _quakeRingMesh = ProceduralSculptMeshFactory.CreateThinRingMesh(1.0f, 0.022f, 64);
+                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+                for (int i = 0; i < 2; i++)
+                {
+                    var go = new GameObject($"__QuakeSlamRing_{i}");
+                    if (_root != null) go.transform.SetParent(_root, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = _quakeRingMesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    Material m = null;
+                    if (unlit != null)
+                    {
+                        m = new Material(unlit);
+                        m.SetColor("_BaseColor", new Color(0.95f, 0.62f, 0.18f, 0.85f));
+                        m.SetFloat("_Surface", 1f);
+                        m.SetOverrideTag("RenderType", "Transparent");
+                        m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                        m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                        m.SetInt("_ZWrite", 0);
+                        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        m.renderQueue = 3015;
+                        mr.sharedMaterial = m;
+                    }
+                    go.SetActive(false);
+                    _quakeSlamRings.Add(new QuakeSlamRingVfx { go = go, mat = m });
+                }
+            }
+        }
+
+        private void SpawnVoltaicArc(Vector3 fromPos, Vector3 toPos)
+        {
+            EnsureKeystoneVfxPools();
+            VoltaicArcVfx slot = null;
+            for (int i = 0; i < _voltaicArcs.Count; i++)
+            {
+                if (!_voltaicArcs[i].lr.gameObject.activeSelf) { slot = _voltaicArcs[i]; break; }
+            }
+            if (slot == null) slot = _voltaicArcs[0];
+            slot.remaining = 0.18f;
+            Vector3 a = fromPos + Vector3.up * 0.9f;
+            Vector3 b = toPos + Vector3.up * 0.9f;
+            for (int k = 0; k < 5; k++)
+            {
+                float t = k / 4f;
+                Vector3 pt = Vector3.Lerp(a, b, t);
+                if (k > 0 && k < 4)
+                    pt += new Vector3(UnityEngine.Random.Range(-0.45f, 0.45f), UnityEngine.Random.Range(-0.18f, 0.35f), UnityEngine.Random.Range(-0.45f, 0.45f));
+                slot.lr.SetPosition(k, pt);
+            }
+            slot.lr.gameObject.SetActive(true);
+        }
+
+        private void SpawnQuakeSlamRing(Vector3 center, float radius)
+        {
+            EnsureKeystoneVfxPools();
+            QuakeSlamRingVfx slot = _quakeSlamRings[0].active ? _quakeSlamRings[1] : _quakeSlamRings[0];
+            slot.active = true;
+            slot.elapsed = 0f;
+            slot.duration = 0.45f;
+            slot.targetRadius = radius;
+            slot.go.transform.position = new Vector3(center.x, GroundYAt(center) + 0.16f, center.z);
+            slot.go.transform.localScale = new Vector3(0.5f, 1f, 0.5f);
+            slot.go.SetActive(true);
+        }
+
+        private void UpdateKeystoneVfx(float dt)
+        {
+            for (int i = 0; i < _voltaicArcs.Count; i++)
+            {
+                VoltaicArcVfx v = _voltaicArcs[i];
+                if (v.lr == null || !v.lr.gameObject.activeSelf) continue;
+                v.remaining -= dt;
+                if (v.remaining <= 0f) v.lr.gameObject.SetActive(false);
+            }
+            for (int i = 0; i < _quakeSlamRings.Count; i++)
+            {
+                QuakeSlamRingVfx r = _quakeSlamRings[i];
+                if (!r.active) continue;
+                r.elapsed += dt;
+                float u = Mathf.Clamp01(r.elapsed / Mathf.Max(0.05f, r.duration));
+                if (u >= 1f)
+                {
+                    r.active = false;
+                    if (r.go != null) r.go.SetActive(false);
+                    continue;
+                }
+                float ease = 1f - Mathf.Pow(1f - u, 3f);
+                float curR = Mathf.Lerp(0.8f, r.targetRadius, ease);
+                r.go.transform.localScale = new Vector3(curR, 1f, curR);
+                if (r.mat != null)
+                    r.mat.SetColor("_BaseColor", new Color(0.95f, 0.62f, 0.18f, (1f - u) * 0.90f));
+            }
+        }
+
+        public bool TryFindSwarmMarkedTarget(Vector3 fromPos, float maxRange, out Vector3 targetPos, out int regIdx, out int levIdx)
+        {
+            targetPos = Vector3.zero;
+            regIdx = -1;
+            levIdx = -1;
+            float bestSqr = maxRange * maxRange;
+            for (int i = 0; i < _predators.Count; i++)
+            {
+                RegularPredator p = _predators[i];
+                if (p.state == PredState.Dead || p.isDyingCollapse || p.currentHp <= 0f || p.swarmMarkedTimer <= 0f || !p.root.activeSelf) continue;
+                float sqr = (p.tf.position - fromPos).sqrMagnitude;
+                if (sqr < bestSqr)
+                {
+                    bestSqr = sqr;
+                    targetPos = p.tf.position;
+                    regIdx = i;
+                    levIdx = -1;
+                }
+            }
+            if (IsLeviathanDamageableNow)
+            {
+                for (int i = 0; i < _leviathans.Count; i++)
+                {
+                    LeviathanActor act = _leviathans[i];
+                    if (!act.active || act.isDyingCollapse || act.currentHp <= 0f || act.swarmMarkedTimer <= 0f) continue;
+                    float sqr = (act.tf.position - fromPos).sqrMagnitude;
+                    if (sqr < bestSqr)
+                    {
+                        bestSqr = sqr;
+                        targetPos = act.tf.position;
+                        regIdx = -1;
+                        levIdx = i;
+                    }
+                }
+            }
+            return regIdx >= 0 || levIdx >= 0;
+        }
+
+        public void ApplySymbioticSwarmBite(int regIdx, int levIdx, float damage)
+        {
+            if (regIdx >= 0 && regIdx < _predators.Count)
+            {
+                RegularPredator p = _predators[regIdx];
+                if (p.state == PredState.Dead || p.isDyingCollapse || p.currentHp <= 0f) return;
+                float dmg = damage * GetIsotopeDamageMultiplier(p.isotopeStacks);
+                p.currentHp = Mathf.Max(0f, p.currentHp - dmg);
+                if (p.currentHp <= 0f) DevourPredator(p);
+            }
+            else if (levIdx >= 0 && levIdx < _leviathans.Count)
+            {
+                LeviathanActor act = _leviathans[levIdx];
+                if (act.active && !act.isDyingCollapse && act.currentHp > 0f)
+                    DamageLeviathan(act, damage, act.tf.position, isVortex: false, silent: true);
+            }
+        }
+
+        public int ApplyCorrosivePocketTick(Vector3 center, float radius)
+        {
+            int hits = 0;
+            Vector2 cXZ = new Vector2(center.x, center.z);
+            for (int i = 0; i < _predators.Count; i++)
+            {
+                RegularPredator p = _predators[i];
+                if (p.state == PredState.Dead || p.isDyingCollapse || p.currentHp <= 0f || !p.root.activeSelf || (TutorialHarmlessMode && p == _tutorialPhage)) continue;
+                if (Vector2.Distance(cXZ, new Vector2(p.tf.position.x, p.tf.position.z)) > radius + 0.7f) continue;
+                p.corrosiveSlowTimer = Mathf.Max(p.corrosiveSlowTimer, 0.9f);
+                float dmg = 18f * GetIsotopeDamageMultiplier(p.isotopeStacks);
+                p.currentHp = Mathf.Max(0f, p.currentHp - dmg);
+                if (p.currentHp <= 0f) DevourPredator(p);
+                hits++;
+            }
+            if (IsLeviathanDamageableNow)
+            {
+                for (int i = 0; i < _leviathans.Count; i++)
+                {
+                    LeviathanActor act = _leviathans[i];
+                    if (!act.active || act.isDyingCollapse || act.currentHp <= 0f) continue;
+                    if (Vector2.Distance(cXZ, new Vector2(act.tf.position.x, act.tf.position.z)) <= radius + 3.0f)
+                    {
+                        DamageLeviathan(act, 24f, act.tf.position, isVortex: true, silent: true);
+                        hits++;
+                    }
+                }
+            }
+            return hits;
+        }
+
+        private void TriggerArcDischargeFrom(Vector3 originPos, RegularPredator excludeReg, LeviathanActor excludeLev)
+        {
+            float bestDist = 6.5f;
+            RegularPredator bestReg = null;
+            LeviathanActor bestLev = null;
+            Vector2 oXZ = new Vector2(originPos.x, originPos.z);
+
+            for (int i = 0; i < _predators.Count; i++)
+            {
+                RegularPredator other = _predators[i];
+                if (other == excludeReg || other.state == PredState.Dead || other.isDyingCollapse || other.currentHp <= 0f || !other.root.activeSelf) continue;
+                float d = Vector2.Distance(oXZ, new Vector2(other.tf.position.x, other.tf.position.z));
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestReg = other;
+                    bestLev = null;
+                }
+            }
+            if (IsLeviathanDamageableNow)
+            {
+                for (int i = 0; i < _leviathans.Count; i++)
+                {
+                    LeviathanActor act = _leviathans[i];
+                    if (act == excludeLev || !act.active || act.isDyingCollapse || act.currentHp <= 0f) continue;
+                    float d = Mathf.Max(0f, Vector2.Distance(oXZ, new Vector2(act.tf.position.x, act.tf.position.z)) - 2.6f);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        bestLev = act;
+                        bestReg = null;
+                    }
+                }
+            }
+
+            if (bestReg != null)
+            {
+                TotalArcDischargesTriggeredDebug++;
+                SpawnVoltaicArc(originPos, bestReg.tf.position);
+                float arcDmg = 38f * GetIsotopeDamageMultiplier(bestReg.isotopeStacks);
+                bestReg.currentHp = Mathf.Max(0f, bestReg.currentHp - arcDmg);
+                PopupRequested?.Invoke(LocalizationManager.Get("popup.arc_discharge"), bestReg.tf.position + Vector3.up * 1.55f, PrimordiaPalette.Hex("#8BFF5C"));
+                if (bestReg.currentHp <= 0f) DevourPredator(bestReg);
+            }
+            else if (bestLev != null)
+            {
+                TotalArcDischargesTriggeredDebug++;
+                SpawnVoltaicArc(originPos, bestLev.tf.position);
+                DamageLeviathan(bestLev, 62f, bestLev.tf.position, isVortex: true);
+                PopupRequested?.Invoke(LocalizationManager.Get("popup.arc_discharge"), bestLev.tf.position + Vector3.up * 2.1f, PrimordiaPalette.Hex("#8BFF5C"));
+            }
+        }
+
         // ------------------------------------------------------------------ Vortice (Era II)
 
         public void TriggerVortexVulnerability(Vector3 center, float radius)
         {
             float reach = radius * 1.15f;
+            EconomyManager eco = EconomyManager.Instance;
+            bool hasIsotope = eco != null && eco.HasKeystone("ks_rad_isotope_overload");
+            bool hasSwarm = eco != null && eco.HasKeystone("ks_sym_venom_swarm");
             for (int i = 0; i < _predators.Count; i++)
             {
                 RegularPredator p = _predators[i];
@@ -2797,12 +3114,13 @@ namespace Primordia.Gameplay
                 p.timer = RecoverSeconds;
                 p.warnLine.gameObject.SetActive(false);
                 p.vortexPull = d > 0.01f ? to / d * Mathf.Lerp(9f, 4f, d / Mathf.Max(0.1f, reach)) : Vector3.zero;
+                if (hasSwarm) p.swarmMarkedTimer = 5.0f;
+                if (hasIsotope) { p.isotopeStacks = Mathf.Min(5, p.isotopeStacks + 1); p.isotopeTimer = 6.0f; }
                 PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.vulnerable"), p.tf.position + Vector3.up * 1.2f, PrimordiaPalette.PredatorVulnerable);
             }
 
             if (IsLeviathanDamageableNow)
             {
-                EconomyManager eco = EconomyManager.Instance;
                 float vortexDmg = 145f + (eco != null ? eco.VortexAbilityLevel * 24f : 24f);
                 for (int i = 0; i < _leviathans.Count; i++)
                 {
@@ -2814,7 +3132,11 @@ namespace Primordia.Gameplay
                     float distCenter = Vector2.Distance(new Vector2(center.x, center.z), new Vector2(act.tf.position.x, act.tf.position.z));
                     float distHead = Vector2.Distance(new Vector2(center.x, center.z), new Vector2(targetPos.x, targetPos.z));
                     if (Mathf.Min(distCenter, distHead) <= radius * 1.10f)
+                    {
+                        if (hasSwarm) act.swarmMarkedTimer = 5.0f;
+                        if (hasIsotope) { act.isotopeStacks = Mathf.Min(5, act.isotopeStacks + 1); act.isotopeTimer = 6.0f; }
                         DamageLeviathan(act, vortexDmg, targetPos, isVortex: true);
+                    }
                 }
             }
         }
@@ -2823,6 +3145,15 @@ namespace Primordia.Gameplay
 
         public void TriggerSeismicLeapImpact(Vector3 center, float radius, float damage)
         {
+            EconomyManager eco = EconomyManager.Instance;
+            bool hasQuakeSlam = eco != null && eco.HasKeystone("ks_sei_quake_slam");
+            float effectiveR = hasQuakeSlam ? Mathf.Max(radius, 5.5f) : radius;
+            if (hasQuakeSlam)
+            {
+                TotalQuakeSlamsTriggeredDebug++;
+                SpawnQuakeSlamRing(center, 5.5f);
+            }
+
             for (int i = 0; i < _predators.Count; i++)
             {
                 RegularPredator p = _predators[i];
@@ -2830,15 +3161,25 @@ namespace Primordia.Gameplay
                 Vector3 to = p.tf.position - center;
                 to.y = 0f;
                 float d = to.magnitude;
-                if (d > radius + 0.65f) continue;
+                if (d > effectiveR + 0.65f) continue;
 
-                p.stunTimer = 1.8f;
+                p.stunTimer = hasQuakeSlam ? Mathf.Max(1.8f, 1.2f) : 1.8f;
                 p.vulnerableTimer = Mathf.Max(p.vulnerableTimer, 4.0f);
                 p.state = PredState.Recover;
                 p.timer = 1.8f;
                 p.warnLine.gameObject.SetActive(false);
                 p.velocity = (d > 0.01f ? to / d : UnityEngine.Random.insideUnitSphere) * 8.5f;
-                PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.stunned"), p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#84CC16"));
+                if (hasQuakeSlam && d <= 5.5f + 0.65f)
+                {
+                    float qDmg = 65f * GetIsotopeDamageMultiplier(p.isotopeStacks);
+                    p.currentHp = Mathf.Max(0f, p.currentHp - qDmg);
+                    PopupRequested?.Invoke(LocalizationManager.Get("popup.quake_slam"), p.tf.position + Vector3.up * 1.55f, PrimordiaPalette.Hex("#E8922D"));
+                    if (p.currentHp <= 0f) { DevourPredator(p); continue; }
+                }
+                else
+                {
+                    PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.stunned"), p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#84CC16"));
+                }
             }
 
             // Destruir telaranas pegajosas dentro del impacto sismico
@@ -2846,15 +3187,16 @@ namespace Primordia.Gameplay
             {
                 StickyWeb w = _stickyWebs[i];
                 if (!w.active) continue;
-                if (Vector2.Distance(new Vector2(center.x, center.z), new Vector2(w.pos.x, w.pos.z)) <= radius + 1.5f)
+                if (Vector2.Distance(new Vector2(center.x, center.z), new Vector2(w.pos.x, w.pos.z)) <= effectiveR + 1.5f)
                 {
                     w.active = false;
                     if (w.go != null) w.go.SetActive(false);
                 }
             }
 
-            if (IsLeviathanDamageableNow && damage > 0f)
+            if (IsLeviathanDamageableNow && (damage > 0f || hasQuakeSlam))
             {
+                float finalLevDmg = damage + (hasQuakeSlam ? 165f : 0f);
                 for (int i = 0; i < _leviathans.Count; i++)
                 {
                     LeviathanActor act = _leviathans[i];
@@ -2866,8 +3208,8 @@ namespace Primordia.Gameplay
                         Vector2.Distance(new Vector2(center.x, center.z), new Vector2(act.tf.position.x, act.tf.position.z)),
                         Vector2.Distance(new Vector2(center.x, center.z), new Vector2(targetPos.x, targetPos.z)));
                     float levPad = (act.profile != null && act.profile.isColossusQuadruped) ? 4.0f : 3.2f;
-                    if (d <= radius + levPad)
-                        DamageLeviathan(act, damage, targetPos, isVortex: false);
+                    if (d <= effectiveR + levPad)
+                        DamageLeviathan(act, finalLevDmg, targetPos, isVortex: false);
                 }
             }
         }
@@ -2879,6 +3221,10 @@ namespace Primordia.Gameplay
             float levDmg = 24f + lvl * 5f;
             int hits = 0;
             Vector2 centerXZ = new Vector2(center.x, center.z);
+            EconomyManager eco = EconomyManager.Instance;
+            bool hasIsotope = eco != null && eco.HasKeystone("ks_rad_isotope_overload");
+            bool hasArc = eco != null && eco.HasKeystone("ks_rad_arc_discharge");
+            bool hasSwarm = eco != null && eco.HasKeystone("ks_sym_venom_swarm");
 
             for (int i = 0; i < _predators.Count; i++)
             {
@@ -2890,8 +3236,11 @@ namespace Primordia.Gameplay
                 if (d > radius + 0.75f) continue;
 
                 p.venomSlowTimer = Mathf.Max(p.venomSlowTimer, 1.15f);
-                p.currentHp = Mathf.Max(0f, p.currentHp - regDmg);
-                p.venomDamageAccum += regDmg;
+                if (hasSwarm) p.swarmMarkedTimer = 5.0f;
+                if (hasIsotope) { p.isotopeStacks = Mathf.Min(5, p.isotopeStacks + 1); p.isotopeTimer = 6.0f; }
+                float finalRegDmg = regDmg * GetIsotopeDamageMultiplier(p.isotopeStacks);
+                p.currentHp = Mathf.Max(0f, p.currentHp - finalRegDmg);
+                p.venomDamageAccum += finalRegDmg;
 
                 if (p.state == PredState.Telegraph)
                 {
@@ -2906,7 +3255,13 @@ namespace Primordia.Gameplay
                 }
 
                 // Solo resta HP en el tick (0 XP / 0 biomasa). La recompensa se otorga una sola vez al morir (HP <= 0).
-                PopupRequested?.Invoke($"-{Mathf.RoundToInt(regDmg)}", p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#5CFF3B"));
+                PopupRequested?.Invoke($"-{Mathf.RoundToInt(finalRegDmg)}", p.tf.position + Vector3.up * 1.35f, PrimordiaPalette.Hex("#5CFF3B"));
+                if (hasArc)
+                {
+                    p.venomTickCounter++;
+                    if (p.venomTickCounter % 2 == 0)
+                        TriggerArcDischargeFrom(p.tf.position, p, null);
+                }
                 if (p.currentHp <= 0f)
                 {
                     DevourPredator(p);
@@ -2925,6 +3280,8 @@ namespace Primordia.Gameplay
                     if (bodyHit || distCenter <= radius + 1.5f)
                     {
                         if (!bodyHit) hitPt = act.colossusBody != null ? act.colossusBody.position : act.tf.position;
+                        if (hasSwarm) act.swarmMarkedTimer = 5.0f;
+                        if (hasIsotope) { act.isotopeStacks = Mathf.Min(5, act.isotopeStacks + 1); act.isotopeTimer = 6.0f; }
                         float finalLevDmg = levDmg;
                         if (act.profile != null && act.profile.isColossusQuadruped)
                         {
@@ -2933,6 +3290,12 @@ namespace Primordia.Gameplay
                             finalLevDmg *= colossusVenomRes;
                         }
                         DamageLeviathan(act, finalLevDmg, hitPt, isVortex: true);
+                        if (hasArc)
+                        {
+                            act.venomTickCounter++;
+                            if (act.venomTickCounter % 2 == 0)
+                                TriggerArcDischargeFrom(hitPt, null, act);
+                        }
                         hits++;
                     }
                 }
@@ -3026,6 +3389,7 @@ namespace Primordia.Gameplay
 
             ApplySoftPredatorSeparation(dt);
             UpdateStickyWebs(dt);
+            UpdateKeystoneVfx(dt);
 
             if (!AutoSpawnsPaused)
                 UpdateLeviathanDuelLifecycle(dt, player, playerPos, playerInSanctuary);
@@ -3153,7 +3517,8 @@ namespace Primordia.Gameplay
                 if (p.contactShadowTf != null && p.contactShadowTf.gameObject.activeSelf)
                     p.contactShadowTf.gameObject.SetActive(false);
                 if (AutoSpawnsPaused || p.timer == float.MaxValue) return;
-                p.timer -= dt;
+                float pressureRespawn = EconomyManager.Instance != null ? EconomyManager.Instance.AscensionPressureMultiplier : 1.0f;
+                p.timer -= dt * pressureRespawn;
                 if (p.timer <= 0f)
                 {
                     Vector3 pos = RandomPointInHuntBand();
@@ -3164,10 +3529,19 @@ namespace Primordia.Gameplay
                 return;
             }
 
+            float pressureMult = EconomyManager.Instance != null ? EconomyManager.Instance.AscensionPressureMultiplier : 1.0f;
             if (p.vulnerableTimer > 0f) p.vulnerableTimer = Mathf.Max(0f, p.vulnerableTimer - dt);
-            if (p.attackCooldown > 0f) p.attackCooldown = Mathf.Max(0f, p.attackCooldown - dt);
+            if (p.attackCooldown > 0f) p.attackCooldown = Mathf.Max(0f, p.attackCooldown - dt * pressureMult);
             if (p.stunTimer > 0f) p.stunTimer = Mathf.Max(0f, p.stunTimer - dt);
             if (p.venomSlowTimer > 0f) p.venomSlowTimer = Mathf.Max(0f, p.venomSlowTimer - dt);
+            if (p.reactiveSlowTimer > 0f) p.reactiveSlowTimer = Mathf.Max(0f, p.reactiveSlowTimer - dt);
+            if (p.corrosiveSlowTimer > 0f) p.corrosiveSlowTimer = Mathf.Max(0f, p.corrosiveSlowTimer - dt);
+            if (p.swarmMarkedTimer > 0f) p.swarmMarkedTimer = Mathf.Max(0f, p.swarmMarkedTimer - dt);
+            if (p.isotopeTimer > 0f)
+            {
+                p.isotopeTimer = Mathf.Max(0f, p.isotopeTimer - dt);
+                if (p.isotopeTimer <= 0f) p.isotopeStacks = 0;
+            }
             bool isTutorialPred = TutorialHarmlessMode && p == _tutorialPhage;
             bool effectiveSanctuary = isTutorialPred ? false : playerInSanctuary;
             bool vulnerable = !isTutorialPred && (apex || p.vulnerableTimer > 0f);
@@ -3194,8 +3568,9 @@ namespace Primordia.Gameplay
 
             bool hitRegular = EvaluateRegularHit(p, playerPos, playerRadius: _scaleIndex >= 2 ? 0.55f : 0.42f, out float bodyDist, out float bodyHitRadius, out Vector3 hitCenter);
 
-            // Impulso Flagelar Nivel 7..10: prioridad absoluta a proa frontal + 0.10s gracia sin dano accidental
-            if (!vulnerable && player != null && player.IsDashKnockbackActive && p.stunTimer <= 0f)
+            // Impulso Flagelar Nivel 7..10 o Keystone Embestida Tectonica (ks_sei_juggernaut_ram)
+            bool hasJuggernautRam = EconomyManager.Instance != null && EconomyManager.Instance.HasKeystone("ks_sei_juggernaut_ram");
+            if (!vulnerable && player != null && (player.IsDashKnockbackActive || (player.IsDashing && hasJuggernautRam)) && p.stunTimer <= 0f)
             {
                 Vector3 toPred = hitCenter - playerPos;
                 toPred.y = 0f;
@@ -3205,15 +3580,29 @@ namespace Primordia.Gameplay
                 if (bodyDist < knockReach)
                 {
                     Vector3 pushDir = dPred > 0.01f ? toPred / dPred : player.transform.forward;
-                    p.velocity = pushDir * player.DashKnockbackStrength;
+                    float kbForce = player.IsDashKnockbackActive ? player.DashKnockbackStrength : 11.5f;
+                    p.velocity = pushDir * kbForce;
                     p.stunTimer = 0.80f;
                     p.state = PredState.Recover;
                     p.timer = Mathf.Max(p.timer, 0.95f);
                     p.attackCooldown = 1.65f;
                     p.warnLine.gameObject.SetActive(false);
-                    ShockwavePulseEffect.Instance?.SpawnDashImpactWave(p.tf.position, pushDir, PrimordiaPalette.Hex("#FFD166"));
-                    PrimordiaAudio.Instance?.PlayDashKnockbackImpact();
-                    PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.knockback"), p.tf.position + Vector3.up * 1.45f, PrimordiaPalette.Hex("#FFD166"));
+                    if (hasJuggernautRam && player.IsDashing)
+                    {
+                        float ramDmg = (48f + (EconomyManager.Instance != null ? EconomyManager.Instance.DashAbilityLevel * 10f : 10f)) * GetIsotopeDamageMultiplier(p.isotopeStacks);
+                        p.currentHp = Mathf.Max(0f, p.currentHp - ramDmg);
+                        player.GrantSilentProtection(0.18f);
+                        ShockwavePulseEffect.Instance?.SpawnDashImpactWave(p.tf.position, pushDir, PrimordiaPalette.Hex("#E8922D"));
+                        PrimordiaAudio.Instance?.PlayDashKnockbackImpact();
+                        PopupRequested?.Invoke(LocalizationManager.Get("popup.juggernaut_ram"), p.tf.position + Vector3.up * 1.45f, PrimordiaPalette.Hex("#E8922D"));
+                        if (p.currentHp <= 0f) { DevourPredator(p); return; }
+                    }
+                    else
+                    {
+                        ShockwavePulseEffect.Instance?.SpawnDashImpactWave(p.tf.position, pushDir, PrimordiaPalette.Hex("#FFD166"));
+                        PrimordiaAudio.Instance?.PlayDashKnockbackImpact();
+                        PopupRequested?.Invoke(Primordia.Core.LocalizationManager.Get("popup.knockback"), p.tf.position + Vector3.up * 1.45f, PrimordiaPalette.Hex("#FFD166"));
+                    }
                 }
             }
             // Dano real por contacto directo con depredador regular no-vulnerable (nunca durante Dash Knockback ni Salto Anfibio en el aire)
@@ -3240,7 +3629,8 @@ namespace Primordia.Gameplay
             }
 
             Vector3 desiredVel = Vector3.zero;
-            float speed = (isTutorialPred ? PatrolSpeed * 0.82f : PatrolSpeed) * (p.venomSlowTimer > 0f ? 0.65f : 1f);
+            float speedSlow = (p.venomSlowTimer > 0f ? 0.65f : 1f) * (p.reactiveSlowTimer > 0f ? 0.65f : 1f) * (p.corrosiveSlowTimer > 0f ? 0.70f : 1f);
+            float speed = (isTutorialPred ? PatrolSpeed * 0.82f : PatrolSpeed * pressureMult) * speedSlow;
 
             if (vulnerable)
             {
@@ -4585,6 +4975,12 @@ namespace Primordia.Gameplay
             if (act.profile.isColossusQuadruped)
                 ApplyColossusGroundedPose(act, dt, isCorpse: false);
 
+            if (act.swarmMarkedTimer > 0f) act.swarmMarkedTimer = Mathf.Max(0f, act.swarmMarkedTimer - dt);
+            if (act.isotopeTimer > 0f)
+            {
+                act.isotopeTimer = Mathf.Max(0f, act.isotopeTimer - dt);
+                if (act.isotopeTimer <= 0f) act.isotopeStacks = 0;
+            }
             // Erosión continua de simbiontes si el Leviatan ya fue herido (Era II Forma 3+)
             bool damageable = IsLeviathanDamageableNow;
             if (damageable && act.currentHp < act.maxHp - 0.5f)
@@ -4604,7 +5000,8 @@ namespace Primordia.Gameplay
                     }
                     if (nearAllies > 0)
                     {
-                        float allyDmg = Mathf.Min(32f, nearAllies * 8f);
+                        bool hasVenomSwarm = EconomyManager.Instance != null && EconomyManager.Instance.HasKeystone("ks_sym_venom_swarm");
+                        float allyDmg = Mathf.Min(32f, nearAllies * 8f) * (hasVenomSwarm ? 1.18f : 1.0f);
                         DamageLeviathan(act, allyDmg, act.tf.position, isVortex: false, silent: true);
                         if (!act.active) return;
                     }
@@ -6062,6 +6459,7 @@ namespace Primordia.Gameplay
             if (_duelPhase >= LeviathanDuelPhase.DeathSequence && _duelLoserIdx >= 0 && _duelLoserIdx < _leviathans.Count && act == _leviathans[_duelLoserIdx])
                 return;
 
+            damage *= GetIsotopeDamageMultiplier(act.isotopeStacks);
             act.currentHp = Mathf.Max(0f, act.currentHp - damage);
             act.hitFlashTimer = 0.25f;
             if (act.profile != null && act.profile.isColossusQuadruped && act.colossusLocomotion != null)
@@ -6147,6 +6545,8 @@ namespace Primordia.Gameplay
                 Era3ColossiDefeated++;
                 ReleaseColossusTrufflesOnDeath(act, spawnGroundDrops: true);
             }
+            if (eco != null && eco.HasKeystone("ks_sym_chain_harvest"))
+                ResourceNodeManager.Instance?.TriggerChainHarvestPulse(wp, 4.5f, 1.5f);
 
             if (act.profile != null)
                 BiologicalCodex.Discover(act.profile.codexId);
@@ -6771,15 +7171,39 @@ namespace Primordia.Gameplay
         private void ApplyHitToPlayer(Vector3 sourcePos, Vector3 fallbackDir, PlayerOrganismController player, Vector3 playerPos, bool isLeviathan)
         {
             EconomyManager eco = EconomyManager.Instance;
+            bool hasReactiveShell = eco != null && eco.HasKeystone("ks_sei_reactive_shell");
+            float hitRatio = hasReactiveShell ? HitBiomassRatio * 0.80f : HitBiomassRatio;
             double lost = 0.0;
             double recoverable = 0.0;
             if (eco != null)
-                lost = eco.ApplyPredatorHitPenalty(HitBiomassRatio, out recoverable);
+                lost = eco.ApplyPredatorHitPenalty(hitRatio, out recoverable);
 
             Vector3 knock = playerPos - sourcePos;
             knock.y = 0f;
             if (knock.sqrMagnitude < 0.01f) knock = fallbackDir;
             player.TriggerHitInvulnerability(HitInvulnerabilitySeconds, knock.normalized);
+
+            if (hasReactiveShell)
+            {
+                ShockwavePulseEffect.Instance?.SpawnPulse(playerPos, 6.5f);
+                PopupRequested?.Invoke(LocalizationManager.Get("popup.reactive_shell"), playerPos + Vector3.up * 1.8f, PrimordiaPalette.Hex("#E8922D"));
+                for (int i = 0; i < _predators.Count; i++)
+                {
+                    RegularPredator rp = _predators[i];
+                    if (rp.state == PredState.Dead || rp.isDyingCollapse || !rp.root.activeSelf) continue;
+                    Vector3 away = rp.tf.position - playerPos;
+                    away.y = 0f;
+                    float dist = away.magnitude;
+                    if (dist <= 6.5f)
+                    {
+                        rp.velocity = (dist > 0.01f ? away / dist : -knock.normalized) * 10.5f;
+                        rp.reactiveSlowTimer = 2.0f;
+                        rp.state = PredState.Recover;
+                        rp.timer = Mathf.Max(rp.timer, 0.8f);
+                        if (rp.warnLine != null) rp.warnLine.gameObject.SetActive(false);
+                    }
+                }
+            }
 
             if (recoverable > 0.0)
                 ScatterOrbs(playerPos, recoverable, UnityEngine.Random.Range(6, 11));
@@ -6919,7 +7343,9 @@ namespace Primordia.Gameplay
             if (p == null || p.state == PredState.Dead || p.isDyingCollapse || p.root == null || !p.root.activeSelf)
                 return;
             p.currentHp = 0f;
+            bool diedUnderVenom = p.venomSlowTimer > 0f || p.venomDamageAccum > 0f;
             p.venomDamageAccum = 0f;
+            Vector3 deathPos = p.tf.position;
 
             EconomyManager eco = EconomyManager.Instance;
             double reward = 0.0;
@@ -6928,6 +7354,47 @@ namespace Primordia.Gameplay
                 double baseReward = eco.BaseNodeYield * eco.NodeYieldMultiplier * eco.MetabolicFlowMultiplier;
                 double mult = _scaleIndex >= 2 ? 60.0 : 45.0;
                 reward = eco.GrantPredatorHuntBonus(baseReward * mult, 0.35f);
+                if (eco.HasKeystone("ks_sym_chain_harvest"))
+                    ResourceNodeManager.Instance?.TriggerChainHarvestPulse(deathPos, 4.5f, 1.5f);
+            }
+
+            if (diedUnderVenom && eco != null && eco.HasKeystone("ks_sym_spore_burst") && _sporeBurstDepth < 2)
+            {
+                _sporeBurstDepth++;
+                try
+                {
+                    TotalSporeBurstsTriggeredDebug++;
+                    ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(deathPos + Vector3.up * 0.6f, 4.2f, PrimordiaPalette.Hex("#1FE0D4"), PrimordiaPalette.Hex("#5CFF3B"), 18, 2.2f, 5.5f);
+                    PopupRequested?.Invoke(LocalizationManager.Get("popup.spore_burst"), deathPos + Vector3.up * 1.9f, PrimordiaPalette.Hex("#1FE0D4"));
+                    Vector2 dXZ = new Vector2(deathPos.x, deathPos.z);
+                    for (int i = 0; i < _predators.Count; i++)
+                    {
+                        RegularPredator other = _predators[i];
+                        if (other == p || other.state == PredState.Dead || other.isDyingCollapse || other.currentHp <= 0f || !other.root.activeSelf) continue;
+                        if (Vector2.Distance(dXZ, new Vector2(other.tf.position.x, other.tf.position.z)) <= 4.2f)
+                        {
+                            other.venomSlowTimer = Mathf.Max(other.venomSlowTimer, 2.0f);
+                            float sDmg = 45f * GetIsotopeDamageMultiplier(other.isotopeStacks);
+                            other.venomDamageAccum += sDmg;
+                            other.currentHp = Mathf.Max(0f, other.currentHp - sDmg);
+                            if (other.currentHp <= 0f) DevourPredator(other);
+                        }
+                    }
+                    if (IsLeviathanDamageableNow)
+                    {
+                        for (int i = 0; i < _leviathans.Count; i++)
+                        {
+                            LeviathanActor act = _leviathans[i];
+                            if (!act.active || act.isDyingCollapse || act.currentHp <= 0f) continue;
+                            if (Vector2.Distance(dXZ, new Vector2(act.tf.position.x, act.tf.position.z)) <= 4.2f + 3.0f)
+                                DamageLeviathan(act, 75f, act.tf.position, isVortex: true);
+                        }
+                    }
+                }
+                finally
+                {
+                    _sporeBurstDepth--;
+                }
             }
 
             TotalDevoured++;

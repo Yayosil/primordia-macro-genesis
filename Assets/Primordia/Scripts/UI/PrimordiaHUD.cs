@@ -282,7 +282,6 @@ namespace Primordia.UI
 
         // Selector Secuencial de 3 Cartas por Nivel (Modal limpio sin franja de activas)
         private TextMeshProUGUI _levelUpTitleText;
-        private TextMeshProUGUI _levelUpSubtitleText;
         private TextMeshProUGUI _levelUpQueueBadgeText;
         private readonly List<LevelUpCardUI> _levelUpCards = new List<LevelUpCardUI>(3);
         private readonly List<LevelUpOffer> _currentCardOffers = new List<LevelUpOffer>(3);
@@ -493,6 +492,80 @@ namespace Primordia.UI
         private Button _expandScaleButton;
         private Image _expandBorderImage;
         private TextMeshProUGUI _expandButtonLabel;
+        private GameObject _ascendMasteryBadgeObj;
+        private Image _ascendMasteryBorder;
+        private TextMeshProUGUI _ascendMasteryText;
+        private GameObject _eraRevealAnomalyBannerObj;
+        private TextMeshProUGUI _eraRevealAnomalyText;
+
+        // Modal de Bifurcación de ADN (3 Keystones permanentes + animación de doble hélice)
+        private sealed class KeystoneCardUI
+        {
+            public GameObject go;
+            public RectTransform rt;
+            public CanvasGroup canvasGroup;
+            public Image borderImage;
+            public Image headerBgImage;
+            public TextMeshProUGUI keyBadgeText;
+            public TextMeshProUGUI branchTagText;
+            public TextMeshProUGUI destinyText;
+            public TextMeshProUGUI titleText;
+            public TextMeshProUGUI powerHeaderText;
+            public TextMeshProUGUI descText;
+            public readonly Image[] pathDots = new Image[6];
+            public TextMeshProUGUI keptTagText;
+        }
+        private sealed class DnaBasePairUI
+        {
+            public RectTransform connectorRt;
+            public Image connectorImg;
+            public RectTransform nodeARt;
+            public Image nodeAImg;
+            public RectTransform nodeBRt;
+            public Image nodeBImg;
+        }
+        private GameObject _keystoneChoiceScreen;
+        private Image _keystoneTopStripImg;
+        private CanvasGroup _keystoneHeaderGroup;
+        private readonly List<KeystoneCardUI> _keystoneCards = new List<KeystoneCardUI>(3);
+        private readonly List<KeystoneDefinition> _currentKeystoneOffers = new List<KeystoneDefinition>(3);
+        private GameObject _dnaAnimRootObj;
+        private CanvasGroup _dnaAnimCanvasGroup;
+        private Button _dnaAnimSkipBtn;
+        private readonly List<DnaBasePairUI> _dnaHelixPairs = new List<DnaBasePairUI>(16);
+        private TextMeshProUGUI _dnaAnimTransitionText;
+        private TextMeshProUGUI _dnaAnimTraitText;
+        private TextMeshProUGUI _dnaAnimFutureText;
+        private TextMeshProUGUI _dnaAnimSkipHintText;
+        private bool _dnaAnimActive;
+        private float _dnaAnimElapsed;
+        private const float DnaAnimDuration = 1.65f;
+        private const float DnaAnimSkipThreshold = 0.35f;
+        private Color _dnaAnimFromColor = new Color(0.60f, 0.86f, 0.91f, 1f);
+        private Color _dnaAnimToColor = Color.white;
+        private string _dnaAnimTraitName = string.Empty;
+        private int _selectedKeystoneCardIndex = -1;
+        public bool IsDnaMutationAnimating => _dnaAnimActive;
+        public float DnaAnimElapsedDebug => _dnaAnimElapsed;
+
+        // Distintivo compacto de ADN en HUD
+        private TextMeshProUGUI _dnaHudBadgeText;
+
+        // Panel Genoma en MI ORGANISMO + Mini-hélice viva
+        private TextMeshProUGUI _myOrgDominantLineageText;
+        private TextMeshProUGUI _myOrgDestinyLineText;
+        private readonly List<DnaBasePairUI> _myOrgMiniHelixPairs = new List<DnaBasePairUI>(8);
+        private Image _myOrgSymFill;
+        private TextMeshProUGUI _myOrgSymLabel;
+        private Image _myOrgSeiFill;
+        private TextMeshProUGUI _myOrgSeiLabel;
+        private Image _myOrgRadFill;
+        private TextMeshProUGUI _myOrgRadLabel;
+        private TextMeshProUGUI _myOrgKeystonesListText;
+        private readonly TextMeshProUGUI[] _myOrgSealTexts = new TextMeshProUGUI[3];
+        private readonly Image[] _myOrgSealBorders = new Image[3];
+        private TextMeshProUGUI _myOrgSecretLineageText;
+
         private GameObject _pendingPointsPillObj;
         private Image _pendingPointsPillBorder;
         private TextMeshProUGUI _pendingPointsPillText;
@@ -693,6 +766,10 @@ namespace Primordia.UI
                 EconomyManager.Instance.ActiveAbilityUpgraded += OnActiveAbilityUpgraded;
                 EconomyManager.Instance.MutagenicFrenzyChanged -= OnMutagenicFrenzyChanged;
                 EconomyManager.Instance.MutagenicFrenzyChanged += OnMutagenicFrenzyChanged;
+                EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForHud;
+                EconomyManager.Instance.GenomeUpdated += OnGenomeUpdatedForHud;
+                EconomyManager.Instance.ApexFlightLineageUnlocked -= OnApexFlightLineageUnlocked;
+                EconomyManager.Instance.ApexFlightLineageUnlocked += OnApexFlightLineageUnlocked;
             }
             if (ScaleSpaceManager.Instance != null)
             {
@@ -776,6 +853,8 @@ namespace Primordia.UI
                 EconomyManager.Instance.AbilityUpgraded -= OnAbilityUpgraded;
                 EconomyManager.Instance.ActiveAbilityUpgraded -= OnActiveAbilityUpgraded;
                 EconomyManager.Instance.MutagenicFrenzyChanged -= OnMutagenicFrenzyChanged;
+                EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForHud;
+                EconomyManager.Instance.ApexFlightLineageUnlocked -= OnApexFlightLineageUnlocked;
             }
             if (ScaleSpaceManager.Instance != null)
             {
@@ -951,6 +1030,7 @@ namespace Primordia.UI
             UpdateGuideDiagrams();
             UpdateMyOrganismLivePreview();
             UpdateEvolutionTimelineUI();
+            UpdateDnaMutationAnimation();
 
             // Failsafe del mismo frame: evitar cualquier hardlock en MutagenicChoice si hay 0 botones activos/interactables
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.MutagenicChoice)
@@ -959,10 +1039,32 @@ namespace Primordia.UI
             if (_expandScaleButton != null && _expandScaleButton.gameObject.activeSelf && _expandBorderImage != null)
             {
                 float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.5f);
-                _expandBorderImage.color = Color.Lerp(PrimordiaPalette.UiAccentCyan, PrimordiaPalette.UiAccentEmerald, pulse);
+                EconomyManager ecoP = EconomyManager.Instance;
+                int curSc = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+                bool is100 = ecoP != null && ecoP.IsEraMastered100(curSc);
+                _expandBorderImage.color = is100
+                    ? Color.Lerp(PrimordiaPalette.AnomalocarisGold, new Color(1f, 0.96f, 0.72f, 1f), pulse)
+                    : Color.Lerp(PrimordiaPalette.UiAccentCyan, PrimordiaPalette.UiAccentEmerald, pulse);
             }
 
             UpdateFpsCounterDisplay();
+        }
+
+        private void OnGenomeUpdatedForHud()
+        {
+            if (_bichopediaScreen != null && _bichopediaScreen.activeSelf && _selectedBichopediaCategory == BichopediaCategory.MyOrganism)
+                RefreshMyOrganismTab();
+            RefreshAllData();
+        }
+
+        private void OnApexFlightLineageUnlocked()
+        {
+            ShowCelebrationToast(
+                LocalizationManager.Get("seal.apex_flight.title"),
+                LocalizationManager.Get("seal.apex_flight.desc"),
+                PrimordiaPalette.AnomalocarisGold);
+            _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
+            _edgePulseTimer = 1.6f;
         }
 
         private void OnResourceCollectedPulse(double amount, Vector3 worldPos, int tier, bool isRare)
@@ -2628,6 +2730,7 @@ namespace Primordia.UI
             BuildTitleScreen(canvasGo.transform);
             BuildHudScreen(canvasGo.transform);
             BuildLevelUpScreen(canvasGo.transform);
+            BuildKeystoneChoiceScreen(canvasGo.transform);
             BuildTutorialOverlay(canvasGo.transform);
             BuildMutagenicChoiceScreen(canvasGo.transform);
             BuildPauseScreen(canvasGo.transform);
@@ -2826,6 +2929,11 @@ namespace Primordia.UI
                 new Vector2(28f, -228f), new Vector2(246f, 22f), TextAlignmentOptions.Left);
             ConfigureFitText(_masteryText, 10f, 13f);
 
+            _dnaHudBadgeText = CreateText("DnaHudBadgeText", bioCluster.transform, LocalizationManager.Get("hud.dna_badge_base"),
+                11.5f, FontStyles.Bold, new Color(0.60f, 0.86f, 0.91f, 0.90f),
+                new Vector2(28f, -254f), new Vector2(380f, 18f), TextAlignmentOptions.Left);
+            ConfigureFitText(_dnaHudBadgeText, 9f, 11.5f);
+
             // 4 Orbes misteriosos de hitos biologicos (sin texto ni spoilers de nivel)
             _milestoneBadges.Clear();
             for (int m = 0; m < 4; m++)
@@ -2859,7 +2967,7 @@ namespace Primordia.UI
 
             var pillBtn = CreateSciFiButton("PendingSkillPointsPill", _hudScreen.transform,
                 LocalizationManager.Get("hud.pill_single"), 13f,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -264f), new Vector2(276f, 32f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -278f), new Vector2(276f, 32f),
                 out _pendingPointsPillBorder, out _pendingPointsPillText);
             _pendingPointsPillObj = pillBtn.gameObject;
             _pendingPointsPillObj.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
@@ -2872,19 +2980,19 @@ namespace Primordia.UI
 
             _toxicWarningText = CreateText("ToxicWarning", _hudScreen.transform, string.Empty,
                 15f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
-                new Vector2(28f, -304f), new Vector2(460f, 26f), TextAlignmentOptions.Left);
+                new Vector2(28f, -318f), new Vector2(460f, 26f), TextAlignmentOptions.Left);
             ConfigureFitText(_toxicWarningText, 11f, 15f);
             _toxicWarningText.gameObject.SetActive(false);
 
             _mycorrhizalHudText = CreateText("MycorrhizalHudText", _hudScreen.transform, string.Empty,
                 12.5f, FontStyles.Bold, PrimordiaPalette.Hex("#84CC16"),
-                new Vector2(28f, -334f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
+                new Vector2(28f, -348f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
             ConfigureFitText(_mycorrhizalHudText, 10f, 12.5f);
             _mycorrhizalHudText.gameObject.SetActive(false);
 
             _era3GoalHudText = CreateText("Era3GoalHudText", _hudScreen.transform, string.Empty,
                 12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(28f, -368f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
+                new Vector2(28f, -378f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
             ConfigureFitText(_era3GoalHudText, 9.5f, 12f);
             _era3GoalHudText.gameObject.SetActive(false);
 
@@ -3150,6 +3258,18 @@ namespace Primordia.UI
             _expandScaleButton.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             _expandScaleButton.onClick.AddListener(() => PrimordiaGameController.Instance?.TriggerScaleExpansion());
             _expandScaleButton.gameObject.SetActive(false);
+
+            var masteryBadge = CreateSciFiPanel("AscendMasteryBadge", _hudScreen.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 112f), new Vector2(496f, 30f),
+                out _ascendMasteryBorder, pivot: new Vector2(0.5f, 0f));
+            masteryBadge.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.90f);
+            _ascendMasteryBorder.color = PrimordiaPalette.UiAccentCyan;
+            _ascendMasteryText = CreateText("AscendMasteryText", masteryBadge.transform, string.Empty,
+                13f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            ConfigureFitText(_ascendMasteryText, 10f, 13f);
+            _ascendMasteryBadgeObj = masteryBadge;
+            _ascendMasteryBadgeObj.SetActive(false);
 
             _diegeticDashGlyph = BindLoc(CreateText("DiegeticDashGlyph", _hudScreen.transform, "",
                 11f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
@@ -3523,32 +3643,25 @@ namespace Primordia.UI
             dim.color = new Color(0.01f, 0.03f, 0.05f, 0.80f);
 
             var modal = CreateSciFiPanel("LevelUpModal", _levelUpScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 496f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 468f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             modalBorder.color = PrimordiaPalette.UiAccentCyan;
 
             _levelUpTitleText = CreateText("LevelUpTitle", modal.transform, string.Empty,
                 28f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -20f), new Vector2(760f, 38f), TextAlignmentOptions.Center,
+                new Vector2(0f, -20f), new Vector2(760f, 36f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             ConfigureFitText(_levelUpTitleText, 20f, 28f);
             _levelUpTitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             _levelUpQueueBadgeText = CreateText("LevelUpQueueBadge", modal.transform,
-                string.Empty, 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -56f), new Vector2(520f, 24f), TextAlignmentOptions.Center,
+                string.Empty, 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -60f), new Vector2(520f, 22f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            ConfigureFitText(_levelUpQueueBadgeText, 12f, 16f);
+            ConfigureFitText(_levelUpQueueBadgeText, 11.5f, 15f);
             _levelUpQueueBadgeText.rectTransform.pivot = new Vector2(0.5f, 1f);
-
-            _levelUpSubtitleText = CreateText("LevelUpSub", modal.transform,
-                string.Empty,
-                14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(0f, -80f), new Vector2(920f, 22f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            ConfigureFitText(_levelUpSubtitleText, 11f, 14f);
-            _levelUpSubtitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
+            _levelUpQueueBadgeText.gameObject.SetActive(false);
 
             _levelUpCards.Clear();
             float[] xOffsets = { -312f, 0f, 312f };
@@ -3556,7 +3669,7 @@ namespace Primordia.UI
             {
                 var cardGo = CreateSciFiPanel($"PassiveCard_{i}", modal.transform,
                     new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(xOffsets[i], -114f), new Vector2(292f, 290f),
+                    new Vector2(xOffsets[i], -90f), new Vector2(292f, 286f),
                     out Image cBorder, pivot: new Vector2(0.5f, 1f));
                 cardGo.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.12f, 0.96f);
                 var cardGroup = cardGo.AddComponent<CanvasGroup>();
@@ -3571,26 +3684,23 @@ namespace Primordia.UI
                 int captured = i;
                 cardBtn.onClick.AddListener(() => SelectLevelUpCard(captured));
 
-                var keyBadge = CreateText("KeyBadge", cardGo.transform, $"[{i + 1}]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                    new Vector2(18f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
-
-                var lvlTxt = CreateText("CardLevel", cardGo.transform, string.Empty, 15f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                    new Vector2(-18f, -14f), new Vector2(196f, 24f), TextAlignmentOptions.Right,
+                var lvlTxt = CreateText("CardLevel", cardGo.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                    new Vector2(-16f, -12f), new Vector2(160f, 22f), TextAlignmentOptions.Right,
                     new Vector2(1f, 1f), new Vector2(1f, 1f));
-                ConfigureFitText(lvlTxt, 11.5f, 15f);
+                ConfigureFitText(lvlTxt, 11.5f, 14.5f);
                 lvlTxt.rectTransform.pivot = new Vector2(1f, 1f);
 
-                var titleTxt = CreateText("CardTitle", cardGo.transform, string.Empty, 19f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(16f, -42f), new Vector2(260f, 48f), TextAlignmentOptions.Center);
-                ConfigureFitText(titleTxt, 13.5f, 19f, wrap: true);
+                var titleTxt = CreateText("CardTitle", cardGo.transform, string.Empty, 18.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(16f, -40f), new Vector2(260f, 54f), TextAlignmentOptions.Center);
+                ConfigureFitText(titleTxt, 13f, 18.5f, wrap: true);
 
-                var descTxt = CreateText("CardDesc", cardGo.transform, string.Empty, 15f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                    new Vector2(16f, -94f), new Vector2(260f, 90f), TextAlignmentOptions.TopLeft);
-                ConfigureFitText(descTxt, 11.5f, 15f, wrap: true);
+                var descTxt = CreateText("CardDesc", cardGo.transform, string.Empty, 14.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(16f, -100f), new Vector2(260f, 84f), TextAlignmentOptions.TopLeft);
+                ConfigureFitText(descTxt, 11.5f, 14.5f, wrap: true);
 
-                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 16.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                    new Vector2(14f, -188f), new Vector2(264f, 46f), TextAlignmentOptions.Center);
-                ConfigureFitText(effTxt, 12f, 16.5f, wrap: true);
+                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                    new Vector2(14f, -188f), new Vector2(264f, 40f), TextAlignmentOptions.Center);
+                ConfigureFitText(effTxt, 12f, 16f, wrap: true);
 
                 var pickHint = CreateRectImage("PickHintBg", cardGo.transform,
                     new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(236f, 32f),
@@ -3610,7 +3720,7 @@ namespace Primordia.UI
                     canvasGroup = cardGroup,
                     button = cardBtn,
                     borderImage = cBorder,
-                    keyBadgeText = keyBadge,
+                    keyBadgeText = null,
                     titleText = titleTxt,
                     levelText = lvlTxt,
                     descText = descTxt,
@@ -3618,14 +3728,19 @@ namespace Primordia.UI
                 });
             }
 
-            // Boton DECIDIR LUEGO [TAB] centrado con margen limpio debajo de las 3 cartas
+            // Boton DECIDIR LUEGO [TAB] limpio sin barra lateral vertical artefacto
             var deferBtn = CreateSciFiButton("DeferChoiceBtn", modal.transform,
                 LocalizationManager.Get("levelup.defer"), 14f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 22f), new Vector2(290f, 44f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 18f), new Vector2(290f, 44f),
                 out Image deferBorder, out TextMeshProUGUI deferLbl);
             BindLoc(deferLbl, () => LocalizationManager.Get("levelup.defer"));
             deferBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
-            deferBorder.color = PrimordiaPalette.UiAccentCyan;
+            deferBorder.gameObject.SetActive(false);
+            var deferOutline = CreateRectImage("DeferFullOutline", deferBtn.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                new Color(0.24f, 0.78f, 0.86f, 0.65f), _borderSprite);
+            deferOutline.type = Image.Type.Sliced;
+            deferOutline.raycastTarget = false;
             deferBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.DeferLevelUpChoice());
 
             _levelUpScreen.SetActive(false);
@@ -3638,13 +3753,17 @@ namespace Primordia.UI
 
             if (_levelUpTitleText != null)
                 _levelUpTitleText.text = LocalizationManager.Format("levelup.title", eco.DisplayLevel);
+
+            bool showPendingBadge = eco.PendingSkillPoints >= 2;
             if (_levelUpQueueBadgeText != null)
             {
-                _levelUpQueueBadgeText.text = LocalizationManager.Format("levelup.pending", eco.PendingSkillPoints);
-                _levelUpQueueBadgeText.color = eco.PendingSkillPoints > 1 ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiAccentEmerald;
+                _levelUpQueueBadgeText.gameObject.SetActive(showPendingBadge);
+                if (showPendingBadge)
+                {
+                    _levelUpQueueBadgeText.text = LocalizationManager.Format("levelup.pending", eco.PendingSkillPoints);
+                    _levelUpQueueBadgeText.color = PrimordiaPalette.AnomalocarisGold;
+                }
             }
-            if (_levelUpSubtitleText != null)
-                _levelUpSubtitleText.text = LocalizationManager.Get("levelup.subtitle");
 
             List<LevelUpOffer> offers = eco.GetOrRollPendingOffers(3);
             _currentCardOffers.Clear();
@@ -3658,6 +3777,7 @@ namespace Primordia.UI
                 return;
             }
 
+            float cardY = showPendingBadge ? -94f : -76f;
             int count = Mathf.Min(_currentCardOffers.Count, _levelUpCards.Count);
             float[] xLayout = count == 1
                 ? new[] { 0f }
@@ -3670,11 +3790,11 @@ namespace Primordia.UI
                 card.go.SetActive(hasChoice);
                 if (!hasChoice) continue;
 
-                card.rectTransform.anchoredPosition = new Vector2(xLayout[i], -114f);
+                card.rectTransform.anchoredPosition = new Vector2(xLayout[i], cardY);
                 LevelUpOffer offer = _currentCardOffers[i];
                 Color accent = offer.AccentColor;
                 card.borderImage.color = accent;
-                card.keyBadgeText.color = accent;
+                if (card.keyBadgeText != null) card.keyBadgeText.color = accent;
                 card.titleText.text = offer.Title.ToUpperInvariant();
                 card.titleText.color = Color.Lerp(accent, Color.white, 0.35f);
                 card.levelText.text = offer.LevelTag;
@@ -4840,6 +4960,13 @@ namespace Primordia.UI
                 if (showMut)
                     PopulateMutagenicChoiceModal();
             }
+            if (_keystoneChoiceScreen != null)
+            {
+                bool showKs = mode == PrimordiaMode.KeystoneChoice;
+                _keystoneChoiceScreen.SetActive(showKs);
+                if (showKs)
+                    PopulateKeystoneChoiceModal();
+            }
             if (_eraAbilityRevealScreen != null)
             {
                 bool showReveal = mode == PrimordiaMode.EraAbilityReveal;
@@ -5496,12 +5623,46 @@ namespace Primordia.UI
                 _masteryText.color = eco.HasPendingSkillPoints ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiAccentCyan;
             }
 
+            if (_dnaHudBadgeText != null)
+            {
+                int ksCount = eco.UnlockedKeystones != null ? eco.UnlockedKeystones.Count : 0;
+                EvolutionBranch dom = eco.DominantBranch;
+                if (ksCount == 0 && dom == EvolutionBranch.None)
+                {
+                    _dnaHudBadgeText.text = LocalizationManager.Get("hud.dna_badge_base");
+                    _dnaHudBadgeText.color = new Color(0.60f, 0.86f, 0.91f, 0.88f);
+                }
+                else
+                {
+                    string pName = GetPathShortName(dom);
+                    _dnaHudBadgeText.text = LocalizationManager.Format("hud.dna_badge_path", pName, ksCount);
+                    _dnaHudBadgeText.color = EconomyManager.GetBranchAccentColor(dom);
+                }
+            }
+
             if (_expandScaleButton != null)
             {
-                bool showExpand = (activeScale == 1 || activeScale == 2) && eco.CanExpandScale && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
+                bool showExpand = (activeScale == 1 || activeScale == 2) && eco.CanAscendNextEra && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
                 _expandScaleButton.gameObject.SetActive(showExpand);
                 if (showExpand && _expandButtonLabel != null)
-                    _expandButtonLabel.text = LocalizationManager.Get(activeScale == 1 ? "hud.ascend_era2" : "hud.ascend_era3");
+                    _expandButtonLabel.text = LocalizationManager.Get(activeScale == 1 ? "hud.ascend_era2_btn" : "hud.ascend_era3_btn");
+
+                if (_ascendMasteryBadgeObj != null && _ascendMasteryText != null && _ascendMasteryBorder != null)
+                {
+                    bool showMastery = showExpand || (activeScale == 3 && eco.EraLevel >= EconomyManager.AscensionTargetLevel);
+                    _ascendMasteryBadgeObj.SetActive(showMastery);
+                    if (showMastery)
+                    {
+                        int pct = eco.ComputeEraMasteryPercent(activeScale);
+                        bool is100 = pct >= 100;
+                        _ascendMasteryText.text = is100
+                            ? LocalizationManager.Get("hud.mastery_100_seal")
+                            : LocalizationManager.Format("hud.mastery_pct", pct);
+                        Color mCol = is100 ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiAccentCyan;
+                        _ascendMasteryText.color = mCol;
+                        _ascendMasteryBorder.color = mCol;
+                    }
+                }
             }
 
             if (_mycorrhizalHudText != null)
@@ -5909,17 +6070,24 @@ namespace Primordia.UI
             var bg = _myOrganismPanel.AddComponent<Image>();
             bg.sprite = _glassPanelSprite;
             bg.type = Image.Type.Sliced;
-            bg.color = new Color(0.02f, 0.05f, 0.075f, 0.78f);
+            bg.color = new Color(0.02f, 0.05f, 0.075f, 0.82f);
+
+            // Encabezado superior: MEJORAS DE ESTA ERA (Temporales)
+            var eraHdr = BindLoc(CreateText("EraUpgradesHeader", _myOrganismPanel.transform, string.Empty,
+                12f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(28f, -8f), new Vector2(820f, 18f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("myorg.section.era_upgrades"));
+            ConfigureFitText(eraHdr, 9.5f, 12f);
 
             // Estudio 3D central en vivo
             var viewerFrame = CreateSciFiPanel("OrgViewerFrame", _myOrganismPanel.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 62f), new Vector2(300f, 300f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 146f), new Vector2(204f, 204f),
                 out Image viewerBorder, pivot: new Vector2(0.5f, 0.5f));
             viewerFrame.GetComponent<Image>().color = new Color(0.015f, 0.045f, 0.075f, 0.98f);
             viewerBorder.color = PrimordiaPalette.UiAccentCyan;
 
             var haloBg = CreateRectImage("ViewerSoftHalo", viewerFrame.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(276f, 276f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(186f, 186f),
                 new Color(0.10f, 0.80f, 0.88f, 0.14f), _softOrbSprite);
             haloBg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
 
@@ -5929,8 +6097,8 @@ namespace Primordia.UI
             var rawRt = rawGo.AddComponent<RectTransform>();
             rawRt.anchorMin = Vector2.zero;
             rawRt.anchorMax = Vector2.one;
-            rawRt.offsetMin = new Vector2(8f, 8f);
-            rawRt.offsetMax = new Vector2(-8f, -8f);
+            rawRt.offsetMin = new Vector2(6f, 6f);
+            rawRt.offsetMax = new Vector2(-6f, -6f);
             _orgPreviewRawImage = rawGo.AddComponent<RawImage>();
             _orgPreviewRawImage.texture = _orgPreviewRt;
             _orgPreviewRawImage.color = Color.white;
@@ -5943,18 +6111,18 @@ namespace Primordia.UI
             };
 
             _myOrgSpeciesText = CreateText("OrgSpeciesLabel", _myOrganismPanel.transform, string.Empty,
-                16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(0f, -108f), new Vector2(540f, 26f), TextAlignmentOptions.Center,
+                14f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(0f, 26f), new Vector2(540f, 20f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             _myOrgSpeciesText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            ConfigureFitText(_myOrgSpeciesText, 11.5f, 16f);
+            ConfigureFitText(_myOrgSpeciesText, 10.5f, 14f);
 
             _myOrgLevelText = CreateText("OrgContinuousLevel", _myOrganismPanel.transform, string.Empty,
-                13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -134f), new Vector2(460f, 22f), TextAlignmentOptions.Center,
+                11.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, 6f), new Vector2(460f, 18f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             _myOrgLevelText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            ConfigureFitText(_myOrgLevelText, 10f, 13f);
+            ConfigureFitText(_myOrgLevelText, 9f, 11.5f);
 
             // Mapa radial de 6 ramas pasivas (3 a izquierda, 3 a derecha) conectadas por filamentos al visor central
             _myOrgBranchNodes.Clear();
@@ -5969,41 +6137,41 @@ namespace Primordia.UI
             };
             Vector2[] nodePositions =
             {
-                new Vector2(-362f, 166f),
-                new Vector2(-384f, 44f),
-                new Vector2(-362f, -78f),
-                new Vector2(362f, 166f),
-                new Vector2(384f, 44f),
-                new Vector2(362f, -78f)
+                new Vector2(-366f, 224f),
+                new Vector2(-384f, 136f),
+                new Vector2(-366f, 48f),
+                new Vector2(366f, 224f),
+                new Vector2(384f, 136f),
+                new Vector2(366f, 48f)
             };
 
-            Vector2 centerHub = new Vector2(0f, 52f);
+            Vector2 centerHub = new Vector2(0f, 146f);
             for (int i = 0; i < orderedBranches.Length; i++)
             {
                 Vector2 nPos = nodePositions[i];
                 Vector2 dir = nPos - centerHub;
-                float len = Mathf.Max(40f, dir.magnitude - 165f);
+                float len = Mathf.Max(40f, dir.magnitude - 135f);
                 float angDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
                 var lineImg = CreateRectImage($"FilamentConn_{i}", _myOrganismPanel.transform,
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    Vector2.Lerp(centerHub, nPos, 0.52f), new Vector2(len, 3f),
+                    Vector2.Lerp(centerHub, nPos, 0.52f), new Vector2(len, 2.5f),
                     new Color(0.18f, 0.85f, 0.78f, 0.30f), _accentHorizSprite);
                 lineImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
                 lineImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angDeg);
 
                 var cardGo = CreateSciFiPanel($"OrgBranchNode_{i}", _myOrganismPanel.transform,
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), nPos, new Vector2(288f, 102f),
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), nPos, new Vector2(292f, 76f),
                     out Image bBorder, pivot: new Vector2(0.5f, 0.5f));
                 cardGo.GetComponent<Image>().color = new Color(0.03f, 0.075f, 0.11f, 0.94f);
 
-                var bTitle = CreateText("BranchName", cardGo.transform, string.Empty, 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(12f, -8f), new Vector2(204f, 24f), TextAlignmentOptions.Left);
-                ConfigureFitText(bTitle, 9.5f, 13.5f, wrap: false, ellipsis: true);
+                var bTitle = CreateText("BranchName", cardGo.transform, string.Empty, 12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(12f, -6f), new Vector2(204f, 19f), TextAlignmentOptions.Left);
+                ConfigureFitText(bTitle, 9.2f, 12.5f, wrap: false, ellipsis: true);
 
-                var bLvlTag = CreateText("BranchLvlTag", cardGo.transform, "0 / 5", 13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                    new Vector2(-12f, -8f), new Vector2(48f, 24f), TextAlignmentOptions.Right,
+                var bLvlTag = CreateText("BranchLvlTag", cardGo.transform, "0 / 5", 12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                    new Vector2(-12f, -6f), new Vector2(62f, 19f), TextAlignmentOptions.Right,
                     new Vector2(1f, 1f), new Vector2(1f, 1f));
-                ConfigureFitText(bLvlTag, 10.5f, 13f);
+                ConfigureFitText(bLvlTag, 9f, 12f);
                 bLvlTag.rectTransform.pivot = new Vector2(1f, 1f);
 
                 var nodeUi = new MyOrgBranchNodeUI
@@ -6014,45 +6182,131 @@ namespace Primordia.UI
                     levelTagText = bLvlTag
                 };
 
-                // 5 orbes luminosos (X / 5)
                 for (int p = 0; p < EconomyManager.MaxPassiveBranchLevel; p++)
                 {
                     var pipBg = CreateRectImage($"OrbPip_{p}", cardGo.transform,
-                        new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(14f + p * 26f, -38f), new Vector2(18f, 18f),
+                        new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(14f + p * 24f, -29f), new Vector2(14f, 14f),
                         new Color(0.14f, 0.22f, 0.28f, 0.55f), _softOrbSprite);
                     nodeUi.orbFills.Add(pipBg);
                 }
 
-                nodeUi.statText = CreateText("BranchStat", cardGo.transform, "", 13f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
-                    new Vector2(12f, -68f), new Vector2(264f, 24f), TextAlignmentOptions.Left);
-                ConfigureFitText(nodeUi.statText, 10f, 13f);
+                nodeUi.statText = CreateText("BranchStat", cardGo.transform, "", 12f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(12f, -49f), new Vector2(268f, 20f), TextAlignmentOptions.Left);
+                ConfigureFitText(nodeUi.statText, 9.2f, 12f);
 
                 _myOrgBranchNodes.Add(nodeUi);
             }
 
-            // Franja inferior: Habilidades Activas (Impulso [SHIFT] siempre; Vortice [ESPACIO] solo Era II)
+            // Divisor luminoso claro entre Temporales (arriba) y ADN Permanente (abajo)
+            var divider = CreateRectImage("GenomeSectionDivider", _myOrganismPanel.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 220f), new Vector2(1028f, 2.5f),
+                new Color(0.95f, 0.78f, 0.35f, 0.55f), _accentHorizSprite);
+            divider.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+            // Bloque inferior: ADN PERMANENTE (Viaja contigo a todas las Eras)
+            var genomeStrip = CreateSciFiPanel("MyOrgGenomeStrip", _myOrganismPanel.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(1028f, 198f),
+                out Image gStripBorder, pivot: new Vector2(0.5f, 0f));
+            genomeStrip.GetComponent<Image>().color = new Color(0.016f, 0.032f, 0.072f, 0.96f);
+            gStripBorder.color = new Color(0.88f, 0.72f, 0.32f, 0.62f);
+
+            var dnaSecHdr = BindLoc(CreateText("DnaSectionHdr", genomeStrip.transform, string.Empty,
+                12.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(18f, -12f), new Vector2(416f, 22f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("myorg.section.permanent_dna"));
+            ConfigureFitText(dnaSecHdr, 9.5f, 12.5f);
+
+            // Mini doble hélice viva (8 pares de bases pre-alocados)
+            _myOrgMiniHelixPairs.Clear();
+            var miniRoot = new GameObject("MyOrgMiniHelix");
+            miniRoot.transform.SetParent(genomeStrip.transform, false);
+            var miniRt = miniRoot.AddComponent<RectTransform>();
+            miniRt.anchorMin = new Vector2(0.5f, 1f);
+            miniRt.anchorMax = new Vector2(0.5f, 1f);
+            miniRt.pivot = new Vector2(0.5f, 0.5f);
+            miniRt.anchoredPosition = new Vector2(0f, -26f);
+            miniRt.sizeDelta = new Vector2(180f, 34f);
+            for (int p = 0; p < 8; p++)
+            {
+                _myOrgMiniHelixPairs.Add(CreateHelixPairUI(miniRoot.transform, $"MiniPair_{p}", 6.5f, 2.0f));
+            }
+
+            _myOrgDominantLineageText = CreateText("DomLineage", genomeStrip.transform, string.Empty,
+                12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(-18f, -9f), new Vector2(360f, 20f), TextAlignmentOptions.Right,
+                new Vector2(1f, 1f), new Vector2(1f, 1f));
+            _myOrgDominantLineageText.rectTransform.pivot = new Vector2(1f, 1f);
+            ConfigureFitText(_myOrgDominantLineageText, 9.2f, 12f);
+
+            _myOrgDestinyLineText = CreateText("DomDestiny", genomeStrip.transform, string.Empty,
+                10.5f, FontStyles.Italic, PrimordiaPalette.UiTextSecondary,
+                new Vector2(-18f, -28f), new Vector2(360f, 18f), TextAlignmentOptions.Right,
+                new Vector2(1f, 1f), new Vector2(1f, 1f));
+            _myOrgDestinyLineText.rectTransform.pivot = new Vector2(1f, 1f);
+            ConfigureFitText(_myOrgDestinyLineText, 8.8f, 10.5f);
+
+            // Columna Izquierda: 3 Barras de Progreso de Vía (por destino, cero "Afinidad")
+            CreateAffinityBar(genomeStrip.transform, "Sym", new Vector2(18f, -66f), EvolutionBranch.Symbiotic, out _myOrgSymLabel, out _myOrgSymFill);
+            CreateAffinityBar(genomeStrip.transform, "Sei", new Vector2(18f, -104f), EvolutionBranch.Seismic, out _myOrgSeiLabel, out _myOrgSeiFill);
+            CreateAffinityBar(genomeStrip.transform, "Rad", new Vector2(18f, -142f), EvolutionBranch.TechRadioactive, out _myOrgRadLabel, out _myOrgRadFill);
+
+            // Columna Central: Rasgos Permanentes equipados
+            var ksHdr = BindLoc(CreateText("KeystonesHdr", genomeStrip.transform, string.Empty,
+                12f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(378f, -62f), new Vector2(336f, 20f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("myorg.genome.keystones_header"));
+            ConfigureFitText(ksHdr, 9.5f, 12f);
+            _myOrgKeystonesListText = CreateText("KeystonesList", genomeStrip.transform, string.Empty,
+                12f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(378f, -86f), new Vector2(336f, 96f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_myOrgKeystonesListText, 9.5f, 12f, wrap: true);
+
+            // Columna Derecha: Sellos de Maestría I/II/III + 4º Linaje Secreto
+            var sealsHdr = BindLoc(CreateText("SealsHdr", genomeStrip.transform, string.Empty,
+                12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(732f, -62f), new Vector2(278f, 20f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("myorg.genome.seals_header"));
+            ConfigureFitText(sealsHdr, 9.5f, 12f);
+            for (int s = 0; s < 3; s++)
+            {
+                var badge = CreateSciFiPanel($"SealBadge_{s}", genomeStrip.transform,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f),
+                    new Vector2(732f, -88f - s * 28f), new Vector2(278f, 24f),
+                    out _myOrgSealBorders[s], pivot: new Vector2(0f, 1f));
+                badge.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.12f, 0.92f);
+                _myOrgSealTexts[s] = CreateText($"SealLbl_{s}", badge.transform, string.Empty,
+                    11f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                    Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+                ConfigureFitText(_myOrgSealTexts[s], 8.8f, 11f);
+            }
+            _myOrgSecretLineageText = CreateText("SecretLineage", genomeStrip.transform, string.Empty,
+                11.5f, FontStyles.Bold, PrimordiaPalette.Hex("#B47CFF"),
+                new Vector2(732f, -172f), new Vector2(278f, 20f), TextAlignmentOptions.Center);
+            ConfigureFitText(_myOrgSecretLineageText, 9f, 11.5f);
+
+            // Habilidades Activas de esta Era (encima del divisor, y = 232..300)
             _myOrgDashCard = CreateSciFiPanel("MyOrgDashCard", _myOrganismPanel.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-248f, 16f), new Vector2(468f, 84f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-248f, 232f), new Vector2(468f, 68f),
                 out _myOrgDashBorder, pivot: new Vector2(0.5f, 0f));
             _myOrgDashBorder.color = PrimordiaPalette.UiAccentEmerald;
             _myOrgDashTitle = CreateText("DashTitle", _myOrgDashCard.transform, string.Empty,
-                13.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                12.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
             _myOrgDashTitle.rectTransform.pivot = new Vector2(0.5f, 1f);
-            SetEdgeOffsets(_myOrgDashTitle.rectTransform, 12f, -30f, -12f, -8f);
-            ConfigureFitText(_myOrgDashTitle, 9.2f, 13.5f);
+            SetEdgeOffsets(_myOrgDashTitle.rectTransform, 12f, -24f, -12f, -6f);
+            ConfigureFitText(_myOrgDashTitle, 9f, 12.5f);
             _myOrgDashStat = CreateText("DashStat", _myOrgDashCard.transform, string.Empty,
-                12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                11.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
             _myOrgDashStat.rectTransform.pivot = new Vector2(0.5f, 1f);
-            SetEdgeOffsets(_myOrgDashStat.rectTransform, 12f, -54f, -12f, -32f);
-            ConfigureFitText(_myOrgDashStat, 9.2f, 12.5f);
+            SetEdgeOffsets(_myOrgDashStat.rectTransform, 12f, -46f, -12f, -26f);
+            ConfigureFitText(_myOrgDashStat, 9f, 11.5f);
             var dashTrack = CreateRectImage("DashTrack", _myOrgDashCard.transform,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-28f, 8f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 10f), new Vector2(-28f, 7f),
                 new Color(0.05f, 0.13f, 0.16f, 0.95f), _solidSprite);
-            dashTrack.rectTransform.anchoredPosition = new Vector2(0f, 12f);
-            dashTrack.rectTransform.offsetMin = new Vector2(14f, 12f);
-            dashTrack.rectTransform.offsetMax = new Vector2(-14f, 20f);
+            dashTrack.rectTransform.anchoredPosition = new Vector2(0f, 10f);
+            dashTrack.rectTransform.offsetMin = new Vector2(14f, 10f);
+            dashTrack.rectTransform.offsetMax = new Vector2(-14f, 17f);
             _myOrgDashFill = CreateRectImage("DashFill", dashTrack.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
                 PrimordiaPalette.UiAccentEmerald, _solidSprite);
@@ -6060,26 +6314,26 @@ namespace Primordia.UI
             _myOrgDashFill.fillMethod = Image.FillMethod.Horizontal;
 
             _myOrgVortexCard = CreateSciFiPanel("MyOrgVortexCard", _myOrganismPanel.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(248f, 16f), new Vector2(468f, 84f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(248f, 232f), new Vector2(468f, 68f),
                 out _myOrgVortexBorder, pivot: new Vector2(0.5f, 0f));
             _myOrgVortexBorder.color = PrimordiaPalette.MedusaMagenta;
             _myOrgVortexTitle = CreateText("VortexTitle", _myOrgVortexCard.transform, string.Empty,
-                13.5f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
+                12.5f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
             _myOrgVortexTitle.rectTransform.pivot = new Vector2(0.5f, 1f);
-            SetEdgeOffsets(_myOrgVortexTitle.rectTransform, 12f, -30f, -12f, -8f);
-            ConfigureFitText(_myOrgVortexTitle, 9.2f, 13.5f);
+            SetEdgeOffsets(_myOrgVortexTitle.rectTransform, 12f, -24f, -12f, -6f);
+            ConfigureFitText(_myOrgVortexTitle, 9f, 12.5f);
             _myOrgVortexStat = CreateText("VortexStat", _myOrgVortexCard.transform, string.Empty,
-                12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                11.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
             _myOrgVortexStat.rectTransform.pivot = new Vector2(0.5f, 1f);
-            SetEdgeOffsets(_myOrgVortexStat.rectTransform, 12f, -54f, -12f, -32f);
-            ConfigureFitText(_myOrgVortexStat, 9.2f, 12.5f);
+            SetEdgeOffsets(_myOrgVortexStat.rectTransform, 12f, -46f, -12f, -26f);
+            ConfigureFitText(_myOrgVortexStat, 9f, 11.5f);
             var vTrack = CreateRectImage("VortexTrack", _myOrgVortexCard.transform,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-28f, 8f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 10f), new Vector2(-28f, 7f),
                 new Color(0.11f, 0.05f, 0.16f, 0.95f), _solidSprite);
-            vTrack.rectTransform.offsetMin = new Vector2(14f, 12f);
-            vTrack.rectTransform.offsetMax = new Vector2(-14f, 20f);
+            vTrack.rectTransform.offsetMin = new Vector2(14f, 10f);
+            vTrack.rectTransform.offsetMax = new Vector2(-14f, 17f);
             _myOrgVortexFill = CreateRectImage("VortexFill", vTrack.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
                 PrimordiaPalette.MedusaMagenta, _solidSprite);
@@ -6087,26 +6341,26 @@ namespace Primordia.UI
             _myOrgVortexFill.fillMethod = Image.FillMethod.Horizontal;
 
             _myOrgLeapCard = CreateSciFiPanel("MyOrgLeapCard", _myOrganismPanel.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(332f, 16f), new Vector2(314f, 84f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(332f, 232f), new Vector2(314f, 68f),
                 out _myOrgLeapBorder, pivot: new Vector2(0.5f, 0f));
             _myOrgLeapBorder.color = PrimordiaPalette.Hex("#84CC16");
             _myOrgLeapTitle = CreateText("LeapTitle", _myOrgLeapCard.transform, string.Empty,
-                13.5f, FontStyles.Bold, PrimordiaPalette.Hex("#A3E635"),
+                12.5f, FontStyles.Bold, PrimordiaPalette.Hex("#A3E635"),
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
             _myOrgLeapTitle.rectTransform.pivot = new Vector2(0.5f, 1f);
-            SetEdgeOffsets(_myOrgLeapTitle.rectTransform, 12f, -30f, -12f, -8f);
-            ConfigureFitText(_myOrgLeapTitle, 9.2f, 13.5f);
+            SetEdgeOffsets(_myOrgLeapTitle.rectTransform, 12f, -24f, -12f, -6f);
+            ConfigureFitText(_myOrgLeapTitle, 9f, 12.5f);
             _myOrgLeapStat = CreateText("LeapStat", _myOrgLeapCard.transform, string.Empty,
-                12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                11.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(1f, 1f));
             _myOrgLeapStat.rectTransform.pivot = new Vector2(0.5f, 1f);
-            SetEdgeOffsets(_myOrgLeapStat.rectTransform, 12f, -54f, -12f, -32f);
-            ConfigureFitText(_myOrgLeapStat, 9.2f, 12.5f);
+            SetEdgeOffsets(_myOrgLeapStat.rectTransform, 12f, -46f, -12f, -26f);
+            ConfigureFitText(_myOrgLeapStat, 9f, 11.5f);
             var lTrack = CreateRectImage("LeapTrack", _myOrgLeapCard.transform,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-24f, 8f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 10f), new Vector2(-24f, 7f),
                 new Color(0.08f, 0.14f, 0.05f, 0.95f), _solidSprite);
-            lTrack.rectTransform.offsetMin = new Vector2(12f, 12f);
-            lTrack.rectTransform.offsetMax = new Vector2(-12f, 20f);
+            lTrack.rectTransform.offsetMin = new Vector2(12f, 10f);
+            lTrack.rectTransform.offsetMax = new Vector2(-12f, 17f);
             _myOrgLeapFill = CreateRectImage("LeapFill", lTrack.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
                 PrimordiaPalette.Hex("#84CC16"), _solidSprite);
@@ -6188,26 +6442,26 @@ namespace Primordia.UI
                     var dRt = _myOrgDashCard.GetComponent<RectTransform>();
                     var vRt = _myOrgVortexCard.GetComponent<RectTransform>();
                     var lRt = _myOrgLeapCard.GetComponent<RectTransform>();
-                    dRt.anchoredPosition = new Vector2(-332f, 16f);
-                    dRt.sizeDelta = new Vector2(314f, 84f);
-                    vRt.anchoredPosition = new Vector2(0f, 16f);
-                    vRt.sizeDelta = new Vector2(314f, 84f);
-                    lRt.anchoredPosition = new Vector2(332f, 16f);
-                    lRt.sizeDelta = new Vector2(314f, 84f);
+                    dRt.anchoredPosition = new Vector2(-332f, 232f);
+                    dRt.sizeDelta = new Vector2(314f, 68f);
+                    vRt.anchoredPosition = new Vector2(0f, 232f);
+                    vRt.sizeDelta = new Vector2(314f, 68f);
+                    lRt.anchoredPosition = new Vector2(332f, 232f);
+                    lRt.sizeDelta = new Vector2(314f, 68f);
                 }
                 else
                 {
                     if (_myOrgDashCard != null)
                     {
                         var dRt = _myOrgDashCard.GetComponent<RectTransform>();
-                        dRt.anchoredPosition = showVortex ? new Vector2(-248f, 16f) : new Vector2(0f, 16f);
-                        dRt.sizeDelta = new Vector2(468f, 84f);
+                        dRt.anchoredPosition = showVortex ? new Vector2(-248f, 232f) : new Vector2(0f, 232f);
+                        dRt.sizeDelta = new Vector2(468f, 68f);
                     }
                     if (_myOrgVortexCard != null && showVortex)
                     {
                         var vRt = _myOrgVortexCard.GetComponent<RectTransform>();
-                        vRt.anchoredPosition = new Vector2(248f, 16f);
-                        vRt.sizeDelta = new Vector2(468f, 84f);
+                        vRt.anchoredPosition = new Vector2(248f, 232f);
+                        vRt.sizeDelta = new Vector2(468f, 68f);
                     }
                 }
 
@@ -6266,9 +6520,619 @@ namespace Primordia.UI
                     if (_myOrgLeapFill != null)
                         _myOrgLeapFill.fillAmount = lLvl / (float)EconomyManager.MaxAbilityLevel;
                 }
+
+                // Actualizar franja de ADN Permanente (Vía Dominante, Destino, Barras por destino, Rasgos y Sellos 100%)
+                if (_myOrgDominantLineageText != null)
+                {
+                    EvolutionBranch dom = eco.DominantBranch;
+                    string domName = GetPathShortName(dom);
+                    _myOrgDominantLineageText.text = LocalizationManager.Format("myorg.genome.dominant_path", domName);
+                    _myOrgDominantLineageText.color = EconomyManager.GetBranchAccentColor(dom);
+                }
+                if (_myOrgDestinyLineText != null)
+                {
+                    EvolutionBranch dom = eco.DominantBranch;
+                    _myOrgDestinyLineText.text = dom == EvolutionBranch.None
+                        ? string.Empty
+                        : GetPathDestinyText(dom);
+                }
+                UpdateAffinityBar(_myOrgSymLabel, _myOrgSymFill, "myorg.genome.path_sym", eco.SymbioticAffinity);
+                UpdateAffinityBar(_myOrgSeiLabel, _myOrgSeiFill, "myorg.genome.path_sei", eco.SeismicAffinity);
+                UpdateAffinityBar(_myOrgRadLabel, _myOrgRadFill, "myorg.genome.path_rad", eco.TechRadAffinity);
+
+                if (_myOrgKeystonesListText != null)
+                {
+                    IReadOnlyList<string> ks = eco.UnlockedKeystones;
+                    if (ks == null || ks.Count == 0)
+                    {
+                        _myOrgKeystonesListText.text = LocalizationManager.Get("myorg.genome.keystones_empty");
+                        _myOrgKeystonesListText.color = PrimordiaPalette.UiTextSecondary;
+                    }
+                    else
+                    {
+                        var sb = new System.Text.StringBuilder();
+                        for (int k = 0; k < ks.Count; k++)
+                        {
+                            KeystoneDefinition kd = EconomyManager.FindKeystone(ks[k]);
+                            if (kd == null) continue;
+                            string hex = ColorUtility.ToHtmlStringRGB(kd.AccentColor);
+                            if (sb.Length > 0) sb.Append("  ·  ");
+                            sb.Append($"<color=#{hex}><b>{LocalizationManager.Get(kd.TitleKey)}</b></color>");
+                        }
+                        _myOrgKeystonesListText.text = sb.ToString();
+                        _myOrgKeystonesListText.color = Color.white;
+                    }
+                }
+
+                bool[] seals = { eco.Era1Mastery100, eco.Era2Mastery100, eco.Era3Mastery100 };
+                string[] sealKeys = { "seal.1.name", "seal.2.name", "seal.3.name" };
+                string[] numerals = { "I", "II", "III" };
+                for (int s = 0; s < 3; s++)
+                {
+                    if (_myOrgSealTexts[s] == null || _myOrgSealBorders[s] == null) continue;
+                    bool got = seals[s];
+                    _myOrgSealTexts[s].text = got
+                        ? $"{numerals[s]} · {LocalizationManager.Get(sealKeys[s])}"
+                        : LocalizationManager.Format("myorg.genome.seal_locked", numerals[s]);
+                    _myOrgSealTexts[s].color = got ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiTextSecondary;
+                    _myOrgSealBorders[s].color = got ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiBorderMuted;
+                }
+                if (_myOrgSecretLineageText != null)
+                {
+                    bool apex = eco.ApexFlightUnlocked;
+                    _myOrgSecretLineageText.text = LocalizationManager.Get(apex ? "myorg.genome.secret_unlocked" : "myorg.genome.secret_locked");
+                    _myOrgSecretLineageText.color = apex ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.Hex("#9B8BBF");
+                }
             }
 
             SyncOrgPreviewSubject(eco);
+        }
+
+        private void CreateAffinityBar(Transform parent, string suffix, Vector2 pos, EvolutionBranch branch, out TextMeshProUGUI label, out Image fill)
+        {
+            Color col = EconomyManager.GetBranchAccentColor(branch);
+            label = CreateText($"PathLabel_{suffix}", parent, string.Empty, 10.5f, FontStyles.Bold, col,
+                pos, new Vector2(180f, 18f), TextAlignmentOptions.Left);
+            ConfigureFitText(label, 8.5f, 10.5f, wrap: false, ellipsis: true);
+            var track = CreateRectImage($"PathTrack_{suffix}", parent,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(pos.x + 184f, pos.y - 4f), new Vector2(150f, 10f),
+                new Color(0.05f, 0.10f, 0.14f, 0.95f), _solidSprite);
+            fill = CreateRectImage($"PathFill_{suffix}", track.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, col, _solidSprite);
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+        }
+
+        private static void UpdateAffinityBar(TextMeshProUGUI label, Image fill, string locKey, int affValue)
+        {
+            if (label != null) label.text = LocalizationManager.Get(locKey);
+            if (fill != null) fill.fillAmount = Mathf.Clamp01(affValue / 6f);
+        }
+
+        private static string GetPathShortName(EvolutionBranch branch)
+        {
+            return branch switch
+            {
+                EvolutionBranch.Symbiotic => LocalizationManager.Get("keystone.path.symbiotic"),
+                EvolutionBranch.Seismic => LocalizationManager.Get("keystone.path.seismic"),
+                EvolutionBranch.TechRadioactive => LocalizationManager.Get("keystone.path.techrad"),
+                EvolutionBranch.ApexAerial => LocalizationManager.Get("keystone.path.apex"),
+                _ => LocalizationManager.Get("keystone.path.base")
+            };
+        }
+
+        private static string GetPathDestinyText(EvolutionBranch branch)
+        {
+            return branch switch
+            {
+                EvolutionBranch.Symbiotic => LocalizationManager.Get("keystone.dest.symbiotic"),
+                EvolutionBranch.Seismic => LocalizationManager.Get("keystone.dest.seismic"),
+                EvolutionBranch.TechRadioactive => LocalizationManager.Get("keystone.dest.techrad"),
+                EvolutionBranch.ApexAerial => LocalizationManager.Get("keystone.dest.apex"),
+                _ => string.Empty
+            };
+        }
+
+        private DnaBasePairUI CreateHelixPairUI(Transform parent, string name, float nodeSize, float connWidth)
+        {
+            var connImg = CreateRectImage($"{name}_Conn", parent,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(connWidth, 12f),
+                new Color(1f, 1f, 1f, 0.35f), _solidSprite);
+            connImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            connImg.raycastTarget = false;
+
+            Sprite dotSprite = _circleDiscSprite != null ? _circleDiscSprite : _solidSprite;
+            var nodeAImg = CreateRectImage($"{name}_A", parent,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(nodeSize, nodeSize),
+                Color.white, dotSprite);
+            nodeAImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            nodeAImg.raycastTarget = false;
+
+            var nodeBImg = CreateRectImage($"{name}_B", parent,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(nodeSize, nodeSize),
+                Color.white, dotSprite);
+            nodeBImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            nodeBImg.raycastTarget = false;
+
+            return new DnaBasePairUI
+            {
+                connectorRt = connImg.rectTransform,
+                connectorImg = connImg,
+                nodeARt = nodeAImg.rectTransform,
+                nodeAImg = nodeAImg,
+                nodeBRt = nodeBImg.rectTransform,
+                nodeBImg = nodeBImg
+            };
+        }
+
+        private void BuildKeystoneChoiceScreen(Transform parent)
+        {
+            _keystoneChoiceScreen = CreateFullscreenLayer("KeystoneChoiceScreen", parent);
+            var dim = _keystoneChoiceScreen.AddComponent<Image>();
+            dim.sprite = _solidSprite;
+            dim.color = new Color(0.008f, 0.016f, 0.036f, 0.90f);
+
+            var modal = CreateSciFiPanel("KeystoneChoiceModal", _keystoneChoiceScreen.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060f, 496f),
+                out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
+            modal.GetComponent<Image>().color = new Color(0.016f, 0.031f, 0.078f, 0.98f);
+            modalBorder.color = new Color(0.45f, 0.85f, 0.96f, 0.72f);
+
+            // Franja superior luminosa / iridiscente
+            _keystoneTopStripImg = CreateRectImage("KeystoneTopStrip", modal.transform,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -2f), new Vector2(0f, 5f),
+                new Color(0.28f, 0.88f, 0.95f, 0.95f), _accentHorizSprite != null ? _accentHorizSprite : _solidSprite);
+            _keystoneTopStripImg.rectTransform.pivot = new Vector2(0.5f, 1f);
+            _keystoneTopStripImg.raycastTarget = false;
+
+            // Grupo de cabecera (se atenúa al iniciar la animación de reescritura de ADN)
+            var headerGo = new GameObject("KeystoneHeaderGroup", typeof(RectTransform), typeof(CanvasGroup));
+            headerGo.transform.SetParent(modal.transform, false);
+            var headerRt = headerGo.GetComponent<RectTransform>();
+            headerRt.anchorMin = new Vector2(0f, 1f);
+            headerRt.anchorMax = new Vector2(1f, 1f);
+            headerRt.pivot = new Vector2(0.5f, 1f);
+            headerRt.anchoredPosition = new Vector2(0f, -14f);
+            headerRt.sizeDelta = new Vector2(0f, 102f);
+            _keystoneHeaderGroup = headerGo.GetComponent<CanvasGroup>();
+
+            var title = BindLoc(CreateText("KeystoneTitle", headerGo.transform, string.Empty,
+                28f, FontStyles.Bold, Color.white,
+                new Vector2(0f, -2f), new Vector2(780f, 36f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("keystone.modal.title"));
+            title.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(title, 20f, 28f);
+
+            var badgeBg = CreateRectImage("KeystonePermBadgeBg", headerGo.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -42f), new Vector2(450f, 30f),
+                new Color(0.08f, 0.24f, 0.28f, 0.95f), _solidSprite);
+            badgeBg.rectTransform.pivot = new Vector2(0.5f, 1f);
+            // Borde completo de 4 lados para evitar cualquier recorte inferior del sprite sliced
+            Color goldBorder = PrimordiaPalette.AnomalocarisGold;
+            var bTop = CreateRectImage("BadgeBorderTop", badgeBg.transform,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 1.5f), goldBorder, _solidSprite);
+            bTop.rectTransform.pivot = new Vector2(0.5f, 1f); bTop.raycastTarget = false;
+            var bBot = CreateRectImage("BadgeBorderBot", badgeBg.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1.5f), goldBorder, _solidSprite);
+            bBot.rectTransform.pivot = new Vector2(0.5f, 0f); bBot.raycastTarget = false;
+            var bLeft = CreateRectImage("BadgeBorderLeft", badgeBg.transform,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(1.5f, 0f), goldBorder, _solidSprite);
+            bLeft.rectTransform.pivot = new Vector2(0f, 0.5f); bLeft.raycastTarget = false;
+            var bRight = CreateRectImage("BadgeBorderRight", badgeBg.transform,
+                new Vector2(1f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(1.5f, 0f), goldBorder, _solidSprite);
+            bRight.rectTransform.pivot = new Vector2(1f, 0.5f); bRight.raycastTarget = false;
+
+            var badgeTxt = BindLoc(CreateText("KeystonePermBadgeTxt", badgeBg.transform, string.Empty,
+                11.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
+                () => LocalizationManager.Get("keystone.modal.permanent_badge"));
+            SetEdgeOffsets(badgeTxt.rectTransform, 10f, 3f, -10f, -3f);
+            ConfigureFitText(badgeTxt, 9f, 11.5f, wrap: false);
+
+            var sub = BindLoc(CreateText("KeystoneSub", headerGo.transform, string.Empty,
+                13f, FontStyles.Normal, new Color(0.76f, 0.89f, 0.96f, 0.94f),
+                new Vector2(0f, -78f), new Vector2(980f, 22f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("keystone.modal.subtitle"));
+            sub.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(sub, 10f, 13f, wrap: false, ellipsis: true);
+
+            _keystoneCards.Clear();
+            float[] xOffsets = { -340f, 0f, 340f };
+            for (int i = 0; i < 3; i++)
+            {
+                var cardGo = CreateSciFiPanel($"KeystoneCard_{i}", modal.transform,
+                    new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                    new Vector2(xOffsets[i], -124f), new Vector2(318f, 336f),
+                    out Image cBorder, pivot: new Vector2(0.5f, 1f));
+                cardGo.GetComponent<Image>().color = new Color(0.024f, 0.052f, 0.098f, 0.97f);
+                var cg = cardGo.AddComponent<CanvasGroup>();
+
+                var btn = cardGo.AddComponent<Button>();
+                var colors = btn.colors;
+                colors.normalColor = Color.white;
+                colors.highlightedColor = new Color(1.14f, 1.20f, 1.28f, 1f);
+                colors.pressedColor = new Color(0.86f, 0.92f, 1f, 1f);
+                btn.colors = colors;
+                int captured = i;
+                btn.onClick.AddListener(() => SelectKeystoneCard(captured));
+
+                // Encabezado coloreado de la vía + destino evolutivo (sin insignias [1..3])
+                var headerBand = CreateRectImage("CardHeaderBand", cardGo.transform,
+                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -2f), new Vector2(-4f, 52f),
+                    new Color(0.10f, 0.24f, 0.30f, 0.48f), _solidSprite);
+                headerBand.rectTransform.pivot = new Vector2(0.5f, 1f);
+                headerBand.raycastTarget = false;
+
+                var branchTag = CreateText("BranchTag", headerBand.transform, string.Empty, 12.5f, FontStyles.Bold, Color.white,
+                    new Vector2(14f, -6f), new Vector2(290f, 22f), TextAlignmentOptions.Center);
+                ConfigureFitText(branchTag, 9.5f, 12.5f, wrap: false, ellipsis: true);
+
+                var destinyTxt = CreateText("DestinyTag", headerBand.transform, string.Empty, 10.5f, FontStyles.Italic, new Color(0.86f, 0.92f, 0.97f, 0.92f),
+                    new Vector2(14f, -29f), new Vector2(290f, 18f), TextAlignmentOptions.Center);
+                ConfigureFitText(destinyTxt, 8.5f, 10.5f, wrap: false, ellipsis: true);
+
+                var kTitle = CreateText("KsTitle", cardGo.transform, string.Empty, 20.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(16f, -64f), new Vector2(286f, 46f), TextAlignmentOptions.Center);
+                ConfigureFitText(kTitle, 14f, 20.5f, wrap: true);
+
+                var kDesc = CreateText("KsDesc", cardGo.transform, string.Empty, 14.5f, FontStyles.Normal, new Color(0.84f, 0.91f, 0.96f, 0.95f),
+                    new Vector2(18f, -122f), new Vector2(282f, 118f), TextAlignmentOptions.TopLeft);
+                ConfigureFitText(kDesc, 11.5f, 14.5f, wrap: true);
+
+                // Puntos de progreso visual de vía (6 puntos, sin palabra "Afinidad")
+                var cardUi = new KeystoneCardUI
+                {
+                    go = cardGo,
+                    rt = cardGo.GetComponent<RectTransform>(),
+                    canvasGroup = cg,
+                    borderImage = cBorder,
+                    headerBgImage = headerBand,
+                    keyBadgeText = null,
+                    branchTagText = branchTag,
+                    destinyText = destinyTxt,
+                    titleText = kTitle,
+                    powerHeaderText = null,
+                    descText = kDesc,
+                    keptTagText = null
+                };
+
+                Sprite dotSprite = _circleDiscSprite != null ? _circleDiscSprite : _solidSprite;
+                float dotsStartX = -50f;
+                for (int d = 0; d < 6; d++)
+                {
+                    var dotImg = CreateRectImage($"PathDot_{d}", cardGo.transform,
+                        new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                        new Vector2(dotsStartX + d * 20f, 68f), new Vector2(11f, 11f),
+                        new Color(0.18f, 0.28f, 0.34f, 0.85f), dotSprite);
+                    dotImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                    dotImg.raycastTarget = false;
+                    cardUi.pathDots[d] = dotImg;
+                }
+
+                var pickHint = CreateRectImage("PickHintBg", cardGo.transform,
+                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(252f, 34f),
+                    new Color(0.08f, 0.22f, 0.29f, 0.95f), _glassPanelSprite);
+                pickHint.type = Image.Type.Sliced;
+                pickHint.rectTransform.pivot = new Vector2(0.5f, 0f);
+                var pickLbl = BindLoc(CreateText("PickLbl", pickHint.transform, string.Empty, 13.5f, FontStyles.Bold, Color.white,
+                    Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
+                    () => LocalizationManager.Get("keystone.modal.pick_hint"));
+                ConfigureFitText(pickLbl, 10.5f, 13.5f);
+
+                _keystoneCards.Add(cardUi);
+            }
+
+            // Capa pre-alocada de animación de reescritura de ADN (0 GC por frame, unscaledDeltaTime)
+            _dnaAnimRootObj = new GameObject("DnaMutationAnimOverlay", typeof(RectTransform), typeof(CanvasGroup));
+            _dnaAnimRootObj.transform.SetParent(modal.transform, false);
+            var animRt = _dnaAnimRootObj.GetComponent<RectTransform>();
+            animRt.anchorMin = Vector2.zero;
+            animRt.anchorMax = Vector2.one;
+            animRt.offsetMin = Vector2.zero;
+            animRt.offsetMax = Vector2.zero;
+            _dnaAnimCanvasGroup = _dnaAnimRootObj.GetComponent<CanvasGroup>();
+            _dnaAnimCanvasGroup.alpha = 0f;
+
+            var helixContainer = new GameObject("DnaHelix16", typeof(RectTransform));
+            helixContainer.transform.SetParent(_dnaAnimRootObj.transform, false);
+            var helixRt = helixContainer.GetComponent<RectTransform>();
+            helixRt.anchorMin = new Vector2(0.5f, 0.5f);
+            helixRt.anchorMax = new Vector2(0.5f, 0.5f);
+            helixRt.pivot = new Vector2(0.5f, 0.5f);
+            helixRt.anchoredPosition = new Vector2(0f, 22f);
+            helixRt.sizeDelta = new Vector2(760f, 128f);
+
+            _dnaHelixPairs.Clear();
+            for (int p = 0; p < 16; p++)
+            {
+                _dnaHelixPairs.Add(CreateHelixPairUI(helixContainer.transform, $"HelixPair_{p}", 16f, 3.2f));
+            }
+
+            _dnaAnimTransitionText = CreateText("DnaAnimTransition", _dnaAnimRootObj.transform, string.Empty,
+                21f, FontStyles.Bold, Color.white,
+                new Vector2(0f, -84f), new Vector2(920f, 32f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _dnaAnimTransitionText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            ConfigureFitText(_dnaAnimTransitionText, 14f, 21f, wrap: false);
+
+            _dnaAnimTraitText = CreateText("DnaAnimTrait", _dnaAnimRootObj.transform, string.Empty,
+                25f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -124f), new Vector2(920f, 36f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _dnaAnimTraitText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            ConfigureFitText(_dnaAnimTraitText, 16f, 25f, wrap: false);
+
+            _dnaAnimFutureText = CreateText("DnaAnimFuture", _dnaAnimRootObj.transform, string.Empty,
+                14.5f, FontStyles.Italic, new Color(0.80f, 0.91f, 0.97f, 0.95f),
+                new Vector2(0f, -162f), new Vector2(900f, 26f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _dnaAnimFutureText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            ConfigureFitText(_dnaAnimFutureText, 11f, 14.5f, wrap: false);
+
+            _dnaAnimSkipHintText = BindLoc(CreateText("DnaAnimSkipHint", _dnaAnimRootObj.transform, string.Empty,
+                11.5f, FontStyles.Normal, new Color(0.66f, 0.80f, 0.88f, 0.72f),
+                new Vector2(0f, 24f), new Vector2(520f, 20f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f)),
+                () => LocalizationManager.Get("keystone.anim.skip_hint"));
+            _dnaAnimSkipHintText.rectTransform.pivot = new Vector2(0.5f, 0f);
+            ConfigureFitText(_dnaAnimSkipHintText, 9.5f, 11.5f, wrap: false);
+
+            var skipBtnGo = new GameObject("DnaAnimSkipCatcher", typeof(RectTransform), typeof(Image), typeof(Button));
+            skipBtnGo.transform.SetParent(_dnaAnimRootObj.transform, false);
+            var skipRt = skipBtnGo.GetComponent<RectTransform>();
+            skipRt.anchorMin = Vector2.zero;
+            skipRt.anchorMax = Vector2.one;
+            skipRt.offsetMin = Vector2.zero;
+            skipRt.offsetMax = Vector2.zero;
+            var skipImg = skipBtnGo.GetComponent<Image>();
+            skipImg.color = new Color(0f, 0f, 0f, 0f);
+            _dnaAnimSkipBtn = skipBtnGo.GetComponent<Button>();
+            _dnaAnimSkipBtn.transition = Selectable.Transition.None;
+            _dnaAnimSkipBtn.onClick.AddListener(TrySkipDnaMutationAnimation);
+
+            _dnaAnimRootObj.SetActive(false);
+            _keystoneChoiceScreen.SetActive(false);
+        }
+
+        private void PopulateKeystoneChoiceModal()
+        {
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null || _keystoneChoiceScreen == null) return;
+
+            _dnaAnimActive = false;
+            _dnaAnimElapsed = 0f;
+            _selectedKeystoneCardIndex = -1;
+            if (_dnaAnimRootObj != null) _dnaAnimRootObj.SetActive(false);
+            if (_keystoneHeaderGroup != null) _keystoneHeaderGroup.alpha = 1f;
+
+            int activeScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : eco.CurrentScaleIndex;
+            List<KeystoneDefinition> choices = eco.GetAvailableKeystoneChoices(activeScale);
+            _currentKeystoneOffers.Clear();
+            _currentKeystoneOffers.AddRange(choices);
+
+            if (_currentKeystoneOffers.Count == 0)
+            {
+                PrimordiaGameController.Instance?.CompleteKeystoneChoice();
+                return;
+            }
+
+            int count = Mathf.Min(_currentKeystoneOffers.Count, _keystoneCards.Count);
+            float[] xLayout = count == 1 ? new[] { 0f } : (count == 2 ? new[] { -172f, 172f } : new[] { -340f, 0f, 340f });
+
+            for (int i = 0; i < _keystoneCards.Count; i++)
+            {
+                KeystoneCardUI ui = _keystoneCards[i];
+                bool show = i < count;
+                ui.go.SetActive(show);
+                if (!show) continue;
+
+                KeystoneDefinition def = _currentKeystoneOffers[i];
+                ui.rt.anchoredPosition = new Vector2(xLayout[i], -124f);
+                if (ui.canvasGroup != null) ui.canvasGroup.alpha = 1f;
+                ui.borderImage.color = def.AccentColor;
+                if (ui.headerBgImage != null)
+                {
+                    Color darkBand = Color.Lerp(new Color(0.02f, 0.04f, 0.08f, 1f), def.AccentColor, 0.24f);
+                    ui.headerBgImage.color = new Color(darkBand.r, darkBand.g, darkBand.b, 0.92f);
+                }
+                if (ui.keyBadgeText != null) ui.keyBadgeText.color = Color.white;
+                ui.branchTagText.text = GetPathShortName(def.Branch);
+                ui.branchTagText.color = Color.Lerp(def.AccentColor, Color.white, 0.58f);
+                if (ui.destinyText != null)
+                    ui.destinyText.text = GetPathDestinyText(def.Branch);
+                ui.titleText.text = LocalizationManager.Get(def.TitleKey).ToUpperInvariant();
+                ui.titleText.color = Color.Lerp(def.AccentColor, Color.white, 0.42f);
+                ui.descText.text = LocalizationManager.Get(def.DescKey);
+
+                int curAff = eco.GetAffinity(def.Branch);
+                int afterAff = Mathf.Clamp(curAff + 2, 0, 6);
+                for (int d = 0; d < ui.pathDots.Length; d++)
+                {
+                    if (ui.pathDots[d] == null) continue;
+                    if (d < curAff)
+                        ui.pathDots[d].color = def.AccentColor;
+                    else if (d < afterAff)
+                        ui.pathDots[d].color = Color.Lerp(def.AccentColor, Color.white, 0.45f);
+                    else
+                        ui.pathDots[d].color = new Color(0.16f, 0.26f, 0.34f, 0.65f);
+                }
+            }
+        }
+
+        public void SelectKeystoneCard(int index)
+        {
+            if (_dnaAnimActive) return;
+            if (index < 0 || index >= _currentKeystoneOffers.Count) return;
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null) return;
+
+            KeystoneDefinition def = _currentKeystoneOffers[index];
+            EvolutionBranch prevBranch = eco.DominantBranch;
+            Color prevColor = prevBranch == EvolutionBranch.None
+                ? new Color(0.60f, 0.86f, 0.91f, 1f)
+                : EconomyManager.GetBranchAccentColor(prevBranch);
+
+            if (!eco.TryUnlockKeystone(def.Id)) return;
+
+            PrimordiaAudio.Instance?.PlayMutationChord();
+            _edgePulseColor = def.AccentColor;
+            _edgePulseTimer = 0.85f;
+
+            _dnaAnimActive = true;
+            _dnaAnimElapsed = 0f;
+            _selectedKeystoneCardIndex = index;
+            _dnaAnimFromColor = prevColor;
+            _dnaAnimToColor = def.AccentColor;
+            _dnaAnimTraitName = LocalizationManager.Get(def.TitleKey).ToUpperInvariant();
+
+            string prevLabel = GetPathShortName(prevBranch);
+            string targetLabel = GetPathShortName(def.Branch);
+            if (_dnaAnimTransitionText != null)
+            {
+                if (prevBranch == def.Branch && prevBranch != EvolutionBranch.None)
+                {
+                    int rank = 0;
+                    IReadOnlyList<string> ks = eco.UnlockedKeystones;
+                    for (int k = 0; k < ks.Count; k++)
+                    {
+                        KeystoneDefinition kd = EconomyManager.FindKeystone(ks[k]);
+                        if (kd != null && kd.Branch == def.Branch) rank++;
+                    }
+                    string roman = rank switch { 1 => "I", 2 => "II", 3 => "III", _ => rank.ToString() };
+                    _dnaAnimTransitionText.text = LocalizationManager.Format("keystone.anim.same_path", targetLabel, roman);
+                }
+                else
+                {
+                    _dnaAnimTransitionText.text = LocalizationManager.Format("keystone.anim.transition", prevLabel, targetLabel);
+                }
+                _dnaAnimTransitionText.color = Color.Lerp(_dnaAnimToColor, Color.white, 0.35f);
+            }
+            if (_dnaAnimTraitText != null)
+            {
+                _dnaAnimTraitText.text = LocalizationManager.Format("keystone.anim.trait_acquired", _dnaAnimTraitName);
+                _dnaAnimTraitText.color = Color.Lerp(_dnaAnimToColor, PrimordiaPalette.AnomalocarisGold, 0.45f);
+            }
+            if (_dnaAnimFutureText != null)
+            {
+                string destRaw = GetPathDestinyText(def.Branch);
+                int colon = destRaw.IndexOf(':');
+                string destClean = colon >= 0 && colon + 1 < destRaw.Length ? destRaw.Substring(colon + 1).Trim() : destRaw;
+                _dnaAnimFutureText.text = LocalizationManager.Format("keystone.anim.future_shift", destClean);
+            }
+            if (_dnaAnimSkipHintText != null) _dnaAnimSkipHintText.alpha = 0f;
+
+            if (_dnaAnimRootObj != null) _dnaAnimRootObj.SetActive(true);
+            if (_dnaAnimCanvasGroup != null) _dnaAnimCanvasGroup.alpha = 0f;
+            UpdateDnaHelixVisuals(0f);
+        }
+
+        private void UpdateDnaHelixVisuals(float elapsed)
+        {
+            int count = _dnaHelixPairs.Count;
+            if (count == 0) return;
+
+            float waveProgress = Mathf.InverseLerp(0.15f, 1.15f, elapsed);
+            float halfWidth = 350f;
+            float phase = elapsed * 3.1f;
+
+            for (int i = 0; i < count; i++)
+            {
+                DnaBasePairUI pair = _dnaHelixPairs[i];
+                float u = count > 1 ? i / (float)(count - 1) : 0.5f;
+                float x = Mathf.Lerp(-halfWidth, halfWidth, u);
+                float angle = u * Mathf.PI * 3.2f + phase;
+                float yA = Mathf.Sin(angle) * 44f;
+                float yB = -yA;
+                float depthA = 0.5f + 0.5f * Mathf.Cos(angle);
+                float depthB = 1f - depthA;
+
+                float rewritten = Mathf.Clamp01((waveProgress - u + 0.08f) / 0.14f);
+                float distToWave = Mathf.Abs(waveProgress - u);
+                float pulse = (waveProgress > 0f && waveProgress < 1.05f)
+                    ? Mathf.Exp(-distToWave * distToWave * 60f)
+                    : 0f;
+
+                Color c = Color.Lerp(_dnaAnimFromColor, _dnaAnimToColor, rewritten);
+                if (pulse > 0.01f) c = Color.Lerp(c, Color.white, pulse * 0.72f);
+
+                float scaleBoost = 1f + pulse * 0.38f;
+                pair.nodeARt.anchoredPosition = new Vector2(x, yA);
+                pair.nodeARt.localScale = Vector3.one * (Mathf.Lerp(0.68f, 1.24f, depthA) * scaleBoost);
+                pair.nodeAImg.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.45f, 1f, depthA));
+
+                pair.nodeBRt.anchoredPosition = new Vector2(x, yB);
+                pair.nodeBRt.localScale = Vector3.one * (Mathf.Lerp(0.68f, 1.24f, depthB) * scaleBoost);
+                pair.nodeBImg.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.45f, 1f, depthB));
+
+                pair.connectorRt.anchoredPosition = new Vector2(x, 0f);
+                pair.connectorRt.sizeDelta = new Vector2(Mathf.Lerp(2.4f, 4.4f, pulse), Mathf.Max(4f, Mathf.Abs(yA - yB)));
+                pair.connectorImg.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.32f, 0.85f, pulse));
+            }
+        }
+
+        private void UpdateDnaMutationAnimation()
+        {
+            if (!_keystoneChoiceScreen || !_keystoneChoiceScreen.activeSelf) return;
+
+            if (_keystoneTopStripImg != null)
+            {
+                float s = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.1f);
+                Color stripBase = _dnaAnimActive ? _dnaAnimToColor : Color.Lerp(new Color(0.24f, 0.86f, 0.94f), PrimordiaPalette.AnomalocarisGold, s);
+                _keystoneTopStripImg.color = stripBase;
+            }
+
+            if (!_dnaAnimActive) return;
+
+            _dnaAnimElapsed += Time.unscaledDeltaTime;
+            float fadeOutCards = 1f - Mathf.Clamp01(_dnaAnimElapsed / 0.22f);
+            for (int i = 0; i < _keystoneCards.Count; i++)
+            {
+                KeystoneCardUI ui = _keystoneCards[i];
+                if (ui.canvasGroup == null || !ui.go.activeSelf) continue;
+                ui.canvasGroup.alpha = i == _selectedKeystoneCardIndex ? Mathf.Max(0f, fadeOutCards * 0.5f) : fadeOutCards;
+            }
+            if (_keystoneHeaderGroup != null)
+                _keystoneHeaderGroup.alpha = Mathf.Lerp(1f, 0.35f, Mathf.Clamp01(_dnaAnimElapsed / 0.24f));
+
+            if (_dnaAnimCanvasGroup != null)
+                _dnaAnimCanvasGroup.alpha = Mathf.InverseLerp(0.06f, 0.28f, _dnaAnimElapsed);
+
+            if (_dnaAnimSkipHintText != null)
+                _dnaAnimSkipHintText.alpha = _dnaAnimElapsed >= DnaAnimSkipThreshold
+                    ? Mathf.Lerp(0f, 0.78f, Mathf.InverseLerp(DnaAnimSkipThreshold, DnaAnimSkipThreshold + 0.22f, _dnaAnimElapsed))
+                    : 0f;
+
+            UpdateDnaHelixVisuals(_dnaAnimElapsed);
+
+            if (_dnaAnimElapsed >= DnaAnimDuration)
+            {
+                FinishDnaMutationAnimation();
+            }
+        }
+
+        public void TrySkipDnaMutationAnimation()
+        {
+            if (!_dnaAnimActive || _dnaAnimElapsed < DnaAnimSkipThreshold) return;
+            FinishDnaMutationAnimation();
+        }
+
+        private void FinishDnaMutationAnimation()
+        {
+            if (!_dnaAnimActive) return;
+            Color echoCol = _dnaAnimToColor;
+            string traitName = _dnaAnimTraitName;
+            _dnaAnimActive = false;
+            _dnaAnimElapsed = 0f;
+            _selectedKeystoneCardIndex = -1;
+            if (_dnaAnimRootObj != null) _dnaAnimRootObj.SetActive(false);
+
+            PrimordiaGameController.Instance?.CompleteKeystoneChoice();
+            PlayerOrganismController.Instance?.TriggerDnaMutationEcho(echoCol);
+            if (!string.IsNullOrEmpty(traitName))
+            {
+                ShowCombatBanner(LocalizationManager.Format("keystone.banner.rewritten", traitName), echoCol);
+            }
+            RefreshAllData();
         }
 
         private static string GetLiveBranchStatLine(EconomyManager eco, UpgradeBranchId id)
@@ -6340,6 +7204,48 @@ namespace Primordia.UI
             rimLight.cullingMask = 1 << OrgPreviewLayer;
         }
 
+        private void UpdateMyOrganismMiniHelix(float unscaledTime, EconomyManager eco)
+        {
+            int count = _myOrgMiniHelixPairs.Count;
+            if (count == 0) return;
+            Color neutral = new Color(0.60f, 0.86f, 0.91f, 0.92f);
+            IReadOnlyList<string> ks = eco != null ? eco.UnlockedKeystones : null;
+            int ksCount = ks != null ? ks.Count : 0;
+            float phase = unscaledTime * 1.45f;
+            float halfW = 80f;
+
+            for (int i = 0; i < count; i++)
+            {
+                DnaBasePairUI pair = _myOrgMiniHelixPairs[i];
+                float u = count > 1 ? i / (float)(count - 1) : 0.5f;
+                float x = Mathf.Lerp(-halfW, halfW, u);
+                float angle = u * Mathf.PI * 2.4f + phase;
+                float yA = Mathf.Sin(angle) * 11f;
+                float yB = -yA;
+                float depthA = 0.5f + 0.5f * Mathf.Cos(angle);
+                float depthB = 1f - depthA;
+
+                Color c = neutral;
+                if (ksCount > 0)
+                {
+                    KeystoneDefinition kd = EconomyManager.FindKeystone(ks[i % ksCount]);
+                    if (kd != null) c = kd.AccentColor;
+                }
+
+                pair.nodeARt.anchoredPosition = new Vector2(x, yA);
+                pair.nodeARt.localScale = Vector3.one * Mathf.Lerp(0.65f, 1.15f, depthA);
+                pair.nodeAImg.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.45f, 1f, depthA));
+
+                pair.nodeBRt.anchoredPosition = new Vector2(x, yB);
+                pair.nodeBRt.localScale = Vector3.one * Mathf.Lerp(0.65f, 1.15f, depthB);
+                pair.nodeBImg.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.45f, 1f, depthB));
+
+                pair.connectorRt.anchoredPosition = new Vector2(x, 0f);
+                pair.connectorRt.sizeDelta = new Vector2(pair.connectorRt.sizeDelta.x, Mathf.Max(2f, Mathf.Abs(yA - yB)));
+                pair.connectorImg.color = new Color(c.r, c.g, c.b, 0.35f);
+            }
+        }
+
         private void SyncOrgPreviewSubject(EconomyManager eco)
         {
             EnsureOrgPreviewStudio();
@@ -6347,7 +7253,10 @@ namespace Primordia.UI
             int curStage = eco != null ? eco.CurrentTaxonomicStage : 0;
 
             if (_orgPreviewSubject != null && _orgPreviewBuiltScale == curScale && _orgPreviewBuiltStage == curStage)
+            {
+                ApplyBranchTintToOrgPreview(_orgPreviewSubject, curScale);
                 return;
+            }
 
             if (_orgPreviewSubject != null)
             {
@@ -6411,6 +7320,7 @@ namespace Primordia.UI
                 if (cloneCols[c] != null) Destroy(cloneCols[c]);
 
             SetLayerRecursive(clone, OrgPreviewLayer);
+            ApplyBranchTintToOrgPreview(clone, curScale);
             _orgPreviewSubject = clone;
             _orgPreviewLocomotion = clone.GetComponentInChildren<ProceduralRigLocomotion>(false);
             if (_orgPreviewLocomotion != null)
@@ -6462,6 +7372,7 @@ namespace Primordia.UI
                 _orgPreviewCamera.enabled = active;
             if (!active) return;
 
+            UpdateMyOrganismMiniHelix(Time.unscaledTime, EconomyManager.Instance);
             SyncOrgPreviewSubject(EconomyManager.Instance);
             if (_orgPreviewPivot == null) return;
 
@@ -6627,15 +7538,26 @@ namespace Primordia.UI
             _eraRevealAb3NoteText.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             var tipsBox = CreateSciFiPanel("TipsBox", modal.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -318f), new Vector2(870f, 132f), out Image tipsBorder, pivot: new Vector2(0.5f, 1f));
+                new Vector2(0f, -314f), new Vector2(870f, 102f), out Image tipsBorder, pivot: new Vector2(0.5f, 1f));
             tipsBox.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.11f, 0.90f);
             tipsBorder.color = PrimordiaPalette.AnomalocarisGold;
-            BindLoc(CreateText("TipsHdr", tipsBox.transform, "", 13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(20f, -12f), new Vector2(830f, 22f), TextAlignmentOptions.Left),
+            BindLoc(CreateText("TipsHdr", tipsBox.transform, "", 13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(20f, -10f), new Vector2(830f, 20f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("ability_reveal.tips_header"));
-            _eraRevealTipsText = CreateText("TipsBody", tipsBox.transform, "", 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(20f, -38f), new Vector2(830f, 84f), TextAlignmentOptions.TopLeft);
-            ConfigureFitText(_eraRevealTipsText, 11f, 13.5f, wrap: true);
+            _eraRevealTipsText = CreateText("TipsBody", tipsBox.transform, "", 12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(20f, -32f), new Vector2(830f, 64f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_eraRevealTipsText, 10.5f, 12.5f, wrap: true);
+
+            _eraRevealAnomalyBannerObj = CreateSciFiPanel("EraRevealAnomalyBanner", modal.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -424f), new Vector2(870f, 34f),
+                out Image anomBorder, pivot: new Vector2(0.5f, 1f));
+            _eraRevealAnomalyBannerObj.GetComponent<Image>().color = new Color(0.16f, 0.11f, 0.02f, 0.94f);
+            anomBorder.color = PrimordiaPalette.AnomalocarisGold;
+            _eraRevealAnomalyText = CreateText("AnomalyText", _eraRevealAnomalyBannerObj.transform, string.Empty,
+                12.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            ConfigureFitText(_eraRevealAnomalyText, 9.5f, 12.5f);
+            _eraRevealAnomalyBannerObj.SetActive(false);
 
             var okBtn = CreateSciFiButton("EraRevealOkBtn", modal.transform, "", 16f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(290f, 46f),
@@ -6670,6 +7592,48 @@ namespace Primordia.UI
                 if (scaleIndex >= 3 && LocalizationManager.HasKey($"{p}.tip3"))
                     tips += $"\n{LocalizationManager.Get($"{p}.tip3")}";
                 _eraRevealTipsText.text = tips;
+            }
+            if (_eraRevealAnomalyBannerObj != null && _eraRevealAnomalyText != null)
+            {
+                EconomyManager eco = EconomyManager.Instance;
+                bool showAnom = false;
+                if (eco != null && scaleIndex == 2 && eco.Era1Mastery100)
+                {
+                    _eraRevealAnomalyText.text = LocalizationManager.Get("seal.1.anomaly");
+                    showAnom = true;
+                }
+                else if (eco != null && scaleIndex == 3 && eco.Era2Mastery100)
+                {
+                    _eraRevealAnomalyText.text = LocalizationManager.Get("seal.2.anomaly");
+                    showAnom = true;
+                }
+                _eraRevealAnomalyBannerObj.SetActive(showAnom);
+            }
+        }
+
+        private static void ApplyBranchTintToOrgPreview(GameObject subject, int curScale)
+        {
+            if (subject == null) return;
+            EconomyManager eco = EconomyManager.Instance;
+            EvolutionBranch branch = eco != null ? eco.DominantBranch : EvolutionBranch.None;
+            if (curScale < 3) return;
+            var mpb = new MaterialPropertyBlock();
+            Renderer[] rends = subject.GetComponentsInChildren<Renderer>(true);
+            if (branch == EvolutionBranch.None)
+            {
+                for (int i = 0; i < rends.Length; i++)
+                    if (rends[i] != null) rends[i].SetPropertyBlock(null);
+                return;
+            }
+            Color col = PlayerOrganismController.GetBranchBaseColor(branch, Time.unscaledTime);
+            Color hdr = new Color(col.r * 2.40f, col.g * 2.40f, col.b * 2.40f, 1f);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                Renderer r = rends[i];
+                if (r == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty("_EmissionColor")) continue;
+                mpb.Clear();
+                mpb.SetColor("_EmissionColor", hdr);
+                r.SetPropertyBlock(mpb);
             }
         }
 

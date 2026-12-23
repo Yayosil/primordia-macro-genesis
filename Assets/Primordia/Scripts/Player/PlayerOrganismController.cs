@@ -168,7 +168,20 @@ namespace Primordia.Player
             return Mathf.Lerp(6.4f, 7.2f, (lvl - 5) / 5f);
         }
 
-        public float CurrentLeapPeakHeightForLevel => GetLeapPeakHeightForLevel(LeapLevel);
+        public float CurrentLeapPeakHeightForLevel
+        {
+            get
+            {
+                float h = GetLeapPeakHeightForLevel(LeapLevel);
+                EconomyManager eco = EconomyManager.Instance;
+                if (eco != null)
+                {
+                    if (eco.Era2Mastery100) h += 0.8f;
+                    if (eco.ApexFlightUnlocked) h += 1.8f;
+                }
+                return h;
+            }
+        }
         private bool _isPerchedOnCap;
         private float _perchedCapY;
         private float _prevWalkSin;
@@ -253,6 +266,44 @@ namespace Primordia.Player
         private MaterialPropertyBlock _auraMpb;
         private MaterialPropertyBlock _cuticleMpb;
         private MaterialPropertyBlock _accentMpb;
+        private MaterialPropertyBlock _branchEmissionMpb;
+        private EvolutionBranch _lastAppliedBranch = (EvolutionBranch)(-1);
+        private bool _lastAppliedHasSeal;
+        public Color LastAppliedEra3BranchEmissionDebug { get; private set; }
+
+        // Eco somático y espiral de ADN al asimilar una mutación permanente
+        private float _dnaEchoTimer;
+        private Color _dnaEchoColor = Color.white;
+        private ParticleSystem _dnaEchoParticles;
+        private Material _dnaEchoMat;
+        public bool IsDnaEchoActiveDebug => _dnaEchoTimer > 0f;
+        public int DnaEchoParticleCountDebug => _dnaEchoParticles != null ? _dnaEchoParticles.particleCount : 0;
+
+        private sealed class CorrosivePocket
+        {
+            public bool active;
+            public Vector3 pos;
+            public float life;
+            public float maxLife;
+            public float tickTimer;
+            public float radius;
+            public GameObject go;
+            public Material mat;
+        }
+        private readonly List<CorrosivePocket> _corrosivePockets = new List<CorrosivePocket>(6);
+        private Transform _corrosivePocketRoot;
+        private readonly Queue<float> _pendingCorrosiveDropTimers = new Queue<float>(4);
+        private float _corrosiveDropElapsed;
+        public int ActiveCorrosivePocketCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _corrosivePockets.Count; i++)
+                    if (_corrosivePockets[i].active) c++;
+                return c;
+            }
+        }
 
         private float _rightPressStartTime;
         private Vector2 _rightPressStartPos;
@@ -386,6 +437,7 @@ namespace Primordia.Player
             _auraMpb = new MaterialPropertyBlock();
             _cuticleMpb = new MaterialPropertyBlock();
             _accentMpb = new MaterialPropertyBlock();
+            _branchEmissionMpb = new MaterialPropertyBlock();
             _haloMpb = new MaterialPropertyBlock();
             _prowMpb = new MaterialPropertyBlock();
             _dashArcMpb = new MaterialPropertyBlock();
@@ -574,13 +626,27 @@ namespace Primordia.Player
             {
                 EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
                 EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlocked;
+                EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForVisuals;
+                EconomyManager.Instance.GenomeUpdated += OnGenomeUpdatedForVisuals;
             }
         }
 
         private void OnDisable()
         {
             if (EconomyManager.Instance != null)
+            {
                 EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
+                EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForVisuals;
+            }
+        }
+
+        private void OnGenomeUpdatedForVisuals()
+        {
+            _lastAppliedBranch = (EvolutionBranch)(-1);
+            int stage = _showcaseStageOverride >= 0
+                ? _showcaseStageOverride
+                : (EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0);
+            ApplyActiveFormRuntimeTints(stage);
         }
 
         private void OnDestroy()
@@ -593,6 +659,11 @@ namespace Primordia.Player
                 if (c.mistMatA != null) Destroy(c.mistMatA);
                 if (c.mistMatB != null) Destroy(c.mistMatB);
             }
+            for (int i = 0; i < _corrosivePockets.Count; i++)
+            {
+                if (_corrosivePockets[i].mat != null) Destroy(_corrosivePockets[i].mat);
+            }
+            if (_dnaEchoMat != null) Destroy(_dnaEchoMat);
             if (_venomParticleMat != null) Destroy(_venomParticleMat);
             if (_venomSmokeMat != null) Destroy(_venomSmokeMat);
             if (_venomCloudTex != null) Destroy(_venomCloudTex);
@@ -690,6 +761,7 @@ namespace Primordia.Player
             for (int f = 0; f < _mossFootprints.Count; f++)
                 if (_mossFootprints[f].tf != null) _mossFootprints[f].tf.gameObject.SetActive(false);
             DeactivateAllVenomClouds();
+            ClearAllCorrosivePockets();
             _currentBankRoll = 0f;
             _currentPitch = 0f;
             _smoothedAngularVel = 0f;
@@ -724,7 +796,10 @@ namespace Primordia.Player
             {
                 EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
                 EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlocked;
+                EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForVisuals;
+                EconomyManager.Instance.GenomeUpdated += OnGenomeUpdatedForVisuals;
             }
+            _lastAppliedBranch = (EvolutionBranch)(-1);
 
             if (_activeScale >= 3)
                 EnsureEra3PbrFormsInstalled();
@@ -954,6 +1029,15 @@ namespace Primordia.Player
                 UpdateLethalOuterZone(dt);
             UpdateSovereignMossFootprints(dt);
             UpdateVenomClouds(dt);
+            UpdateCorrosivePockets(dt);
+            if (_dnaEchoTimer > 0f)
+            {
+                _dnaEchoTimer = Mathf.Max(0f, _dnaEchoTimer - dt);
+                int echoStage = _showcaseStageOverride >= 0
+                    ? _showcaseStageOverride
+                    : (EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0);
+                ApplyActiveFormRuntimeTints(echoStage);
+            }
             if (IsRespawning) return;
             HandleDashInput();
             HandleAbsorptionPulseInput();
@@ -1853,6 +1937,14 @@ namespace Primordia.Player
                 ShockwavePulseEffect.Instance?.SpawnDashFlash(transform.position, _dashDirection, primary, accent, dashLvl);
                 PrimordiaAudio.Instance?.PlayDashWhoosh(dashLvl);
             }
+            if (EconomyManager.Instance != null && EconomyManager.Instance.HasKeystone("ks_rad_corrosive_trail"))
+            {
+                _pendingCorrosiveDropTimers.Clear();
+                _corrosiveDropElapsed = 0f;
+                _pendingCorrosiveDropTimers.Enqueue(0.02f);
+                _pendingCorrosiveDropTimers.Enqueue(0.12f);
+                _pendingCorrosiveDropTimers.Enqueue(0.24f);
+            }
             DashTriggered?.Invoke();
             return true;
         }
@@ -2562,9 +2654,26 @@ namespace Primordia.Player
             endPos.y = GroundYAt(endPos);
 
             int leapLvl = LeapLevel;
-            _activeLeapPeakHeight = GetLeapPeakHeightForLevel(leapLvl);
-            _activeLeapDuration = GetLeapDurationForLevel(leapLvl);
-            _activeLeapAirControl = GetLeapAirControlForLevel(leapLvl);
+            float peakH = GetLeapPeakHeightForLevel(leapLvl);
+            float leapDur = GetLeapDurationForLevel(leapLvl);
+            float airCtrl = GetLeapAirControlForLevel(leapLvl);
+            if (eco != null)
+            {
+                if (eco.Era2Mastery100)
+                {
+                    peakH += 0.8f;
+                    airCtrl *= 1.15f;
+                }
+                if (eco.ApexFlightUnlocked)
+                {
+                    peakH += 1.8f;
+                    leapDur += 0.45f;
+                    airCtrl *= 1.35f;
+                }
+            }
+            _activeLeapPeakHeight = peakH;
+            _activeLeapDuration = leapDur;
+            _activeLeapAirControl = airCtrl;
             _leapStartXZ = new Vector3(transform.position.x, startY, transform.position.z);
             _leapEndXZ = endPos;
             _leapActiveTimer = _activeLeapDuration;
@@ -2729,6 +2838,13 @@ namespace Primordia.Player
                         if (era3Forms[i] != null) era3Forms[i].gameObject.SetActive(_activeScale >= 3 && i == stage);
                 }
                 ApplyActiveFormRuntimeTints(stage);
+            }
+            else if (eco != null)
+            {
+                EvolutionBranch curBr = eco.DominantBranch;
+                bool hasSeal = eco.Era1Mastery100 || eco.Era2Mastery100 || eco.Era3Mastery100;
+                if (curBr != _lastAppliedBranch || hasSeal != _lastAppliedHasSeal || curBr == EvolutionBranch.ApexAerial)
+                    ApplyActiveFormRuntimeTints(stage);
             }
 
             // Escala global con Metabolismo + respiracion idle sutil + rebote suave Metamorfosis / Dash / Squash
@@ -2987,9 +3103,223 @@ namespace Primordia.Player
             }
         }
 
+        public static Color GetBranchBaseColor(EvolutionBranch branch, float time)
+        {
+            return branch switch
+            {
+                EvolutionBranch.Symbiotic => PrimordiaPalette.Hex("#1FE0D4"),
+                EvolutionBranch.Seismic => PrimordiaPalette.Hex("#E88B28"),
+                EvolutionBranch.TechRadioactive => PrimordiaPalette.Hex("#6BFF38"),
+                EvolutionBranch.ApexAerial => Color.Lerp(
+                    PrimordiaPalette.Hex("#38F2E6"),
+                    Color.Lerp(PrimordiaPalette.Hex("#FFD166"), PrimordiaPalette.Hex("#B47CFF"), 0.5f + 0.5f * Mathf.Sin(time * 2.1f)),
+                    0.5f + 0.5f * Mathf.Cos(time * 1.4f)),
+                _ => Color.white
+            };
+        }
+
+        private void ClearAllCorrosivePockets()
+        {
+            _pendingCorrosiveDropTimers.Clear();
+            _corrosiveDropElapsed = 0f;
+            for (int i = 0; i < _corrosivePockets.Count; i++)
+            {
+                _corrosivePockets[i].active = false;
+                if (_corrosivePockets[i].go != null) _corrosivePockets[i].go.SetActive(false);
+            }
+        }
+
+        private void EnsureCorrosivePocketPool()
+        {
+            if (_corrosivePocketRoot != null) return;
+            var rootGo = new GameObject("__CorrosivePocketsRoot");
+            _corrosivePocketRoot = rootGo.transform;
+
+            Shader pUnlit = Shader.Find("Universal Render Pipeline/Unlit");
+            Texture2D tex = CreateVenomCloudSoftTexture(128);
+            var quadTmp = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Mesh qMesh = quadTmp.GetComponent<MeshFilter>().sharedMesh;
+            DestroyImmediate(quadTmp);
+
+            for (int i = 0; i < 6; i++)
+            {
+                var go = new GameObject($"CorrosivePocket_{i}");
+                go.transform.SetParent(_corrosivePocketRoot, false);
+                go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                go.AddComponent<MeshFilter>().sharedMesh = qMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                Material mat = null;
+                if (pUnlit != null)
+                {
+                    mat = new Material(pUnlit) { enableInstancing = true };
+                    mat.SetTexture("_BaseMap", tex);
+                    mat.SetColor("_BaseColor", new Color(0.42f, 1.0f, 0.22f, 0.52f));
+                    mat.SetFloat("_Surface", 1f);
+                    mat.SetOverrideTag("RenderType", "Transparent");
+                    mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    mat.SetInt("_ZWrite", 0);
+                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    mat.renderQueue = 3008;
+                    mr.sharedMaterial = mat;
+                }
+                go.SetActive(false);
+                _corrosivePockets.Add(new CorrosivePocket { go = go, mat = mat, radius = 2.1f });
+            }
+        }
+
+        private void SpawnCorrosivePocket(Vector3 worldPos)
+        {
+            EnsureCorrosivePocketPool();
+            CorrosivePocket free = null;
+            for (int i = 0; i < _corrosivePockets.Count; i++)
+            {
+                if (!_corrosivePockets[i].active) { free = _corrosivePockets[i]; break; }
+            }
+            if (free == null) free = _corrosivePockets[0];
+
+            free.active = true;
+            free.radius = 2.1f;
+            free.maxLife = 2.5f;
+            free.life = 2.5f;
+            free.tickTimer = 0.05f;
+            free.pos = new Vector3(worldPos.x, GroundYAt(worldPos) + 0.09f, worldPos.z);
+            free.go.transform.position = free.pos;
+            free.go.transform.localScale = Vector3.one * (free.radius * 2.0f);
+            free.go.SetActive(true);
+        }
+
+        private void UpdateCorrosivePockets(float dt)
+        {
+            if (_pendingCorrosiveDropTimers.Count > 0)
+            {
+                _corrosiveDropElapsed += dt;
+                while (_pendingCorrosiveDropTimers.Count > 0 && _corrosiveDropElapsed >= _pendingCorrosiveDropTimers.Peek())
+                {
+                    _pendingCorrosiveDropTimers.Dequeue();
+                    SpawnCorrosivePocket(transform.position);
+                }
+            }
+
+            for (int i = 0; i < _corrosivePockets.Count; i++)
+            {
+                CorrosivePocket cp = _corrosivePockets[i];
+                if (!cp.active) continue;
+                cp.life -= dt;
+                if (cp.life <= 0f)
+                {
+                    cp.active = false;
+                    if (cp.go != null) cp.go.SetActive(false);
+                    continue;
+                }
+                float fade = Mathf.Clamp01(cp.life / 0.8f);
+                if (cp.mat != null)
+                    cp.mat.SetColor("_BaseColor", new Color(0.42f, 1.0f, 0.22f, 0.46f * fade));
+                cp.tickTimer -= dt;
+                if (cp.tickTimer <= 0f)
+                {
+                    cp.tickTimer = 0.35f;
+                    PredatorManager.Instance?.ApplyCorrosivePocketTick(cp.pos, cp.radius);
+                }
+            }
+        }
+
+        private void EnsureDnaEchoParticles()
+        {
+            if (_dnaEchoParticles != null) return;
+            var go = new GameObject("__DnaEchoSpiral");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = Vector3.zero;
+            _dnaEchoParticles = go.AddComponent<ParticleSystem>();
+            _dnaEchoParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            var main = _dnaEchoParticles.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.maxParticles = 24;
+            main.startLifetime = 0.80f;
+            main.startSpeed = 0f;
+            main.startSize = 0.24f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var em = _dnaEchoParticles.emission;
+            em.enabled = false;
+
+            var colLife = _dnaEchoParticles.colorOverLifetime;
+            colLife.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.14f), new GradientAlphaKey(0.75f, 0.55f), new GradientAlphaKey(0f, 1f) });
+            colLife.color = new ParticleSystem.MinMaxGradient(grad);
+
+            var szLife = _dnaEchoParticles.sizeOverLifetime;
+            szLife.enabled = true;
+            szLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 0.65f),
+                new Keyframe(0.28f, 1.15f),
+                new Keyframe(1f, 0.10f)));
+
+            var psr = go.GetComponent<ParticleSystemRenderer>();
+            psr.shadowCastingMode = ShadowCastingMode.Off;
+            psr.receiveShadows = false;
+            Shader sp = Shader.Find("Primordia/SoftParticle");
+            if (sp == null) sp = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (sp != null)
+            {
+                _dnaEchoMat = new Material(sp);
+                _dnaEchoMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(64));
+                _dnaEchoMat.SetColor("_BaseColor", Color.white);
+                if (_dnaEchoMat.HasProperty("_HdrScale")) _dnaEchoMat.SetFloat("_HdrScale", 1.35f);
+                if (_dnaEchoMat.HasProperty("_MaxHdr")) _dnaEchoMat.SetFloat("_MaxHdr", 1.65f);
+                psr.sharedMaterial = _dnaEchoMat;
+            }
+        }
+
+        public void TriggerDnaMutationEcho(Color branchColor)
+        {
+            _dnaEchoTimer = 0.75f;
+            _dnaEchoColor = branchColor;
+            EnsureDnaEchoParticles();
+
+            if (_dnaEchoParticles != null)
+            {
+                Vector3 center = transform.position;
+                for (int strand = 0; strand < 2; strand++)
+                {
+                    float phaseOffset = strand * Mathf.PI;
+                    for (int k = 0; k < 7; k++)
+                    {
+                        float u = k / 6f;
+                        float ang = u * Mathf.PI * 2.2f + phaseOffset;
+                        float r = Mathf.Lerp(0.75f, 1.15f, u);
+                        Vector3 pos = center + new Vector3(Mathf.Cos(ang) * r, 0.18f + u * 1.15f, Mathf.Sin(ang) * r);
+                        Vector3 vel = new Vector3(Mathf.Cos(ang) * 0.35f, Mathf.Lerp(1.4f, 2.2f, u), Mathf.Sin(ang) * 0.35f);
+                        Color c = Color.Lerp(branchColor, Color.white, strand == 0 ? 0.28f : 0.08f);
+                        var ep = new ParticleSystem.EmitParams
+                        {
+                            position = pos,
+                            velocity = vel,
+                            startSize = Mathf.Lerp(0.28f, 0.16f, u),
+                            startLifetime = 0.80f,
+                            startColor = c
+                        };
+                        _dnaEchoParticles.Emit(ep, 1);
+                    }
+                }
+            }
+
+            int stage = _showcaseStageOverride >= 0
+                ? _showcaseStageOverride
+                : (EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0);
+            ApplyActiveFormRuntimeTints(stage);
+        }
+
         /// <summary>
         /// Aplica en runtime la paleta de alto contraste de la forma activa mediante MaterialPropertyBlock
-        /// (los MPB creados en modo Edicion no se serializan en escenas de Unity).
+        /// (los MPB creados en modo Edicion no se serializan en escenas de Unity) + divergencia visual por DominantBranch.
         /// </summary>
         private void ApplyActiveFormRuntimeTints(int stage)
         {
@@ -2999,6 +3329,48 @@ namespace Primordia.Player
                     ? (era2Forms != null && stage < era2Forms.Length ? era2Forms[stage] : null)
                     : (era1Forms != null && stage < era1Forms.Length ? era1Forms[stage] : null));
             if (activeForm == null || _accentMpb == null) return;
+
+            EconomyManager eco = EconomyManager.Instance;
+            EvolutionBranch branch = eco != null ? eco.DominantBranch : EvolutionBranch.None;
+            bool hasSeal = eco != null && (eco.Era1Mastery100 || eco.Era2Mastery100 || eco.Era3Mastery100);
+            _lastAppliedBranch = branch;
+            _lastAppliedHasSeal = hasSeal;
+            Color branchCol = GetBranchBaseColor(branch, Time.unscaledTime);
+            float echoWave = _dnaEchoTimer > 0f ? Mathf.Sin((_dnaEchoTimer / 0.75f) * Mathf.PI) : 0f;
+
+            // Era III PBR: modular exclusivamente _EmissionColor por MaterialPropertyBlock (sin .material ni romper GPU Instancing)
+            if (_activeScale >= 3 && IsEra3FormPbr(stage))
+            {
+                if (_branchEmissionMpb == null) _branchEmissionMpb = new MaterialPropertyBlock();
+                Renderer[] pbrRends = activeForm.GetComponentsInChildren<Renderer>(true);
+                if (branch != EvolutionBranch.None || echoWave > 0.001f)
+                {
+                    Color targetCol = branch != EvolutionBranch.None
+                        ? Color.Lerp(branchCol, _dnaEchoColor, echoWave * 0.65f)
+                        : _dnaEchoColor;
+                    // HDR limpio en [1.9, 2.9] sin quemar la quitina PBR
+                    float hdrGain = Mathf.Min(2.88f, 2.40f + 0.45f * echoWave);
+                    Color hdrEmission = new Color(targetCol.r * hdrGain, targetCol.g * hdrGain, targetCol.b * hdrGain, 1f);
+                    LastAppliedEra3BranchEmissionDebug = hdrEmission;
+                    for (int i = 0; i < pbrRends.Length; i++)
+                    {
+                        Renderer r = pbrRends[i];
+                        if (r == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty("_EmissionColor")) continue;
+                        _branchEmissionMpb.Clear();
+                        _branchEmissionMpb.SetColor("_EmissionColor", hdrEmission);
+                        r.SetPropertyBlock(_branchEmissionMpb);
+                    }
+                }
+                else
+                {
+                    LastAppliedEra3BranchEmissionDebug = Color.black;
+                    for (int i = 0; i < pbrRends.Length; i++)
+                    {
+                        if (pbrRends[i] != null) pbrRends[i].SetPropertyBlock(null);
+                    }
+                }
+                return;
+            }
 
             MeshRenderer[] renderers = activeForm.GetComponentsInChildren<MeshRenderer>(true);
             for (int i = 0; i < renderers.Length; i++)
@@ -3010,6 +3382,22 @@ namespace Primordia.Player
                 if (!isMicrobe && !isSolid) continue;
 
                 ResolveChildTint(_activeScale, stage, r.gameObject.name, i, out Color tint, out float boost);
+                if (branch != EvolutionBranch.None)
+                {
+                    tint = Color.Lerp(tint, branchCol, 0.38f);
+                    boost += 0.06f;
+                }
+                if (hasSeal)
+                {
+                    Color irid = Color.Lerp(PrimordiaPalette.Hex("#38F2E6"), PrimordiaPalette.Hex("#FFD166"), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.2f + i));
+                    tint = Color.Lerp(tint, irid, 0.22f);
+                    boost += 0.08f;
+                }
+                if (echoWave > 0.001f)
+                {
+                    tint = Color.Lerp(tint, _dnaEchoColor, 0.55f * echoWave);
+                    boost += 0.28f * echoWave;
+                }
                 _accentMpb.Clear();
                 _accentMpb.SetColor("_InstanceTint", tint);
                 _accentMpb.SetFloat("_InstanceBoost", boost);
