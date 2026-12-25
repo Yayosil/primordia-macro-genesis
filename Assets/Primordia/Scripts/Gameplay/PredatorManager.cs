@@ -579,6 +579,10 @@ namespace Primordia.Gameplay
         public int TotalLeviathansDefeated { get; private set; }
         public int Era3ColossiDefeated { get; private set; }
         public int TotalHitsTaken { get; private set; }
+        public float LastTechRadDamageDealtDebug { get; private set; }
+        public event Action<int> Era3ColossusDefeated;
+
+        private static float GetTechRadDamageMultiplier() => EconomyManager.Instance != null ? EconomyManager.Instance.TechRadAmpMultiplier : 1.0f;
         public int TotalColossusQuakesDebug { get; private set; }
         public int TotalQuakeRocksLaunchedDebug { get; private set; }
         public int TotalColossalTrufflesCollectedDebug { get; private set; }
@@ -2481,7 +2485,18 @@ namespace Primordia.Gameplay
 
         private int MaxPredatorsForScale => GetEraProfile(_scaleIndex).maxActive;
         private float SanctuaryRadius => (_cfg != null ? _cfg.zone1Radius : 10.5f) + 0.6f;
-        private float OuterRadius => (_cfg != null ? _cfg.playableRadius : 26f) - 1.2f;
+        public float GetRestorationPredatorSpeedMultiplier(Vector3 worldPos)
+        {
+            if (_scaleIndex < 3 || Scale3MycorrhizalRig.Instance == null || Scale3ChunkManager.Instance == null)
+                return 1.0f;
+            if (!Scale3ChunkManager.Instance.IsPositionInPurifiedInfluence(worldPos))
+                return 1.0f;
+            return Mathf.Max(0.79f, 1.0f - 0.03f * Scale3MycorrhizalRig.Instance.AwakeMotherNodeCount);
+        }
+
+        private float OuterRadius => (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null)
+            ? Scale3ChunkManager.WorldSoftBorder
+            : ((_cfg != null ? _cfg.playableRadius : 26f) - 1.2f);
         private float PlaneY => _cfg != null ? _cfg.playPlaneHeight : 0.25f;
         private float GroundYAt(Vector3 pos) => PlaneY + TerrainRelief.GroundOffset(_scaleIndex, pos.x, pos.z);
         private float PredatorScale => GetEraProfile(_scaleIndex).predatorScale;
@@ -2510,6 +2525,20 @@ namespace Primordia.Gameplay
 
         private Vector3 RandomPointInHuntBand()
         {
+            if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null && PlayerOrganismController.Instance != null)
+            {
+                Vector3 pp = PlayerOrganismController.Instance.transform.position;
+                for (int tries = 0; tries < 10; tries++)
+                {
+                    float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float d = UnityEngine.Random.Range(24f, 58f);
+                    float wx = Mathf.Clamp(pp.x + Mathf.Cos(a) * d, -Scale3ChunkManager.WorldSoftBorder, Scale3ChunkManager.WorldSoftBorder);
+                    float wz = Mathf.Clamp(pp.z + Mathf.Sin(a) * d, -Scale3ChunkManager.WorldSoftBorder, Scale3ChunkManager.WorldSoftBorder);
+                    if (wx * wx + wz * wz >= 14f * 14f)
+                        return new Vector3(wx, PlaneY, wz);
+                }
+                return new Vector3(Mathf.Clamp(pp.x + 32f, -Scale3ChunkManager.WorldSoftBorder, Scale3ChunkManager.WorldSoftBorder), PlaneY, pp.z);
+            }
             float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             float r = UnityEngine.Random.Range(SanctuaryRadius + 1.2f, Mathf.Max(SanctuaryRadius + 2f, OuterRadius));
             return new Vector3(Mathf.Cos(ang) * r, PlaneY, Mathf.Sin(ang) * r);
@@ -2559,6 +2588,18 @@ namespace Primordia.Gameplay
 
         private Vector3 ClampToHuntBand(Vector3 pos)
         {
+            if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null)
+            {
+                float bx = Mathf.Clamp(pos.x, -Scale3ChunkManager.WorldHalfExtent + 8f, Scale3ChunkManager.WorldHalfExtent - 8f);
+                float bz = Mathf.Clamp(pos.z, -Scale3ChunkManager.WorldHalfExtent + 8f, Scale3ChunkManager.WorldHalfExtent - 8f);
+                Vector2 safe = new Vector2(bx, bz);
+                if (safe.magnitude < 12f)
+                {
+                    safe = safe.sqrMagnitude > 0.001f ? safe.normalized * 12f : new Vector2(12f, 0f);
+                    bx = safe.x; bz = safe.y;
+                }
+                return new Vector3(bx, PlaneY, bz);
+            }
             Vector2 xz = new Vector2(pos.x, pos.z);
             float r = xz.magnitude;
             if (r < 0.001f) xz = new Vector2(1f, 0f) * SanctuaryRadius;
@@ -2569,6 +2610,12 @@ namespace Primordia.Gameplay
 
         private Vector3 ClampToProvokedHuntBand(Vector3 pos)
         {
+            if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null)
+            {
+                float bx = Mathf.Clamp(pos.x, -Scale3ChunkManager.WorldSoftBorder, Scale3ChunkManager.WorldSoftBorder);
+                float bz = Mathf.Clamp(pos.z, -Scale3ChunkManager.WorldSoftBorder, Scale3ChunkManager.WorldSoftBorder);
+                return new Vector3(bx, pos.y, bz);
+            }
             float minR = SanctuaryRadius + 1.5f;
             float maxR = Mathf.Max(minR + 1.0f, OuterRadius);
             Vector2 xz = new Vector2(pos.x, pos.z);
@@ -3012,13 +3059,15 @@ namespace Primordia.Gameplay
         {
             int hits = 0;
             Vector2 cXZ = new Vector2(center.x, center.z);
+            float techRadMult = GetTechRadDamageMultiplier();
             for (int i = 0; i < _predators.Count; i++)
             {
                 RegularPredator p = _predators[i];
                 if (p.state == PredState.Dead || p.isDyingCollapse || p.currentHp <= 0f || !p.root.activeSelf || (TutorialHarmlessMode && p == _tutorialPhage)) continue;
                 if (Vector2.Distance(cXZ, new Vector2(p.tf.position.x, p.tf.position.z)) > radius + 0.7f) continue;
                 p.corrosiveSlowTimer = Mathf.Max(p.corrosiveSlowTimer, 0.9f);
-                float dmg = 18f * GetIsotopeDamageMultiplier(p.isotopeStacks);
+                float dmg = 18f * GetIsotopeDamageMultiplier(p.isotopeStacks) * techRadMult;
+                LastTechRadDamageDealtDebug = dmg;
                 p.currentHp = Mathf.Max(0f, p.currentHp - dmg);
                 if (p.currentHp <= 0f) DevourPredator(p);
                 hits++;
@@ -3031,7 +3080,9 @@ namespace Primordia.Gameplay
                     if (!act.active || act.isDyingCollapse || act.currentHp <= 0f) continue;
                     if (Vector2.Distance(cXZ, new Vector2(act.tf.position.x, act.tf.position.z)) <= radius + 3.0f)
                     {
-                        DamageLeviathan(act, 24f, act.tf.position, isVortex: true, silent: true);
+                        float lDmg = 24f * techRadMult;
+                        LastTechRadDamageDealtDebug = lDmg;
+                        DamageLeviathan(act, lDmg, act.tf.position, isVortex: true, silent: true);
                         hits++;
                     }
                 }
@@ -3074,11 +3125,13 @@ namespace Primordia.Gameplay
                 }
             }
 
+            float techRadMult = GetTechRadDamageMultiplier();
             if (bestReg != null)
             {
                 TotalArcDischargesTriggeredDebug++;
                 SpawnVoltaicArc(originPos, bestReg.tf.position);
-                float arcDmg = 38f * GetIsotopeDamageMultiplier(bestReg.isotopeStacks);
+                float arcDmg = 38f * GetIsotopeDamageMultiplier(bestReg.isotopeStacks) * techRadMult;
+                LastTechRadDamageDealtDebug = arcDmg;
                 bestReg.currentHp = Mathf.Max(0f, bestReg.currentHp - arcDmg);
                 PopupRequested?.Invoke(LocalizationManager.Get("popup.arc_discharge"), bestReg.tf.position + Vector3.up * 1.55f, PrimordiaPalette.Hex("#8BFF5C"));
                 if (bestReg.currentHp <= 0f) DevourPredator(bestReg);
@@ -3087,7 +3140,9 @@ namespace Primordia.Gameplay
             {
                 TotalArcDischargesTriggeredDebug++;
                 SpawnVoltaicArc(originPos, bestLev.tf.position);
-                DamageLeviathan(bestLev, 62f, bestLev.tf.position, isVortex: true);
+                float arcLevDmg = 62f * techRadMult;
+                LastTechRadDamageDealtDebug = arcLevDmg;
+                DamageLeviathan(bestLev, arcLevDmg, bestLev.tf.position, isVortex: true);
                 PopupRequested?.Invoke(LocalizationManager.Get("popup.arc_discharge"), bestLev.tf.position + Vector3.up * 2.1f, PrimordiaPalette.Hex("#8BFF5C"));
             }
         }
@@ -3225,6 +3280,7 @@ namespace Primordia.Gameplay
             bool hasIsotope = eco != null && eco.HasKeystone("ks_rad_isotope_overload");
             bool hasArc = eco != null && eco.HasKeystone("ks_rad_arc_discharge");
             bool hasSwarm = eco != null && eco.HasKeystone("ks_sym_venom_swarm");
+            float techRadMult = GetTechRadDamageMultiplier();
 
             for (int i = 0; i < _predators.Count; i++)
             {
@@ -3238,7 +3294,8 @@ namespace Primordia.Gameplay
                 p.venomSlowTimer = Mathf.Max(p.venomSlowTimer, 1.15f);
                 if (hasSwarm) p.swarmMarkedTimer = 5.0f;
                 if (hasIsotope) { p.isotopeStacks = Mathf.Min(5, p.isotopeStacks + 1); p.isotopeTimer = 6.0f; }
-                float finalRegDmg = regDmg * GetIsotopeDamageMultiplier(p.isotopeStacks);
+                float finalRegDmg = regDmg * GetIsotopeDamageMultiplier(p.isotopeStacks) * techRadMult;
+                LastTechRadDamageDealtDebug = finalRegDmg;
                 p.currentHp = Mathf.Max(0f, p.currentHp - finalRegDmg);
                 p.venomDamageAccum += finalRegDmg;
 
@@ -3282,13 +3339,14 @@ namespace Primordia.Gameplay
                         if (!bodyHit) hitPt = act.colossusBody != null ? act.colossusBody.position : act.tf.position;
                         if (hasSwarm) act.swarmMarkedTimer = 5.0f;
                         if (hasIsotope) { act.isotopeStacks = Mathf.Min(5, act.isotopeStacks + 1); act.isotopeTimer = 6.0f; }
-                        float finalLevDmg = levDmg;
+                        float finalLevDmg = levDmg * techRadMult;
                         if (act.profile != null && act.profile.isColossusQuadruped)
                         {
                             act.venomSlowTimer = Mathf.Max(act.venomSlowTimer, 1.35f);
                             float colossusVenomRes = lvl <= 1 ? 0.68f : (lvl == 2 ? 0.78f : (lvl == 3 ? 0.90f : 1.0f));
                             finalLevDmg *= colossusVenomRes;
                         }
+                        LastTechRadDamageDealtDebug = finalLevDmg;
                         DamageLeviathan(act, finalLevDmg, hitPt, isVortex: true);
                         if (hasArc)
                         {
@@ -3381,7 +3439,9 @@ namespace Primordia.Gameplay
             EconomyManager eco = EconomyManager.Instance;
             Vector3 playerPos = player != null ? player.transform.position : Vector3.zero;
             float playerR = new Vector2(playerPos.x, playerPos.z).magnitude;
-            bool playerInSanctuary = playerR < _cfg.zone1Radius;
+            bool playerInSanctuary = _scaleIndex >= 3 && Scale3ChunkManager.Instance != null
+                ? playerR < 12.0f
+                : playerR < _cfg.zone1Radius;
             bool apex = eco != null && eco.IsApexFormInCurrentEra;
 
             for (int i = 0; i < _predators.Count; i++)
@@ -3454,6 +3514,11 @@ namespace Primordia.Gameplay
             int desired = _scaleIndex >= 2
                 ? (EraElapsedSeconds >= 280f ? 5 : (EraElapsedSeconds >= 175f ? 4 : (EraElapsedSeconds >= 85f ? 3 : 2)))
                 : (EraElapsedSeconds >= 195f ? 4 : (EraElapsedSeconds >= 90f ? 3 : 2));
+            if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null && PlayerOrganismController.Instance != null
+                && Scale3ChunkManager.Instance.GetSectorTypeAt(PlayerOrganismController.Instance.transform.position) == Era3SectorType.PredatorNest)
+            {
+                desired++;
+            }
 
             desired = Mathf.Min(desired, MaxPredatorsForScale);
             if (desired > _targetActiveFromTimer)
@@ -3518,6 +3583,9 @@ namespace Primordia.Gameplay
                     p.contactShadowTf.gameObject.SetActive(false);
                 if (AutoSpawnsPaused || p.timer == float.MaxValue) return;
                 float pressureRespawn = EconomyManager.Instance != null ? EconomyManager.Instance.AscensionPressureMultiplier : 1.0f;
+                if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null
+                    && Scale3ChunkManager.Instance.GetSectorTypeAt(playerPos) == Era3SectorType.PredatorNest)
+                    pressureRespawn *= 1.2f;
                 p.timer -= dt * pressureRespawn;
                 if (p.timer <= 0f)
                 {
@@ -3527,6 +3595,17 @@ namespace Primordia.Gameplay
                     SpawnPredator(p, pos);
                 }
                 return;
+            }
+
+            // Mundo abierto 7x7: reciclar depredadores regulares muy lejanos (> 85m del jugador)
+            if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null && !(TutorialHarmlessMode && p == _tutorialPhage))
+            {
+                float dFar = Vector2.Distance(new Vector2(p.tf.position.x, p.tf.position.z), new Vector2(playerPos.x, playerPos.z));
+                if (dFar > 85f)
+                {
+                    SpawnPredator(p, RandomPointInHuntBand());
+                    return;
+                }
             }
 
             float pressureMult = EconomyManager.Instance != null ? EconomyManager.Instance.AscensionPressureMultiplier : 1.0f;
@@ -3630,7 +3709,8 @@ namespace Primordia.Gameplay
 
             Vector3 desiredVel = Vector3.zero;
             float speedSlow = (p.venomSlowTimer > 0f ? 0.65f : 1f) * (p.reactiveSlowTimer > 0f ? 0.65f : 1f) * (p.corrosiveSlowTimer > 0f ? 0.70f : 1f);
-            float speed = (isTutorialPred ? PatrolSpeed * 0.82f : PatrolSpeed * pressureMult) * speedSlow;
+            float restorationMult = GetRestorationPredatorSpeedMultiplier(p.tf.position);
+            float speed = (isTutorialPred ? PatrolSpeed * 0.82f : PatrolSpeed * pressureMult * restorationMult) * speedSlow;
 
             if (vulnerable)
             {
@@ -4618,6 +4698,18 @@ namespace Primordia.Gameplay
             {
                 DefeatLeviathan(act);
                 return;
+            }
+
+            // En mundo abierto 7x7, si un Coloso se aleja > 120m del jugador, orientar su ruta hacia la region activa
+            if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null && player != null)
+            {
+                float dLevPl = Vector2.Distance(new Vector2(act.tf.position.x, act.tf.position.z), new Vector2(playerPos.x, playerPos.z));
+                if (dLevPl > 120f)
+                {
+                    float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float rad = UnityEngine.Random.Range(45f, 70f);
+                    act.tf.position = ClampToHuntBand(playerPos + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad));
+                }
             }
 
             if (act.overloadTimer > 0f)
@@ -6544,6 +6636,7 @@ namespace Primordia.Gameplay
             {
                 Era3ColossiDefeated++;
                 ReleaseColossusTrufflesOnDeath(act, spawnGroundDrops: true);
+                Era3ColossusDefeated?.Invoke(Era3ColossiDefeated);
             }
             if (eco != null && eco.HasKeystone("ks_sym_chain_harvest"))
                 ResourceNodeManager.Instance?.TriggerChainHarvestPulse(wp, 4.5f, 1.5f);

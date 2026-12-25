@@ -93,6 +93,32 @@ namespace Primordia.Gameplay
         private const int PoolSize = 340;
         private const int MaxAllies = 14;
         private const int MaxFilaments = 24;
+        private const int MaxRadioactiveShards = 32;
+
+        private sealed class RadioactiveShard
+        {
+            public bool active;
+            public Vector3 ruinCenter;
+            public Vector3 homePos;
+            public float respawnCooldown;
+            public float phase;
+            public GameObject go;
+            public Transform tf;
+        }
+        private readonly List<RadioactiveShard> _radShards = new List<RadioactiveShard>(MaxRadioactiveShards);
+        private Transform _radShardRoot;
+        private Material _radShardMat;
+        private Material _radShardHaloMat;
+        private bool _radShardsBuilt;
+        public int ActiveRadioactiveShardCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _radShards.Count; i++) if (_radShards[i].active) c++;
+                return c;
+            }
+        }
 
         private readonly List<PooledNode> _nodes = new List<PooledNode>(PoolSize);
         private readonly List<SymbioticAlly> _allies = new List<SymbioticAlly>(MaxAllies);
@@ -646,8 +672,202 @@ namespace Primordia.Gameplay
 
             if (_scaleIndex >= 3)
                 EnsureCanopyTruffles(maxActive: 3);
+            else
+                DeactivateAllRadioactiveShards();
 
             SyncSymbioticAllies();
+        }
+
+        private void EnsureRadioactiveShardsPool()
+        {
+            if (_radShardsBuilt) return;
+            _radShardsBuilt = true;
+            var rootGo = new GameObject("__RadioactiveShardPool");
+            rootGo.transform.SetParent(transform, false);
+            _radShardRoot = rootGo.transform;
+
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (lit == null) lit = Shader.Find("Universal Render Pipeline/Simple Lit");
+            if (lit != null)
+            {
+                _radShardMat = new Material(lit) { enableInstancing = true };
+                _radShardMat.SetColor("_BaseColor", new Color(0.56f, 1.00f, 0.24f, 1f));
+                _radShardMat.SetColor("_EmissionColor", new Color(0.85f, 2.15f, 0.35f, 1f));
+                _radShardMat.EnableKeyword("_EMISSION");
+                _radShardMat.SetFloat("_Metallic", 0.65f);
+                _radShardMat.SetFloat("_Smoothness", 0.68f);
+
+                _radShardHaloMat = new Material(lit) { enableInstancing = true };
+                _radShardHaloMat.SetColor("_BaseColor", new Color(0.88f, 0.56f, 0.16f, 1f));
+                _radShardHaloMat.SetColor("_EmissionColor", new Color(1.65f, 0.90f, 0.22f, 1f));
+                _radShardHaloMat.EnableKeyword("_EMISSION");
+            }
+
+            Mesh shardMesh = _crystalMesh != null ? _crystalMesh : _sporeMesh;
+            for (int i = 0; i < MaxRadioactiveShards; i++)
+            {
+                var go = new GameObject($"RadShard_{i}");
+                go.transform.SetParent(_radShardRoot, false);
+                var mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = shardMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _radShardMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+
+                // Anillo fino de cobre-radiactivo alrededor de la esquirla
+                var coreRing = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(coreRing.GetComponent<Collider>());
+                coreRing.name = "CopperBand";
+                coreRing.transform.SetParent(go.transform, false);
+                coreRing.transform.localScale = new Vector3(0.45f, 0.14f, 0.45f);
+                coreRing.transform.localEulerAngles = new Vector3(0f, 45f, 18f);
+                var cmr = coreRing.GetComponent<MeshRenderer>();
+                if (cmr != null)
+                {
+                    cmr.sharedMaterial = _radShardHaloMat;
+                    cmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    cmr.receiveShadows = false;
+                }
+
+                go.transform.localScale = Vector3.one * 0.68f;
+                go.SetActive(false);
+                _radShards.Add(new RadioactiveShard
+                {
+                    active = false,
+                    phase = i * 1.37f,
+                    go = go,
+                    tf = go.transform
+                });
+            }
+        }
+
+        private void DeactivateAllRadioactiveShards()
+        {
+            for (int i = 0; i < _radShards.Count; i++)
+            {
+                _radShards[i].active = false;
+                if (_radShards[i].go != null) _radShards[i].go.SetActive(false);
+            }
+        }
+
+        public void SyncRadioactiveShardsForActiveChunks(List<Vector3> activeRuinCenters)
+        {
+            if (_scaleIndex < 3) return;
+            EnsureRadioactiveShardsPool();
+            DeactivateAllRadioactiveShards();
+            if (activeRuinCenters == null || activeRuinCenters.Count == 0) return;
+
+            int idx = 0;
+            for (int r = 0; r < activeRuinCenters.Count; r++)
+            {
+                Vector3 rc = activeRuinCenters[r];
+                int seed = (Mathf.RoundToInt(rc.x) * 73856093) ^ (Mathf.RoundToInt(rc.z) * 19349663) ^ 48271;
+                var rng = new System.Random(seed);
+                int count = 5 + rng.Next(0, 3); // 5-7 fragmentos en grupos asimétricos (sin collar circular)
+                float rCol = Scale3ChunkManager.Instance != null
+                    ? Scale3ChunkManager.Instance.GetRuinCollisionRadiusForWorldPos(rc)
+                    : 4.5f;
+
+                int clusterCount = rng.Next(2, 4); // 2 o 3 pequeños grupos irregulares
+                var clusterAngles = new float[clusterCount];
+                float firstAng = (float)(rng.NextDouble() * Math.PI * 2.0);
+                clusterAngles[0] = firstAng;
+                for (int c = 1; c < clusterCount; c++)
+                {
+                    float gap = 1.15f + (float)rng.NextDouble() * 1.65f;
+                    clusterAngles[c] = clusterAngles[c - 1] + gap;
+                }
+
+                for (int k = 0; k < count && idx < _radShards.Count; k++)
+                {
+                    RadioactiveShard s = _radShards[idx++];
+                    float baseAng = clusterAngles[rng.Next(0, clusterCount)];
+                    float jitter = ((float)rng.NextDouble() * 2f - 1f) * 0.48f;
+                    float ang = baseAng + jitter;
+                    float dist = rCol + 2.0f + (float)rng.NextDouble() * 8.0f;
+                    float wx = Mathf.Clamp(rc.x + Mathf.Cos(ang) * dist, -160f, 160f);
+                    float wz = Mathf.Clamp(rc.z + Mathf.Sin(ang) * dist, -160f, 160f);
+                    float wy = GroundYAt(wx, wz) + 0.55f;
+                    s.active = true;
+                    s.ruinCenter = rc;
+                    s.homePos = new Vector3(wx, wy, wz);
+                    s.respawnCooldown = 0f;
+                    s.tf.position = s.homePos;
+                    s.go.SetActive(true);
+                }
+            }
+        }
+
+        public bool TryGetNearestRadioactiveShard(Vector3 from, out Vector3 worldPos)
+        {
+            worldPos = Vector3.zero;
+            float best = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < _radShards.Count; i++)
+            {
+                RadioactiveShard s = _radShards[i];
+                if (!s.active) continue;
+                float d = Vector2.Distance(new Vector2(from.x, from.z), new Vector2(s.homePos.x, s.homePos.z));
+                if (d < best)
+                {
+                    best = d;
+                    worldPos = s.homePos;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        private void UpdateRadioactiveShards(float dt, EconomyManager eco)
+        {
+            if (_scaleIndex < 3 || _radShards.Count == 0) return;
+            PlayerOrganismController pl = PlayerOrganismController.Instance;
+            if (pl == null) return;
+            Vector3 pPos = pl.transform.position;
+            float absorbR = Mathf.Max(2.4f, eco != null ? eco.AbsorptionRadius * 0.72f : 2.6f);
+            float t = Time.time;
+
+            for (int i = 0; i < _radShards.Count; i++)
+            {
+                RadioactiveShard s = _radShards[i];
+                if (!s.active)
+                {
+                    if (s.respawnCooldown > 0f)
+                    {
+                        s.respawnCooldown -= dt;
+                        if (s.respawnCooldown <= 0f && s.go != null)
+                        {
+                            s.active = true;
+                            s.tf.position = s.homePos;
+                            s.go.SetActive(true);
+                        }
+                    }
+                    continue;
+                }
+
+                float bob = Mathf.Sin(t * 3.1f + s.phase) * 0.14f;
+                s.tf.position = new Vector3(s.homePos.x, s.homePos.y + bob, s.homePos.z);
+                s.tf.Rotate(Vector3.up, dt * 78f, Space.World);
+
+                float dx = pPos.x - s.homePos.x;
+                float dz = pPos.z - s.homePos.z;
+                if (dx * dx + dz * dz <= absorbR * absorbR)
+                {
+                    s.active = false;
+                    s.respawnCooldown = 35f;
+                    s.go.SetActive(false);
+
+                    if (eco != null)
+                    {
+                        eco.CollectResource(3, s.homePos, collectedByPlayer: true, extraMultiplier: 1.5, isColossalSource: false);
+                        eco.AddTechAssimilation(1);
+                    }
+                    ShockwavePulseEffect.Instance?.SpawnCollectPop(s.homePos, new Color(0.56f, 1.00f, 0.24f, 1f));
+                    PrimordiaAudio.Instance?.PlayCanopyTrufflePickup();
+                    SpecialPopupRequested?.Invoke(LocalizationManager.Get("popup.radioactive_shard"), s.homePos + Vector3.up * 0.9f, new Color(0.56f, 1.00f, 0.24f, 1f));
+                }
+            }
         }
 
         private void EnsureInitializedFallback()
@@ -946,6 +1166,7 @@ namespace Primordia.Gameplay
 
             SyncSymbioticAllies();
             UpdateNodes(dt, eco);
+            UpdateRadioactiveShards(dt, eco);
             UpdateAllies(dt, eco);
         }
 
@@ -989,6 +1210,20 @@ namespace Primordia.Gameplay
                 Transform tf = n.go.transform;
                 if (!n.pulled)
                 {
+                    // Mundo abierto Era III: reciclar nodos ambientales lejanos (> 68m del jugador)
+                    if (_scaleIndex >= 3 && !n.isStreaming && !n.isElevatedCanopy && !n.isColossalGroundDrop && playerTf != null
+                        && Primordia.Scales.Scale3ChunkManager.Instance != null)
+                    {
+                        float dxFar = tf.position.x - playerPos.x;
+                        float dzFar = tf.position.z - playerPos.z;
+                        if (dxFar * dxFar + dzFar * dzFar > 68f * 68f)
+                        {
+                            n.active = false;
+                            n.go.SetActive(false);
+                            continue;
+                        }
+                    }
+
                     if (n.sproutTimer > 0f)
                         n.sproutTimer = Mathf.Max(0f, n.sproutTimer - dt);
 
@@ -1341,7 +1576,8 @@ namespace Primordia.Gameplay
             int colLvl = eco != null ? eco.SymbioticColonyLevel : 0;
             int eraLvl = eco != null ? eco.EraLevel : 1;
 
-            for (int i = 0; i < MaxAllies; i++)
+            int allyLimit = Mathf.Min(MaxAllies, _allies.Count);
+            for (int i = 0; i < allyLimit; i++)
             {
                 SymbioticAlly ally = _allies[i];
                 bool shouldBeActive = i < count;
@@ -1816,7 +2052,16 @@ namespace Primordia.Gameplay
             for (int attempt = 0; attempt < 8; attempt++)
             {
                 Vector3 candidate;
-                if (attempt < 5 && UnityEngine.Random.value < nearBias && hasPlayer)
+                if (_scaleIndex >= 3 && hasPlayer && Primordia.Scales.Scale3ChunkManager.Instance != null)
+                {
+                    // Era III 7x7 chunks: spawn centrado en el jugador (anillo 12m - 44m, acotado a +-156m)
+                    float nearDist = UnityEngine.Random.Range(12.0f, 44.0f);
+                    float nearAng = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float cx = Mathf.Clamp(playerPos.x + Mathf.Cos(nearAng) * nearDist, -Primordia.Scales.Scale3ChunkManager.WorldSoftBorder, Primordia.Scales.Scale3ChunkManager.WorldSoftBorder);
+                    float cz = Mathf.Clamp(playerPos.z + Mathf.Sin(nearAng) * nearDist, -Primordia.Scales.Scale3ChunkManager.WorldSoftBorder, Primordia.Scales.Scale3ChunkManager.WorldSoftBorder);
+                    candidate = new Vector3(cx, GroundYAt(cx, cz) + 0.16f, cz);
+                }
+                else if (attempt < 5 && UnityEngine.Random.value < nearBias && hasPlayer)
                 {
                     float minRing = _scaleIndex >= 2 ? 11.0f : 7.5f;
                     float maxRing = _scaleIndex >= 2 ? 28.0f : 18.0f;

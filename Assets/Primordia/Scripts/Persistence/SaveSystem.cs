@@ -12,7 +12,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 17;
+        public int saveVersion = 19;
         public bool tutorialCompleted;
         public List<string> seenDiscoveries = new List<string>();
         public List<int> seenEraAbilityModals = new List<int>();
@@ -48,6 +48,10 @@ namespace Primordia.Persistence
         public bool era1Mastery100;
         public bool era2Mastery100;
         public bool era3Mastery100;
+        public bool secretFlightUnlocked;
+        public bool era3ClimaxSeen;
+        public int techAssimilationPoints;
+        public List<int> purifiedMotherNodeIndices = new List<int>();
         public List<string> discoveredCodexIds = new List<string>();
         public List<string> seenCodexIds = new List<string>();
         public float ambientVolume = 0.58f;
@@ -120,7 +124,7 @@ namespace Primordia.Persistence
 
             // Solo guarda si hay progreso significativo o sesion activa para no pisar un borrado recien hecho
             if (eco.TotalBiomass <= 0.0 && eco.EraLevel <= 1 && eco.TotalPlayTimeSeconds < 1.0f && !HasSaveFile() && !tutorialDone && seenDisc.Count == 0
-                && eco.UnlockedKeystones.Count == 0 && !eco.Era1Mastery100 && !eco.Era2Mastery100 && !eco.Era3Mastery100)
+                && eco.UnlockedKeystones.Count == 0 && !eco.Era1Mastery100 && !eco.Era2Mastery100 && !eco.Era3Mastery100 && eco.TechAssimilationPoints <= 0)
                 return;
 
             eco.ExportSaveLevels(
@@ -136,7 +140,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 17,
+                saveVersion = 19,
                 tutorialCompleted = tutorialDone,
                 seenDiscoveries = seenDisc,
                 seenEraAbilityModals = seenEraModals,
@@ -172,6 +176,10 @@ namespace Primordia.Persistence
                 era1Mastery100 = eco.Era1Mastery100,
                 era2Mastery100 = eco.Era2Mastery100,
                 era3Mastery100 = eco.Era3Mastery100,
+                secretFlightUnlocked = eco.SecretFlightUnlocked,
+                era3ClimaxSeen = eco.Era3ClimaxSeen,
+                techAssimilationPoints = eco.TechAssimilationPoints,
+                purifiedMotherNodeIndices = Scale3MycorrhizalRig.Instance != null ? Scale3MycorrhizalRig.Instance.ExportPurifiedMotherNodeIndices() : new List<int>(),
                 discoveredCodexIds = BiologicalCodex.ExportIds(),
                 seenCodexIds = BiologicalCodex.ExportSeenIds(),
                 ambientVolume = PrimordiaAudio.Instance != null ? PrimordiaAudio.Instance.AmbientVolume : 0.58f,
@@ -261,6 +269,21 @@ namespace Primordia.Persistence
             else if (data.unlockedKeystones == null)
             {
                 data.unlockedKeystones = new List<string>();
+            }
+            if (data.saveVersion < 18)
+            {
+                data.techAssimilationPoints = Mathf.Max(0, data.techAssimilationPoints);
+                data.purifiedMotherNodeIndices ??= new List<int>();
+                data.saveVersion = 18;
+            }
+            else if (data.purifiedMotherNodeIndices == null)
+            {
+                data.purifiedMotherNodeIndices = new List<int>();
+            }
+            if (data.saveVersion < 19)
+            {
+                data.secretFlightUnlocked = data.era1Mastery100 && data.era2Mastery100 && data.era3Mastery100;
+                data.saveVersion = 19;
             }
             return data;
         }

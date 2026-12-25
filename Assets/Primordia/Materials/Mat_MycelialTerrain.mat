@@ -82,14 +82,20 @@ Material:
     m_Ints: []
     m_Floats:
     - _ActiveNodeRatio: 0
-    - _BumpScale: 1.65
-    - _HeightBlendDepth: 0.14
+    - _BumpScale: 1.75
+    - _CanopyGoboMax: 1.16
+    - _CanopyGoboMin: 0.74
+    - _HeightBlendDepth: 0.1
     - _LethalRadius: 39
-    - _MacroTileScale: 0.11
-    - _MaxHdr: 1.38
-    - _MicroTileScale: 0.28
+    - _MacroTileScale: 0.058
+    - _MaxHdr: 1.55
+    - _MicroTileScale: 0.165
     - _OuterFogEnd: 135
     - _OuterFogStart: 44
+    - _ParallaxFadeEnd: 28
+    - _ParallaxFadeStart: 12
+    - _ParallaxScale: 0.04
+    - _PuddleSmoothness: 0.94
     - _TerraformProgress: 0
     - _TileScale: 16
     - _Zone1Radius: 11.5
@@ -102,6 +108,7 @@ Material:
     - _AshCrackColor: {r: 0.76, g: 0.3, b: 0.14, a: 1}
     - _BarrenColor: {r: 0.76, g: 0.58, b: 0.4, a: 1}
     - _EarthColor: {r: 0.69, g: 0.53, b: 0.34, a: 1}
+    - _HeightFogTint: {r: 0.07, g: 0.22, b: 0.27, a: 1}
     - _MossColor: {r: 0.35, g: 0.76, b: 0.33, a: 1}
     - _OuterFogColor: {r: 0.18, g: 0.38, b: 0.42, a: 1}
     - _VeinGlowColor: {r: 0.12, g: 0.78, b: 1, a: 1}

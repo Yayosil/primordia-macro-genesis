@@ -389,7 +389,12 @@ namespace Primordia.Editor
                 }
 
                 bool hasMetallic = !string.IsNullOrEmpty(metallicMapPath);
-                ConfigureUrpLitMaterial(urpMat, urpLit, baseTex, normalTex, metSmoothTex, hasMetallic, emissionTex, biolumSpec);
+                bool isDoubleSidedRuin = cleanName.IndexOf("Prop_E3_Ruin", StringComparison.OrdinalIgnoreCase) >= 0
+                    || cleanName.IndexOf("RuinSolarPanel", StringComparison.OrdinalIgnoreCase) >= 0
+                    || cleanName.IndexOf("RuinBatteryCell", StringComparison.OrdinalIgnoreCase) >= 0
+                    || cleanName.IndexOf("RuinPipeDebris", StringComparison.OrdinalIgnoreCase) >= 0
+                    || cleanName.IndexOf("SovereignWing", StringComparison.OrdinalIgnoreCase) >= 0;
+                ConfigureUrpLitMaterial(urpMat, urpLit, baseTex, normalTex, metSmoothTex, hasMetallic, emissionTex, biolumSpec, isDoubleSidedRuin);
                 EditorUtility.SetDirty(urpMat);
 
                 for (int i = 0; i < existingMatPaths.Count; i++)
@@ -401,7 +406,7 @@ namespace Primordia.Editor
                     Material extraMat = AssetDatabase.LoadAssetAtPath<Material>(extraMatPath);
                     if (extraMat != null)
                     {
-                        ConfigureUrpLitMaterial(extraMat, urpLit, baseTex, normalTex, metSmoothTex, hasMetallic, emissionTex, biolumSpec);
+                        ConfigureUrpLitMaterial(extraMat, urpLit, baseTex, normalTex, metSmoothTex, hasMetallic, emissionTex, biolumSpec, isDoubleSidedRuin);
                         EditorUtility.SetDirty(extraMat);
                     }
                 }
@@ -566,6 +571,36 @@ namespace Primordia.Editor
                 };
                 return true;
             }
+            if (string.Equals(cleanName, "Prop_E3_SovereignWing_01", StringComparison.OrdinalIgnoreCase))
+            {
+                spec = new BiolumSpec
+                {
+                    active = true,
+                    mode = BiolumMode.ChromaticPlusVeins,
+                    includeWarmAmber = false,
+                    allowBrightAccentFallback = false,
+                    minSmoothness = 0.42f,
+                    baseColorTint = Color.white,
+                    emissionHdrColor = new Color(0.55f, 1.95f, 1.85f, 1f)
+                };
+                return true;
+            }
+            if (string.Equals(cleanName, "Prop_E3_RuinBatteryCell_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_RuinSolarPanel_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_RuinPipeDebris_01", StringComparison.OrdinalIgnoreCase))
+            {
+                spec = new BiolumSpec
+                {
+                    active = true,
+                    mode = BiolumMode.ChromaticPlusVeins,
+                    includeWarmAmber = false,
+                    allowBrightAccentFallback = false,
+                    minSmoothness = 0.28f,
+                    baseColorTint = Color.white,
+                    emissionHdrColor = new Color(0.75f, 1.55f, 0.42f, 1f)
+                };
+                return true;
+            }
             if (string.Equals(cleanName, "Pickup_E3_SporeCluster_01", StringComparison.OrdinalIgnoreCase))
             {
                 spec = new BiolumSpec
@@ -686,7 +721,8 @@ namespace Primordia.Editor
             Texture2D metSmoothTex,
             bool hasMetallic,
             Texture2D emissionTex,
-            BiolumSpec biolumSpec = default)
+            BiolumSpec biolumSpec = default,
+            bool doubleSided = false)
         {
             if (mat.shader != urpLit)
                 mat.shader = urpLit;
@@ -695,6 +731,23 @@ namespace Primordia.Editor
             mat.SetTexture("_BaseMap", baseTex);
             mat.SetTexture("_MainTex", baseTex);
             mat.enableInstancing = true;
+
+            if (doubleSided)
+            {
+                mat.SetFloat("_Surface", 0f);
+                mat.SetFloat("_Cull", 0f);
+                if (mat.HasProperty("_CullMode"))
+                    mat.SetFloat("_CullMode", 0f);
+                mat.doubleSidedGI = true;
+                if (mat.name.IndexOf("RuinPipeDebris", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    mat.SetColor("_BaseColor", new Color(0.62f, 0.56f, 0.52f, 1f));
+                    mat.SetFloat("_Metallic", 0.78f);
+                    mat.SetFloat("_Smoothness", 0.34f);
+                    if (emissionTex != null)
+                        mat.SetColor("_EmissionColor", new Color(0.28f, 0.62f, 0.16f, 1f));
+                }
+            }
 
             if (normalTex != null)
             {

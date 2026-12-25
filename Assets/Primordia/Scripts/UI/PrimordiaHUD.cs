@@ -338,6 +338,17 @@ namespace Primordia.UI
         private TextMeshProUGUI _diegeticLeapGlyph;
         private TextMeshProUGUI _mycorrhizalHudText;
         private TextMeshProUGUI _era3GoalHudText;
+        private GameObject _era3CompassObj;
+        private readonly TextMeshProUGUI[] _compassCardinals = new TextMeshProUGUI[4];
+        private RectTransform _compassNodeMarkerRt;
+        private TextMeshProUGUI _compassNodeDistText;
+        private RectTransform _compassRuinMarkerRt;
+        private TextMeshProUGUI _compassRuinDistText;
+        private RectTransform _compassThreatMarkerRt;
+        private Image _compassThreatIconImg;
+        private TextMeshProUGUI _compassThreatDistText;
+        private TextMeshProUGUI _era3SectorLabelText;
+        private readonly List<Vector3> _compassLevBuffer = new List<Vector3>(4);
         private Image _lethalVignetteImg;
         private GameObject _lethalBannerObj;
         private Image _lethalBannerBorder;
@@ -569,6 +580,14 @@ namespace Primordia.UI
         private GameObject _pendingPointsPillObj;
         private Image _pendingPointsPillBorder;
         private TextMeshProUGUI _pendingPointsPillText;
+        private int _lastPendingPointsPillCount = -1;
+        private bool _lastPendingPillPlaying;
+        private bool _lastPendingPillHasBranch;
+        private const float Era3OffscreenMaxDistance = 95.0f;
+        private readonly List<RectTransform> _activeOffscreenRts = new List<RectTransform>(5);
+        private GameObject _motherNodeHintObj;
+        private TextMeshProUGUI _motherNodeHintText;
+        private int _lastMotherNodeHintDist = -1;
 
         // Racimo Circular de Habilidades Activas (Esquina Inferior Derecha)
         private sealed class AbilitySlotUI
@@ -584,6 +603,7 @@ namespace Primordia.UI
             public Image readyFlashImage;
             public TextMeshProUGUI cooldownText;
             public TextMeshProUGUI keyText;
+            public RectTransform keyPillRt;
             public TextMeshProUGUI levelText;
             public Color accentColor;
             public float baseScale = 1f;
@@ -597,6 +617,25 @@ namespace Primordia.UI
         private RectTransform _abilityClusterRt;
         private readonly List<AbilitySlotUI> _abilitySlots = new List<AbilitySlotUI>(3);
         private CanvasGroup _tutorialCanvasGroup;
+
+        // Bloque 4: Barra discreta de Impulso Alar (solo visible con Vuelo Secreto desbloqueado en uso/recarga)
+        private GameObject _wingImpulseBarObj;
+        private Image _wingImpulseFill;
+        private TextMeshProUGUI _wingImpulseText;
+
+        // Bloque 5: Overlay de Susurros del Climax de Era III y Pantalla de Revelacion de Era IV
+        private GameObject _era3ClimaxOverlay;
+        private TextMeshProUGUI _climaxWhisperText;
+        private TextMeshProUGUI _climaxSkipHintText;
+        private CanvasGroup _climaxWhisperGroup;
+        private GameObject _era4RevealScreen;
+        private Image _era4ModalBorder;
+        private Image _era4ApexEmblemImg;
+        private TextMeshProUGUI _era4ApexTitleText;
+        private TextMeshProUGUI _era4ApexDescText;
+        private readonly TextMeshProUGUI[] _era4StatValues = new TextMeshProUGUI[6];
+        private int _lastClimaxWhisperIdx = -1;
+        private int _lastEra4StatHash = -1;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         private GameObject _devOverlayObj;
         private TextMeshProUGUI _inspect1Text;
@@ -1020,6 +1059,7 @@ namespace Primordia.UI
             UpdateMutagenicFrenzyUI();
             UpdateCatalyticEnzymeUI();
             UpdateLeviathanDuelUI();
+            ResolveOffscreenIndicatorOverlaps();
             UpdateEdgePulseFlash();
             if (_nonCriticalBannerCooldown > 0f)
                 _nonCriticalBannerCooldown = Mathf.Max(0f, _nonCriticalBannerCooldown - Time.unscaledDeltaTime);
@@ -1031,6 +1071,18 @@ namespace Primordia.UI
             UpdateMyOrganismLivePreview();
             UpdateEvolutionTimelineUI();
             UpdateDnaMutationAnimation();
+            UpdateEra3OrganicCompass();
+            UpdateMotherNodeProximityHint();
+            UpdateWingImpulseUI();
+            UpdateEra3ClimaxOverlay();
+            {
+                bool isPlayingNow = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+                EconomyManager ecoPill = EconomyManager.Instance;
+                int pCount = ecoPill != null ? ecoPill.PendingSkillPoints : 0;
+                bool hasBranch = ecoPill != null && ecoPill.HasAnyUpgradeablePassiveBranch;
+                if (pCount != _lastPendingPointsPillCount || isPlayingNow != _lastPendingPillPlaying || hasBranch != _lastPendingPillHasBranch)
+                    RefreshPendingPointsPill(isPlayingNow);
+            }
 
             // Failsafe del mismo frame: evitar cualquier hardlock en MutagenicChoice si hay 0 botones activos/interactables
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.MutagenicChoice)
@@ -1063,8 +1115,11 @@ namespace Primordia.UI
                 LocalizationManager.Get("seal.apex_flight.title"),
                 LocalizationManager.Get("seal.apex_flight.desc"),
                 PrimordiaPalette.AnomalocarisGold);
+            ShowCombatBanner(
+                LocalizationManager.Get("era3.banner.secret_flight"),
+                PrimordiaPalette.AnomalocarisGold);
             _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
-            _edgePulseTimer = 1.6f;
+            _edgePulseTimer = 1.8f;
         }
 
         private void OnResourceCollectedPulse(double amount, Vector3 worldPos, int tier, bool isRare)
@@ -1188,14 +1243,12 @@ namespace Primordia.UI
 
             if (_lethalVignetteImg != null)
             {
-                bool inLethal = player.IsInLethalZone && playing;
+                bool inLethal = !eraThree && player.IsInLethalZone && playing;
                 if (inLethal)
                 {
                     float p = player.LethalZoneProgress01;
                     float pulse = 0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * (7f + p * 8f));
-                    Color vigCol = eraThree
-                        ? new Color(0.58f, 0.24f, 0.08f, 1f)
-                        : (eraOne ? new Color(0.95f, 0.24f, 0.14f, 1f) : new Color(0.68f, 0.10f, 0.42f, 1f));
+                    Color vigCol = eraOne ? new Color(0.95f, 0.24f, 0.14f, 1f) : new Color(0.68f, 0.10f, 0.42f, 1f);
                     vigCol.a = Mathf.Clamp01((0.28f + 0.56f * p) * pulse);
                     _lethalVignetteImg.color = vigCol;
                     if (!_lethalVignetteImg.gameObject.activeSelf)
@@ -1209,16 +1262,27 @@ namespace Primordia.UI
 
             if (_lethalBannerObj != null)
             {
-                bool showBanner = player.IsInLethalZone && !player.IsRespawning && playing;
+                bool showBorderEra3 = eraThree && player.Era3BorderFactor01 > 0.65f && !player.IsRespawning && playing;
+                bool showBanner = eraThree ? showBorderEra3 : (player.IsInLethalZone && !player.IsRespawning && playing);
                 if (_lethalBannerObj.activeSelf != showBanner)
                     _lethalBannerObj.SetActive(showBanner);
                 if (showBanner && _lethalBannerBorder != null && _lethalBannerText != null)
                 {
-                    float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 8f);
-                    Color warnCol = eraThree
-                        ? PrimordiaPalette.Hex("#D97706")
-                        : (eraOne ? PrimordiaPalette.Hex("#FF6B4A") : PrimordiaPalette.Hex("#F43F5E"));
-                    _lethalBannerBorder.color = Color.Lerp(warnCol, PrimordiaPalette.AnomalocarisGold, pulse * 0.35f);
+                    var bgImg = _lethalBannerObj.GetComponent<Image>();
+                    if (eraThree)
+                    {
+                        if (bgImg != null) bgImg.color = new Color(0.06f, 0.12f, 0.13f, 0.84f);
+                        _lethalBannerBorder.color = new Color(0.54f, 0.72f, 0.70f, 0.90f);
+                        _lethalBannerText.color = new Color(0.84f, 0.94f, 0.93f, 0.96f);
+                    }
+                    else
+                    {
+                        if (bgImg != null) bgImg.color = new Color(0.18f, 0.03f, 0.04f, 0.90f);
+                        float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 8f);
+                        Color warnCol = eraOne ? PrimordiaPalette.Hex("#FF6B4A") : PrimordiaPalette.Hex("#F43F5E");
+                        _lethalBannerBorder.color = Color.Lerp(warnCol, PrimordiaPalette.AnomalocarisGold, pulse * 0.35f);
+                        _lethalBannerText.color = Color.white;
+                    }
                     int lethalScale = eraThree ? 3 : (eraOne ? 1 : 2);
                     string curLang = LocalizationManager.CurrentLanguageCode;
                     if (lethalScale != _lastLethalScale || !string.Equals(curLang, _lastLethalLang, System.StringComparison.Ordinal))
@@ -1295,13 +1359,14 @@ namespace Primordia.UI
 
         private void UpdateMicroEventUI()
         {
+            bool playing = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
             EcosystemEventManager evt = EcosystemEventManager.Instance;
             _eventSlotBuffer.Clear();
             if (evt != null)
                 evt.GetActiveEventSlots(_eventSlotBuffer);
             bool hasEvent = _eventSlotBuffer.Count > 0;
             bool showBanner = false;
-            if (hasEvent)
+            if (hasEvent && playing)
             {
                 for (int i = 0; i < _eventSlotBuffer.Count; i++)
                 {
@@ -1328,6 +1393,16 @@ namespace Primordia.UI
                 }
             }
 
+            if (!playing)
+            {
+                if (_offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf) _offscreenIndicatorObj.SetActive(false);
+                if (_offscreenIndicator2Obj != null && _offscreenIndicator2Obj.activeSelf) _offscreenIndicator2Obj.SetActive(false);
+                if (_catalyticCompassObj != null && _catalyticCompassObj.activeSelf) _catalyticCompassObj.SetActive(false);
+                if (_mutagenicCompassObj != null && _mutagenicCompassObj.activeSelf) _mutagenicCompassObj.SetActive(false);
+                if (_duelCompassObj != null && _duelCompassObj.activeSelf) _duelCompassObj.SetActive(false);
+                return;
+            }
+
             UpdateEventCompassSlot(_offscreenIndicatorObj, _offscreenBg, _offscreenBorder, _offscreenArrowRt, _offscreenArrowImg, _offscreenDistText,
                 _eventSlotBuffer.Count > 0, _eventSlotBuffer.Count > 0 ? _eventSlotBuffer[0] : default, null);
 
@@ -1336,6 +1411,88 @@ namespace Primordia.UI
                 : (Vector2?)null;
             UpdateEventCompassSlot(_offscreenIndicator2Obj, _offscreen2Bg, _offscreen2Border, _offscreen2ArrowRt, _offscreen2ArrowImg, _offscreen2DistText,
                 _eventSlotBuffer.Count > 1, _eventSlotBuffer.Count > 1 ? _eventSlotBuffer[1] : default, firstPos);
+        }
+
+        private void ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out float uiScale)
+        {
+            uiScale = _canvas != null ? Mathf.Max(0.5f, _canvas.scaleFactor) : 1f;
+            minX = Screen.width * 0.055f;
+            maxX = Screen.width * 0.945f;
+            minY = Screen.height * 0.20f;
+            maxY = Mathf.Min(Screen.height * 0.78f, Screen.height - 108f * uiScale);
+            if (maxY < minY + 40f) maxY = minY + 40f;
+        }
+
+        private void ClampOffscreenSafeZones(ref Vector2 edgePos, float minX, float maxX, float minY, float maxY)
+        {
+            float uiScale = _canvas != null ? Mathf.Max(0.5f, _canvas.scaleFactor) : 1f;
+            // Exclusión estricta de toda la columna izquierda (ADN/Objetivo arriba-medio y BICHOPEDIA [B]/AUDIO/PAUSA abajo)
+            float xMinLeft = edgePos.y > Screen.height * 0.22f
+                ? Mathf.Max(350f * uiScale, Screen.width * 0.24f)
+                : Mathf.Max(290f * uiScale, Screen.width * 0.18f);
+            if (edgePos.x < xMinLeft)
+                edgePos.x = Mathf.Clamp(xMinLeft + 24f * uiScale, minX, maxX);
+
+            // Zona de exclusión de banners superiores apilados (combate / toast / evento)
+            bool hasTopBanners = (_combatBannerObj != null && _combatBannerObj.activeSelf)
+                || (_milestoneToastObj != null && _milestoneToastObj.activeSelf);
+            if (hasTopBanners && edgePos.x > Screen.width * 0.24f && edgePos.x < Screen.width * 0.76f)
+            {
+                float topExclMinY = Screen.height - 265f * uiScale;
+                if (edgePos.y > topExclMinY)
+                    edgePos.y = Mathf.Clamp(Screen.height - 270f * uiScale, minY, maxY);
+            }
+            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
+        }
+
+        private void ResolveOffscreenIndicatorOverlaps()
+        {
+            _activeOffscreenRts.Clear();
+            void TryAdd(GameObject go)
+            {
+                if (go != null && go.activeSelf)
+                {
+                    var rt = go.GetComponent<RectTransform>();
+                    if (rt != null) _activeOffscreenRts.Add(rt);
+                }
+            }
+            TryAdd(_offscreenIndicatorObj);
+            TryAdd(_offscreenIndicator2Obj);
+            TryAdd(_catalyticCompassObj);
+            TryAdd(_mutagenicCompassObj);
+            TryAdd(_duelCompassObj);
+            if (_activeOffscreenRts.Count < 2) return;
+
+            ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out float uiScale);
+            float minGapX = 140f * uiScale;
+            float minGapY = 48f * uiScale;
+
+            _activeOffscreenRts.Sort((a, b) => b.position.y.CompareTo(a.position.y));
+            for (int pass = 0; pass < 3; pass++)
+            {
+                for (int i = 0; i < _activeOffscreenRts.Count; i++)
+                {
+                    for (int j = i + 1; j < _activeOffscreenRts.Count; j++)
+                    {
+                        Vector2 pi = _activeOffscreenRts[i].position;
+                        Vector2 pj = _activeOffscreenRts[j].position;
+                        if (Mathf.Abs(pi.x - pj.x) < minGapX && Mathf.Abs(pi.y - pj.y) < minGapY)
+                        {
+                            float needed = minGapY - Mathf.Abs(pi.y - pj.y);
+                            if (pj.y - needed >= minY)
+                                pj.y -= needed;
+                            else if (pi.y + needed <= maxY)
+                                pi.y += needed;
+                            else
+                                pj.y = Mathf.Clamp(pj.y + needed, minY, maxY);
+                            ClampOffscreenSafeZones(ref pi, minX, maxX, minY, maxY);
+                            ClampOffscreenSafeZones(ref pj, minX, maxX, minY, maxY);
+                            _activeOffscreenRts[i].position = new Vector3(pi.x, pi.y, 0f);
+                            _activeOffscreenRts[j].position = new Vector3(pj.x, pj.y, 0f);
+                        }
+                    }
+                }
+            }
         }
 
         private void UpdateEventCompassSlot(
@@ -1356,6 +1513,18 @@ namespace Primordia.UI
                 return;
             }
 
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                && PlayerOrganismController.Instance != null)
+            {
+                Vector3 pPos = PlayerOrganismController.Instance.transform.position;
+                float distXZ = Vector2.Distance(new Vector2(pPos.x, pPos.z), new Vector2(slot.WorldPos.x, slot.WorldPos.z));
+                if (distXZ > Era3OffscreenMaxDistance)
+                {
+                    if (compassObj.activeSelf) compassObj.SetActive(false);
+                    return;
+                }
+            }
+
             Vector3 sp = _cam.WorldToScreenPoint(slot.WorldPos);
             if (sp.z < 0f)
             {
@@ -1363,10 +1532,7 @@ namespace Primordia.UI
                 sp.y = Screen.height - sp.y;
             }
 
-            float minX = Screen.width * 0.06f;
-            float maxX = Screen.width * 0.94f;
-            float minY = Screen.height * 0.21f;
-            float maxY = Screen.height * 0.72f;
+            ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out float uiScale);
 
             bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
             if (onScreen)
@@ -1387,12 +1553,12 @@ namespace Primordia.UI
             edgePos.x = Mathf.Clamp(edgePos.x, minX, maxX);
             edgePos.y = Mathf.Clamp(edgePos.y, minY, maxY);
 
-            if (avoidScreenPos.HasValue && Vector2.Distance(edgePos, avoidScreenPos.Value) < 74f)
+            if (avoidScreenPos.HasValue && Vector2.Distance(edgePos, avoidScreenPos.Value) < 74f * uiScale)
             {
-                float shift = edgePos.y < Screen.height * 0.5f ? 76f : -76f;
+                float shift = edgePos.y < Screen.height * 0.5f ? 76f * uiScale : -76f * uiScale;
                 edgePos.y = Mathf.Clamp(edgePos.y + shift, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
+            ClampOffscreenSafeZones(ref edgePos, minX, maxX, minY, maxY);
 
             var indRt = compassObj.GetComponent<RectTransform>();
             indRt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1405,7 +1571,7 @@ namespace Primordia.UI
             if (arrowRt != null)
             {
                 arrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
-                arrowRt.anchoredPosition = dir * 48f;
+                PositionCompassArrowOutsidePill(arrowRt, dir);
             }
             if (arrowImg != null) arrowImg.color = pulseCol;
 
@@ -1415,6 +1581,15 @@ namespace Primordia.UI
                 distText.text = LocalizationManager.Format("event.compass_dist", slot.ShortLabel, dist);
                 distText.color = Color.white;
             }
+        }
+
+        private static void PositionCompassArrowOutsidePill(RectTransform arrowRt, Vector2 dir, float pillW = 188f, float pillH = 48f, float gapPx = 18f)
+        {
+            float halfW = pillW * 0.5f + gapPx;
+            float halfH = pillH * 0.5f + gapPx;
+            float ax = Mathf.Abs(dir.x) > 0.001f ? halfW / Mathf.Abs(dir.x) : 9999f;
+            float ay = Mathf.Abs(dir.y) > 0.001f ? halfH / Mathf.Abs(dir.y) : 9999f;
+            arrowRt.anchoredPosition = dir * Mathf.Min(ax, ay);
         }
 
         private void OnEcosystemEventStarted(EcosystemEventType evtType)
@@ -1467,6 +1642,12 @@ namespace Primordia.UI
             }
 
             if (_catalyticCompassObj == null) return;
+            bool playingNow = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+            if (!playingNow)
+            {
+                if (_catalyticCompassObj.activeSelf) _catalyticCompassObj.SetActive(false);
+                return;
+            }
             EcosystemEventManager evt = EcosystemEventManager.Instance;
             bool hasEnzyme = evt != null && evt.HasActiveCatalyticEnzyme;
             if (!hasEnzyme || _cam == null)
@@ -1476,6 +1657,16 @@ namespace Primordia.UI
             }
 
             Vector3 worldPos = evt.CatalyticEnzymeWorldPos;
+            if (scale >= 3 && PlayerOrganismController.Instance != null)
+            {
+                Vector3 pPos = PlayerOrganismController.Instance.transform.position;
+                if (Vector2.Distance(new Vector2(pPos.x, pPos.z), new Vector2(worldPos.x, worldPos.z)) > Era3OffscreenMaxDistance)
+                {
+                    if (_catalyticCompassObj.activeSelf) _catalyticCompassObj.SetActive(false);
+                    return;
+                }
+            }
+
             Vector3 sp = _cam.WorldToScreenPoint(worldPos);
             if (sp.z < 0f)
             {
@@ -1483,10 +1674,7 @@ namespace Primordia.UI
                 sp.y = Screen.height - sp.y;
             }
 
-            float minX = Screen.width * 0.06f;
-            float maxX = Screen.width * 0.94f;
-            float minY = Screen.height * 0.21f;
-            float maxY = Screen.height * 0.72f;
+            ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out float uiScale);
             bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
             if (onScreen)
             {
@@ -1509,10 +1697,10 @@ namespace Primordia.UI
             if (_offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf)
             {
                 Vector3 op = _offscreenIndicatorObj.transform.position;
-                if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 70f)
-                    edgePos.y = Mathf.Clamp(edgePos.y + 72f, minY, maxY);
+                if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 70f * uiScale)
+                    edgePos.y = Mathf.Clamp(edgePos.y + 72f * uiScale, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
+            ClampOffscreenSafeZones(ref edgePos, minX, maxX, minY, maxY);
 
             var rt = _catalyticCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1523,7 +1711,7 @@ namespace Primordia.UI
             if (_catalyticArrowRt != null)
             {
                 _catalyticArrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
-                _catalyticArrowRt.anchoredPosition = dir * 48f;
+                PositionCompassArrowOutsidePill(_catalyticArrowRt, dir);
             }
             if (_catalyticArrowImg != null) _catalyticArrowImg.color = pulseCol;
             if (_catalyticDistText != null && PlayerOrganismController.Instance != null)
@@ -1557,13 +1745,25 @@ namespace Primordia.UI
             }
 
             if (_duelCompassObj == null) return;
-            if (!active || _cam == null)
+            bool playingNow = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+            if (!active || !playingNow || _cam == null)
             {
                 if (_duelCompassObj.activeSelf) _duelCompassObj.SetActive(false);
                 return;
             }
 
             Vector3 worldPos = pm.DuelCenterWorldPos;
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                && PlayerOrganismController.Instance != null)
+            {
+                Vector3 pPos = PlayerOrganismController.Instance.transform.position;
+                if (Vector2.Distance(new Vector2(pPos.x, pPos.z), new Vector2(worldPos.x, worldPos.z)) > Era3OffscreenMaxDistance)
+                {
+                    if (_duelCompassObj.activeSelf) _duelCompassObj.SetActive(false);
+                    return;
+                }
+            }
+
             Vector3 sp = _cam.WorldToScreenPoint(worldPos);
             if (sp.z < 0f)
             {
@@ -1571,10 +1771,7 @@ namespace Primordia.UI
                 sp.y = Screen.height - sp.y;
             }
 
-            float minX = Screen.width * 0.06f;
-            float maxX = Screen.width * 0.94f;
-            float minY = Screen.height * 0.21f;
-            float maxY = Screen.height * 0.72f;
+            ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out float uiScale);
             bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
             if (onScreen)
             {
@@ -1597,10 +1794,10 @@ namespace Primordia.UI
             if (_offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf)
             {
                 Vector3 op = _offscreenIndicatorObj.transform.position;
-                if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 68f)
-                    edgePos.y = Mathf.Clamp(edgePos.y - 68f, minY, maxY);
+                if (Vector2.Distance(edgePos, new Vector2(op.x, op.y)) < 68f * uiScale)
+                    edgePos.y = Mathf.Clamp(edgePos.y - 68f * uiScale, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
+            ClampOffscreenSafeZones(ref edgePos, minX, maxX, minY, maxY);
 
             var rt = _duelCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1613,7 +1810,7 @@ namespace Primordia.UI
             if (_duelArrowRt != null)
             {
                 _duelArrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
-                _duelArrowRt.anchoredPosition = dir * 48f;
+                PositionCompassArrowOutsidePill(_duelArrowRt, dir);
             }
             if (_duelArrowImg != null) _duelArrowImg.color = pulseCol;
             if (_duelDistText != null && PlayerOrganismController.Instance != null)
@@ -1693,13 +1890,25 @@ namespace Primordia.UI
             }
 
             if (_mutagenicCompassObj == null) return;
-            if (!hasNucleus || _cam == null)
+            bool playingNow = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+            if (!hasNucleus || !playingNow || _cam == null)
             {
                 if (_mutagenicCompassObj.activeSelf) _mutagenicCompassObj.SetActive(false);
                 return;
             }
 
             Vector3 worldPos = evt.MutagenicNucleusWorldPos;
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                && PlayerOrganismController.Instance != null)
+            {
+                Vector3 pPos = PlayerOrganismController.Instance.transform.position;
+                if (Vector2.Distance(new Vector2(pPos.x, pPos.z), new Vector2(worldPos.x, worldPos.z)) > Era3OffscreenMaxDistance)
+                {
+                    if (_mutagenicCompassObj.activeSelf) _mutagenicCompassObj.SetActive(false);
+                    return;
+                }
+            }
+
             Vector3 sp = _cam.WorldToScreenPoint(worldPos);
             if (sp.z < 0f)
             {
@@ -1707,10 +1916,7 @@ namespace Primordia.UI
                 sp.y = Screen.height - sp.y;
             }
 
-            float minX = Screen.width * 0.06f;
-            float maxX = Screen.width * 0.94f;
-            float minY = Screen.height * 0.21f;
-            float maxY = Screen.height * 0.72f;
+            ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out float uiScale);
             bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
             if (onScreen)
             {
@@ -1733,10 +1939,10 @@ namespace Primordia.UI
             if (_offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf)
             {
                 Vector3 otherPos = _offscreenIndicatorObj.transform.position;
-                if (Vector2.Distance(edgePos, new Vector2(otherPos.x, otherPos.y)) < 68f)
-                    edgePos.y = Mathf.Clamp(edgePos.y + 66f, minY, maxY);
+                if (Vector2.Distance(edgePos, new Vector2(otherPos.x, otherPos.y)) < 68f * uiScale)
+                    edgePos.y = Mathf.Clamp(edgePos.y + 66f * uiScale, minY, maxY);
             }
-            AvoidAbilityClusterCorner(ref edgePos, minX, maxX, minY, maxY);
+            ClampOffscreenSafeZones(ref edgePos, minX, maxX, minY, maxY);
 
             var rt = _mutagenicCompassObj.GetComponent<RectTransform>();
             rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
@@ -1747,7 +1953,7 @@ namespace Primordia.UI
             if (_mutagenicArrowRt != null)
             {
                 _mutagenicArrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
-                _mutagenicArrowRt.anchoredPosition = dir * 48f;
+                PositionCompassArrowOutsidePill(_mutagenicArrowRt, dir);
             }
             if (_mutagenicArrowImg != null) _mutagenicArrowImg.color = pulseCol;
             if (_mutagenicDistText != null && PlayerOrganismController.Instance != null)
@@ -1758,10 +1964,206 @@ namespace Primordia.UI
             }
         }
 
+        private void BuildEra3OrganicCompass(Transform parent)
+        {
+            _era3CompassObj = new GameObject("Era3OrganicCompass", typeof(RectTransform));
+            _era3CompassObj.transform.SetParent(parent, false);
+            var rootRt = _era3CompassObj.GetComponent<RectTransform>();
+            rootRt.anchorMin = new Vector2(0.5f, 1f);
+            rootRt.anchorMax = new Vector2(0.5f, 1f);
+            rootRt.pivot = new Vector2(0.5f, 1f);
+            rootRt.anchoredPosition = new Vector2(0f, -10f);
+            rootRt.sizeDelta = new Vector2(420f, 52f);
+
+            var bandImg = CreateRectImage("CompassBand", _era3CompassObj.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(410f, 32f),
+                new Color(0.012f, 0.036f, 0.062f, 0.84f), _solidSprite);
+            bandImg.rectTransform.pivot = new Vector2(0.5f, 1f);
+            bandImg.raycastTarget = false;
+
+            var topLine = CreateRectImage("TopLine", bandImg.transform,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 1.5f),
+                new Color(0.32f, 0.90f, 0.96f, 0.60f), _solidSprite);
+            topLine.rectTransform.pivot = new Vector2(0.5f, 1f);
+            topLine.raycastTarget = false;
+            var botLine = CreateRectImage("BotLine", bandImg.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1.5f),
+                new Color(0.32f, 0.90f, 0.96f, 0.42f), _solidSprite);
+            botLine.rectTransform.pivot = new Vector2(0.5f, 0f);
+            botLine.raycastTarget = false;
+
+            string[] cardKeys = { "compass.n", "compass.e", "compass.s", "compass.w" };
+            for (int i = 0; i < 4; i++)
+            {
+                int idx = i;
+                var txt = BindLoc(CreateText($"Card_{i}", bandImg.transform, string.Empty,
+                    12.5f, FontStyles.Bold, new Color(0.84f, 0.95f, 1.00f, 0.88f),
+                    Vector2.zero, new Vector2(24f, 20f), TextAlignmentOptions.Center,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f)),
+                    () => LocalizationManager.Get(cardKeys[idx]));
+                txt.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                txt.raycastTarget = false;
+                _compassCardinals[i] = txt;
+            }
+
+            // Marcador 1: Nodo Madre apagado más cercano (diamante cian)
+            var nodeHost = new GameObject("CompassNodeMarker", typeof(RectTransform));
+            nodeHost.transform.SetParent(bandImg.transform, false);
+            _compassNodeMarkerRt = nodeHost.GetComponent<RectTransform>();
+            _compassNodeMarkerRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _compassNodeMarkerRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _compassNodeMarkerRt.pivot = new Vector2(0.5f, 0.5f);
+            _compassNodeMarkerRt.sizeDelta = new Vector2(46f, 28f);
+            var nIcon = CreateRectImage("NodeIcon", nodeHost.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 5f), new Vector2(10f, 10f),
+                new Color(0.16f, 0.94f, 1.00f, 1f), _solidSprite);
+            nIcon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            nIcon.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            nIcon.raycastTarget = false;
+            _compassNodeDistText = CreateText("NodeDist", nodeHost.transform, string.Empty,
+                10.5f, FontStyles.Bold, new Color(0.76f, 0.98f, 1.00f, 1f),
+                new Vector2(0f, -8f), new Vector2(52f, 14f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _compassNodeDistText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _compassNodeDistText.raycastTarget = false;
+
+            // Marcador 2: Ruina Radiactiva más cercana (triángulo verde ácido)
+            var ruinHost = new GameObject("CompassRuinMarker", typeof(RectTransform));
+            ruinHost.transform.SetParent(bandImg.transform, false);
+            _compassRuinMarkerRt = ruinHost.GetComponent<RectTransform>();
+            _compassRuinMarkerRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _compassRuinMarkerRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _compassRuinMarkerRt.pivot = new Vector2(0.5f, 0.5f);
+            _compassRuinMarkerRt.sizeDelta = new Vector2(46f, 28f);
+            var rIcon = CreateRectImage("RuinIcon", ruinHost.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 5f), new Vector2(12f, 12f),
+                new Color(0.46f, 1.00f, 0.24f, 1f), _arrowSprite != null ? _arrowSprite : _solidSprite);
+            rIcon.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            rIcon.raycastTarget = false;
+            _compassRuinDistText = CreateText("RuinDist", ruinHost.transform, string.Empty,
+                10.5f, FontStyles.Bold, new Color(0.78f, 1.00f, 0.58f, 1f),
+                new Vector2(0f, -8f), new Vector2(52f, 14f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _compassRuinDistText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _compassRuinDistText.raycastTarget = false;
+
+            // Marcador 3: Coloso o Evento cercano (< 110m, disco ámbar/rojo)
+            var threatHost = new GameObject("CompassThreatMarker", typeof(RectTransform));
+            threatHost.transform.SetParent(bandImg.transform, false);
+            _compassThreatMarkerRt = threatHost.GetComponent<RectTransform>();
+            _compassThreatMarkerRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _compassThreatMarkerRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _compassThreatMarkerRt.pivot = new Vector2(0.5f, 0.5f);
+            _compassThreatMarkerRt.sizeDelta = new Vector2(46f, 28f);
+            _compassThreatIconImg = CreateRectImage("ThreatIcon", threatHost.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 5f), new Vector2(11f, 11f),
+                new Color(0.98f, 0.64f, 0.14f, 1f), _circleDiscSprite != null ? _circleDiscSprite : _solidSprite);
+            _compassThreatIconImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _compassThreatIconImg.raycastTarget = false;
+            _compassThreatDistText = CreateText("ThreatDist", threatHost.transform, string.Empty,
+                10.5f, FontStyles.Bold, new Color(1.00f, 0.84f, 0.46f, 1f),
+                new Vector2(0f, -8f), new Vector2(52f, 14f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            _compassThreatDistText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _compassThreatDistText.raycastTarget = false;
+
+            _era3SectorLabelText = CreateText("Era3SectorLabel", _era3CompassObj.transform, string.Empty,
+                12.5f, FontStyles.Bold, new Color(0.84f, 0.95f, 0.98f, 0.98f),
+                new Vector2(0f, -35f), new Vector2(390f, 18f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            _era3SectorLabelText.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(_era3SectorLabelText, 9.5f, 12.5f, wrap: false);
+
+            _era3CompassObj.SetActive(false);
+        }
+
+        private void UpdateEra3OrganicCompass()
+        {
+            if (_era3CompassObj == null) return;
+            bool show = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                && Scale3ChunkManager.Instance != null
+                && PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+            if (_era3CompassObj.activeSelf != show)
+                _era3CompassObj.SetActive(show);
+            if (!show) return;
+
+            PlayerOrganismController pl = PlayerOrganismController.Instance;
+            if (pl == null) return;
+            Vector3 pPos = pl.transform.position;
+            float camYaw = _cam != null ? _cam.transform.eulerAngles.y : (Camera.main != null ? Camera.main.transform.eulerAngles.y : 0f);
+            const float halfBar = 180f;
+            const float fovSpanDeg = 115f;
+
+            for (int i = 0; i < 4; i++)
+            {
+                if (_compassCardinals[i] == null) continue;
+                float delta = Mathf.DeltaAngle(camYaw, i * 90f);
+                bool vis = Mathf.Abs(delta) <= fovSpanDeg * 0.65f;
+                _compassCardinals[i].gameObject.SetActive(vis);
+                if (vis)
+                    _compassCardinals[i].rectTransform.anchoredPosition = new Vector2(Mathf.Clamp((delta / fovSpanDeg) * 2f, -1f, 1f) * halfBar, 0f);
+            }
+
+            void PlaceMarker(RectTransform rt, TextMeshProUGUI distTxt, bool visible, Vector3 targetPos, float distMeters)
+            {
+                if (rt == null) return;
+                rt.gameObject.SetActive(visible);
+                if (!visible) return;
+                float bearing = Mathf.Atan2(targetPos.x - pPos.x, targetPos.z - pPos.z) * Mathf.Rad2Deg;
+                float delta = Mathf.DeltaAngle(camYaw, bearing);
+                float nx = Mathf.Clamp(delta / (fovSpanDeg * 0.6f), -1f, 1f);
+                rt.anchoredPosition = new Vector2(nx * halfBar, 0f);
+                if (distTxt != null)
+                    distTxt.text = $"{Mathf.RoundToInt(distMeters)}m";
+            }
+
+            Scale3ChunkManager cm = Scale3ChunkManager.Instance;
+            bool hasNode = cm.TryGetNearestUnpurifiedMotherNode(pPos, out Vector3 nodePos, out float nodeDist);
+            PlaceMarker(_compassNodeMarkerRt, _compassNodeDistText, hasNode, nodePos, nodeDist);
+
+            bool hasRuin = cm.TryGetNearestRuin(pPos, out Vector3 ruinPos, out float ruinDist);
+            PlaceMarker(_compassRuinMarkerRt, _compassRuinDistText, hasRuin, ruinPos, ruinDist);
+
+            bool hasThreat = false;
+            Vector3 threatPos = Vector3.zero;
+            float threatDist = 110f;
+            bool isEvent = false;
+            _compassLevBuffer.Clear();
+            PredatorManager.Instance?.GetActiveLeviathanPositions(_compassLevBuffer);
+            for (int l = 0; l < _compassLevBuffer.Count; l++)
+            {
+                float d = Vector2.Distance(new Vector2(pPos.x, pPos.z), new Vector2(_compassLevBuffer[l].x, _compassLevBuffer[l].z));
+                if (d < threatDist) { threatDist = d; threatPos = _compassLevBuffer[l]; hasThreat = true; isEvent = false; }
+            }
+            EcosystemEventManager eem = EcosystemEventManager.Instance;
+            if (eem != null && eem.HasActiveEvent)
+            {
+                float d = Vector2.Distance(new Vector2(pPos.x, pPos.z), new Vector2(eem.ActiveEventWorldPos.x, eem.ActiveEventWorldPos.z));
+                if (d < threatDist) { threatDist = d; threatPos = eem.ActiveEventWorldPos; hasThreat = true; isEvent = true; }
+            }
+            if (_compassThreatIconImg != null)
+                _compassThreatIconImg.color = isEvent ? new Color(0.98f, 0.78f, 0.16f, 1f) : new Color(0.94f, 0.28f, 0.22f, 1f);
+            PlaceMarker(_compassThreatMarkerRt, _compassThreatDistText, hasThreat, threatPos, threatDist);
+
+            if (_era3SectorLabelText != null)
+            {
+                Era3SectorType sec = cm.GetSectorTypeAt(pPos);
+                _era3SectorLabelText.text = LocalizationManager.Get(Scale3ChunkManager.GetSectorLocalizationKey(sec));
+                _era3SectorLabelText.color = sec switch
+                {
+                    Era3SectorType.PostHumanRuins => new Color(0.56f, 1.00f, 0.28f, 0.96f),
+                    Era3SectorType.MotherNodeSanctuary => new Color(0.28f, 0.92f, 1.00f, 0.96f),
+                    Era3SectorType.PredatorNest => new Color(0.96f, 0.42f, 0.28f, 0.96f),
+                    Era3SectorType.StarterClearing => new Color(0.76f, 0.96f, 0.84f, 0.92f),
+                    _ => new Color(0.74f, 0.88f, 0.82f, 0.88f)
+                };
+            }
+        }
+
         private void LayoutTopBanners()
         {
             bool nonCriticalSlotUsed = false;
-            float y = -18f;
+            float y = (_era3CompassObj != null && _era3CompassObj.activeSelf) ? -88f : -18f;
             y = PositionTopBanner(_lethalBannerObj, y);
             y = PositionTopBanner(_combatBannerObj, y);
             y = PositionTopBanner(_frenzyBannerObj, y);
@@ -1794,8 +2196,12 @@ namespace Primordia.UI
             if (go == null || !go.activeSelf) return curY;
             var rt = go.GetComponent<RectTransform>();
             if (rt == null) return curY;
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
             rt.anchoredPosition = new Vector2(0f, curY);
-            return curY - rt.sizeDelta.y - 14f;
+            float h = Mathf.Max(rt.sizeDelta.y, rt.rect.height);
+            return curY - h - 14f;
         }
 
         private void UpdateEdgePulseFlash()
@@ -1891,7 +2297,8 @@ namespace Primordia.UI
                     return;
                 if (DiscoverySpotlightManager.Instance != null && DiscoverySpotlightManager.Instance.IsActive)
                     return;
-                if (_nonCriticalBannerCooldown > 0f || _milestoneToastObj.activeSelf || HasActiveNonCriticalTopBanner())
+                if (_nonCriticalBannerCooldown > 0f || _milestoneToastObj.activeSelf || HasActiveNonCriticalTopBanner()
+                    || (_combatBannerObj != null && _combatBannerObj.activeSelf))
                     return;
                 _nonCriticalBannerCooldown = NonCriticalBannerCooldownSeconds;
                 PresentToastImmediate(title, desc, borderCol, isMajor: false);
@@ -1926,6 +2333,7 @@ namespace Primordia.UI
                 _milestoneToastDesc.text = desc;
             if (_milestoneToastBorder != null)
                 _milestoneToastBorder.color = borderCol;
+            LayoutTopBanners();
         }
 
         private void UpdateMilestoneToast()
@@ -2103,7 +2511,7 @@ namespace Primordia.UI
             ShowCombatBanner(text, color);
         }
 
-        private void ShowCombatBanner(string text, Color color)
+        public void ShowCombatBanner(string text, Color color)
         {
             if (string.IsNullOrEmpty(text)) return;
             if (_combatBannerObj == null || _combatBannerText == null) return;
@@ -2127,6 +2535,7 @@ namespace Primordia.UI
             _combatBannerText.color = color;
             if (_combatBannerBorder != null) _combatBannerBorder.color = color;
             _combatBannerObj.SetActive(true);
+            LayoutTopBanners();
         }
 
         private void UpdateCombatBanner()
@@ -2736,6 +3145,8 @@ namespace Primordia.UI
             BuildPauseScreen(canvasGo.transform);
             BuildBichopediaScreen(canvasGo.transform);
             BuildDemoEndScreen(canvasGo.transform);
+            BuildEra3ClimaxOverlay(canvasGo.transform);
+            BuildEra4RevealScreen(canvasGo.transform);
             BuildDiscoverySpotlightOverlay(canvasGo.transform);
             BuildEvolutionShowcaseOverlay(canvasGo.transform);
             BuildEvolutionTimelineOverlay(canvasGo.transform);
@@ -2911,8 +3322,8 @@ namespace Primordia.UI
 
             _nextEvolutionText = CreateText("NextEvoText", bioCluster.transform, LocalizationManager.Get("hud.next_evo"),
                 13f, FontStyles.Bold, PrimordiaPalette.Hex("#C084FC"),
-                new Vector2(28f, -190f), new Vector2(410f, 20f), TextAlignmentOptions.Left);
-            ConfigureFitText(_nextEvolutionText, 10.5f, 13f);
+                new Vector2(28f, -190f), new Vector2(430f, 20f), TextAlignmentOptions.Left);
+            ConfigureFitText(_nextEvolutionText, 9.5f, 13f, wrap: false, ellipsis: true);
 
             var nextEvoBg = CreateRectImage("NextEvoBg", bioCluster.transform,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -210f), new Vector2(404f, 6f),
@@ -2967,26 +3378,27 @@ namespace Primordia.UI
 
             var pillBtn = CreateSciFiButton("PendingSkillPointsPill", _hudScreen.transform,
                 LocalizationManager.Get("hud.pill_single"), 13f,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -278f), new Vector2(276f, 32f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -278f), new Vector2(316f, 34f),
                 out _pendingPointsPillBorder, out _pendingPointsPillText);
             _pendingPointsPillObj = pillBtn.gameObject;
             _pendingPointsPillObj.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
-            _pendingPointsPillObj.GetComponent<Image>().color = new Color(0.08f, 0.14f, 0.12f, 0.92f);
+            _pendingPointsPillObj.GetComponent<Image>().color = new Color(0.16f, 0.13f, 0.03f, 0.96f);
             _pendingPointsPillBorder.color = PrimordiaPalette.AnomalocarisGold;
-            _pendingPointsPillText.color = PrimordiaPalette.AnomalocarisGold;
-            ConfigureFitText(_pendingPointsPillText, 10f, 13f);
+            _pendingPointsPillText.color = new Color(1f, 0.95f, 0.72f, 1f);
+            ConfigureFitText(_pendingPointsPillText, 10.5f, 13.5f, wrap: false);
             pillBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.OpenDeferredLevelUpModal());
+            _pendingPointsPillObj.transform.SetAsLastSibling();
             _pendingPointsPillObj.SetActive(false);
 
             _toxicWarningText = CreateText("ToxicWarning", _hudScreen.transform, string.Empty,
                 15f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
-                new Vector2(28f, -318f), new Vector2(460f, 26f), TextAlignmentOptions.Left);
+                new Vector2(28f, -320f), new Vector2(460f, 26f), TextAlignmentOptions.Left);
             ConfigureFitText(_toxicWarningText, 11f, 15f);
             _toxicWarningText.gameObject.SetActive(false);
 
             _mycorrhizalHudText = CreateText("MycorrhizalHudText", _hudScreen.transform, string.Empty,
                 12.5f, FontStyles.Bold, PrimordiaPalette.Hex("#84CC16"),
-                new Vector2(28f, -348f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
+                new Vector2(28f, -350f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
             ConfigureFitText(_mycorrhizalHudText, 10f, 12.5f);
             _mycorrhizalHudText.gameObject.SetActive(false);
 
@@ -2995,6 +3407,21 @@ namespace Primordia.UI
                 new Vector2(28f, -378f), new Vector2(490f, 22f), TextAlignmentOptions.Left);
             ConfigureFitText(_era3GoalHudText, 9.5f, 12f);
             _era3GoalHudText.gameObject.SetActive(false);
+
+            BuildEra3OrganicCompass(_hudScreen.transform);
+
+            // Aviso inferior de proximidad a Nodo Madre latente (< 14m)
+            _motherNodeHintObj = CreateSciFiPanel("MotherNodeProximityHint", _hudScreen.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 38f), new Vector2(560f, 34f),
+                out Image mnBorder, pivot: new Vector2(0.5f, 0f));
+            _motherNodeHintObj.GetComponent<Image>().color = new Color(0.015f, 0.065f, 0.088f, 0.92f);
+            mnBorder.color = new Color(0.16f, 0.94f, 0.88f, 0.95f);
+            _motherNodeHintText = CreateText("MotherNodeHintText", _motherNodeHintObj.transform, string.Empty,
+                13f, FontStyles.Bold, new Color(0.76f, 0.99f, 0.96f, 1f),
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            SetEdgeOffsets(_motherNodeHintText.rectTransform, 14f, 3f, -14f, -3f);
+            ConfigureFitText(_motherNodeHintText, 10f, 13f, wrap: false);
+            _motherNodeHintObj.SetActive(false);
 
             // Banner Superior Central de Micro-Eventos
             _eventBannerObj = CreateSciFiPanel("EventBanner", _hudScreen.transform,
@@ -3348,6 +3775,28 @@ namespace Primordia.UI
                 "AbilityBtn_Leap", 2, new Vector2(-56f, 168f), 84f, leapCol, _iconLeapSprite, "hud.glyph_leap",
                 () => PlayerOrganismController.Instance?.TriggerAmphibiousLeap()));
 
+            // Barra discreta de Impulso Alar sobre el racimo de habilidades (Vuelo Secreto)
+            _wingImpulseBarObj = CreateSciFiPanel("WingImpulseBar", hudParent,
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-34f, 268f), new Vector2(228f, 34f),
+                out Image wiBorder, pivot: new Vector2(1f, 0f));
+            _wingImpulseBarObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.08f, 0.90f);
+            wiBorder.color = PrimordiaPalette.AnomalocarisGold;
+            _wingImpulseText = CreateText("WingImpulseText", _wingImpulseBarObj.transform,
+                LocalizationManager.Get("hud.wing_impulse"), 10.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(10f, -3f), new Vector2(208f, 16f), TextAlignmentOptions.Center);
+            ConfigureFitText(_wingImpulseText, 8.5f, 10.5f, wrap: false);
+            var wiTrack = CreateRectImage("Track", _wingImpulseBarObj.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 6f), new Vector2(-20f, 7f),
+                new Color(0.05f, 0.12f, 0.15f, 0.92f), _solidSprite);
+            wiTrack.rectTransform.pivot = new Vector2(0.5f, 0f);
+            _wingImpulseFill = CreateRectImage("Fill", wiTrack.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                PrimordiaPalette.AnomalocarisGold, _solidSprite);
+            _wingImpulseFill.type = Image.Type.Filled;
+            _wingImpulseFill.fillMethod = Image.FillMethod.Horizontal;
+            _wingImpulseFill.fillAmount = 1f;
+            _wingImpulseBarObj.SetActive(false);
+
             _abilityClusterRootObj.SetActive(false);
         }
 
@@ -3439,8 +3888,8 @@ namespace Primordia.UI
             ConfigureFitText(lvlTxt, 9f, 11f);
             lvlTxt.raycastTarget = false;
 
-            // Pildora inferior compacta de tecla localizada
-            float keyPillW = keyLocId == "hud.glyph_vortex" ? 82f : (keyLocId == "hud.glyph_dash" ? 64f : 38f);
+            // Pildora inferior compacta de tecla localizada (sin saltos ni recortes en ESPACIO / MANTENER [E])
+            float keyPillW = keyLocId == "hud.glyph_vortex" ? 104f : (keyLocId == "hud.glyph_dash" ? 74f : 48f);
             var keyPill = CreateRectImage("KeyPill", go.transform,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, -6f), new Vector2(keyPillW, 24f),
                 new Color(0.03f, 0.06f, 0.09f, 0.90f), _glassPanelSprite);
@@ -3451,8 +3900,9 @@ namespace Primordia.UI
                 11f, FontStyles.Bold, Color.Lerp(accent, Color.white, 0.45f),
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
                 () => LocalizationManager.Get(keyLocId));
-            SetEdgeOffsets(keyTxt.rectTransform, 4f, 1f, -4f, -1f);
-            ConfigureFitText(keyTxt, 9f, 11f);
+            SetEdgeOffsets(keyTxt.rectTransform, 6f, 1f, -6f, -1f);
+            ConfigureFitText(keyTxt, 9f, 11f, wrap: false);
+            keyTxt.overflowMode = TextOverflowModes.Overflow;
             keyTxt.raycastTarget = false;
 
             return new AbilitySlotUI
@@ -3468,6 +3918,7 @@ namespace Primordia.UI
                 readyFlashImage = flash,
                 cooldownText = cdTxt,
                 keyText = keyTxt,
+                keyPillRt = keyPill.rectTransform,
                 levelText = lvlTxt,
                 accentColor = accent,
                 baseScale = 1f,
@@ -3589,7 +4040,18 @@ namespace Primordia.UI
                 if (slot.levelText != null)
                     slot.levelText.color = Color.Lerp(slotAccent, Color.white, 0.35f);
                 if (slot.keyText != null)
+                {
                     slot.keyText.color = Color.Lerp(slotAccent, Color.white, 0.45f);
+                    if (slot.index == 2)
+                    {
+                        bool canFlyNow = EconomyManager.Instance != null && EconomyManager.Instance.SecretFlightUnlocked
+                            && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+                        string wantTxt = LocalizationManager.Get(canFlyNow ? "hud.glyph_leap_fly" : "hud.glyph_leap");
+                        if (slot.keyText.text != wantTxt) slot.keyText.text = wantTxt;
+                        if (slot.keyPillRt != null)
+                            slot.keyPillRt.sizeDelta = new Vector2(canFlyNow ? 116f : 48f, 24f);
+                    }
+                }
 
                 if (slot.haloImage != null)
                 {
@@ -3836,7 +4298,7 @@ namespace Primordia.UI
             dim.color = new Color(0.02f, 0.01f, 0.05f, 0.80f);
 
             var modal = CreateSciFiPanel("MutagenicChoiceModal", _mutagenicChoiceScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 430f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 394f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             modalBorder.color = PrimordiaPalette.MedusaMagenta;
@@ -3849,25 +4311,15 @@ namespace Primordia.UI
             ConfigureFitText(title, 19f, 26f);
             title.rectTransform.pivot = new Vector2(0.5f, 1f);
 
-            var sub = BindLoc(CreateText("MutagenicSub", modal.transform,
-                "",
-                14f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
-                new Vector2(0f, -64f), new Vector2(900f, 24f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("mutagenic.subtitle"));
-            ConfigureFitText(sub, 11f, 14f);
-            sub.rectTransform.pivot = new Vector2(0.5f, 1f);
-
             // Card 1: Impulso
             _mutDashCardObj = CreateSciFiPanel("MutDashCard", modal.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-304f, -108f), new Vector2(288f, 276f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-304f, -76f), new Vector2(288f, 276f),
                 out _mutDashAccent, pivot: new Vector2(0.5f, 1f));
             _mutDashCardObj.GetComponent<Image>().color = new Color(0.03f, 0.09f, 0.12f, 0.96f);
             _mutDashAccent.color = PrimordiaPalette.UiAccentEmerald;
             var dashBtn = _mutDashCardObj.AddComponent<Button>();
             dashBtn.onClick.AddListener(() => SelectMutagenicCard(0));
 
-            CreateText("Key", _mutDashCardObj.transform, "[1]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(16f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
             _mutDashLevelText = CreateText("Lvl", _mutDashCardObj.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
             ConfigureFitText(_mutDashLevelText, 11.5f, 14.5f);
@@ -3890,15 +4342,13 @@ namespace Primordia.UI
 
             // Card 2: Vortice
             _mutVortexCardObj = CreateSciFiPanel("MutVortexCard", modal.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -108f), new Vector2(288f, 276f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -76f), new Vector2(288f, 276f),
                 out _mutVortexAccent, pivot: new Vector2(0.5f, 1f));
             _mutVortexCardObj.GetComponent<Image>().color = new Color(0.08f, 0.04f, 0.12f, 0.96f);
             _mutVortexAccent.color = PrimordiaPalette.MedusaMagenta;
             var vortexBtn = _mutVortexCardObj.AddComponent<Button>();
             vortexBtn.onClick.AddListener(() => SelectMutagenicCard(1));
 
-            CreateText("Key", _mutVortexCardObj.transform, "[2]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(16f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
             _mutVortexLevelText = CreateText("Lvl", _mutVortexCardObj.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.MedusaMagenta,
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
             ConfigureFitText(_mutVortexLevelText, 11.5f, 14.5f);
@@ -3919,15 +4369,13 @@ namespace Primordia.UI
 
             // Card 3: Salto Sismico (Era III)
             _mutLeapCardObj = CreateSciFiPanel("MutLeapCard", modal.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(304f, -108f), new Vector2(288f, 276f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(304f, -76f), new Vector2(288f, 276f),
                 out _mutLeapAccent, pivot: new Vector2(0.5f, 1f));
             _mutLeapCardObj.GetComponent<Image>().color = new Color(0.05f, 0.10f, 0.05f, 0.96f);
             _mutLeapAccent.color = PrimordiaPalette.Hex("#84CC16");
             var leapBtn = _mutLeapCardObj.AddComponent<Button>();
             leapBtn.onClick.AddListener(() => SelectMutagenicCard(2));
 
-            CreateText("Key", _mutLeapCardObj.transform, "[3]", 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(16f, -14f), new Vector2(56f, 24f), TextAlignmentOptions.Left);
             _mutLeapLevelText = CreateText("Lvl", _mutLeapCardObj.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.Hex("#A3E635"),
                 new Vector2(-16f, -14f), new Vector2(180f, 24f), TextAlignmentOptions.Right, new Vector2(1f, 1f), new Vector2(1f, 1f));
             ConfigureFitText(_mutLeapLevelText, 11.5f, 14.5f);
@@ -4017,10 +4465,10 @@ namespace Primordia.UI
             float spacing = 304f;
             float startX = -0.5f * (visibleCards.Count - 1) * spacing;
             for (int i = 0; i < visibleCards.Count; i++)
-                visibleCards[i].anchoredPosition = new Vector2(startX + i * spacing, -108f);
+                visibleCards[i].anchoredPosition = new Vector2(startX + i * spacing, -76f);
 
             if (_mutDashLevelText != null)
-                _mutDashLevelText.text = LocalizationManager.Format("common.level_ability", eco.DashAbilityLevel, eco.DashAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
+                _mutDashLevelText.text = LocalizationManager.Format("levelup.level_target", eco.DashAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             if (_mutDashDescText != null)
                 _mutDashDescText.text = LocalizationManager.Get(eco.DashAbilityLevel >= 3 ? "mutagenic.dash_desc_high" : "mutagenic.dash_desc_low");
             bool era3Venom = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
@@ -4047,12 +4495,12 @@ namespace Primordia.UI
             if (_mutVortexLevelText != null)
             {
                 _mutVortexLevelText.color = spaceCol;
-                _mutVortexLevelText.text = LocalizationManager.Format("common.level_ability", eco.VortexAbilityLevel, eco.VortexAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
+                _mutVortexLevelText.text = LocalizationManager.Format("levelup.level_target", eco.VortexAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             }
             if (_mutVortexDescText != null)
                 _mutVortexDescText.text = LocalizationManager.Get(era3Venom ? "mutagenic.venom_desc" : "mutagenic.vortex_desc");
             if (_mutLeapLevelText != null)
-                _mutLeapLevelText.text = LocalizationManager.Format("common.level_ability", eco.LeapAbilityLevel, eco.LeapAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
+                _mutLeapLevelText.text = LocalizationManager.Format("levelup.level_target", eco.LeapAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             if (_mutLeapDescText != null)
                 _mutLeapDescText.text = LocalizationManager.Get("mutagenic.leap_desc");
 
@@ -4981,6 +5429,26 @@ namespace Primordia.UI
                 if (showDemoEnd)
                     PopulateDemoEndModal();
             }
+            if (_era3ClimaxOverlay != null)
+            {
+                bool showClimax = mode == PrimordiaMode.Era3Climax;
+                _era3ClimaxOverlay.SetActive(showClimax);
+                if (showClimax) _lastClimaxWhisperIdx = -1;
+            }
+            if (_era4RevealScreen != null)
+            {
+                bool showEra4 = mode == PrimordiaMode.Era4Reveal;
+                _era4RevealScreen.SetActive(showEra4);
+                if (showEra4) PopulateEra4RevealScreen();
+            }
+            if (mode != PrimordiaMode.Playing)
+            {
+                if (_offscreenIndicatorObj != null && _offscreenIndicatorObj.activeSelf) _offscreenIndicatorObj.SetActive(false);
+                if (_offscreenIndicator2Obj != null && _offscreenIndicator2Obj.activeSelf) _offscreenIndicator2Obj.SetActive(false);
+                if (_catalyticCompassObj != null && _catalyticCompassObj.activeSelf) _catalyticCompassObj.SetActive(false);
+                if (_mutagenicCompassObj != null && _mutagenicCompassObj.activeSelf) _mutagenicCompassObj.SetActive(false);
+                if (_duelCompassObj != null && _duelCompassObj.activeSelf) _duelCompassObj.SetActive(false);
+            }
             RefreshPendingPointsPill(mode == PrimordiaMode.Playing);
             if (_pauseScreen != null)
             {
@@ -5607,7 +6075,11 @@ namespace Primordia.UI
                 }
                 else
                 {
-                    _nextEvolutionText.text = LocalizationManager.Get("hud.next_evo");
+                    string nextName = eco.NextEvolutionSpeciesName.ToUpperInvariant();
+                    int nextDispLvl = eco.NextEvolutionTargetDisplayLevel;
+                    _nextEvolutionText.text = !string.IsNullOrEmpty(nextName) && nextDispLvl > 0
+                        ? LocalizationManager.Format("hud.next_evo_named", nextName, nextDispLvl)
+                        : LocalizationManager.Get("hud.next_evo");
                     _nextEvolutionText.color = PrimordiaPalette.Hex("#C084FC");
                     _nextEvolutionBarFill.fillAmount = eco.NextEvolutionProgressNormalized;
                     _nextEvolutionBarFill.color = PrimordiaPalette.Hex("#A855F7");
@@ -5704,12 +6176,17 @@ namespace Primordia.UI
         {
             if (_pendingPointsPillObj == null || _pendingPointsPillText == null) return;
             EconomyManager eco = EconomyManager.Instance;
-            bool showPill = playingMode && eco != null && eco.HasPendingSkillPoints && eco.HasAnyUpgradeablePassiveBranch;
+            int pts = eco != null ? eco.PendingSkillPoints : 0;
+            bool hasBranch = eco != null && eco.HasAnyUpgradeablePassiveBranch;
+            _lastPendingPointsPillCount = pts;
+            _lastPendingPillPlaying = playingMode;
+            _lastPendingPillHasBranch = hasBranch;
+            bool showPill = playingMode && eco != null && eco.HasPendingSkillPoints && hasBranch;
             if (_pendingPointsPillObj.activeSelf != showPill)
                 _pendingPointsPillObj.SetActive(showPill);
             if (showPill)
             {
-                int pts = eco.PendingSkillPoints;
+                _pendingPointsPillObj.transform.SetAsLastSibling();
                 _pendingPointsPillText.text = pts == 1
                     ? LocalizationManager.Get("hud.pill_single")
                     : LocalizationManager.Format("hud.pill_multi", pts);
@@ -6028,7 +6505,7 @@ namespace Primordia.UI
             out TextMeshProUGUI distText)
         {
             var obj = CreateSciFiPanel(name, parent,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(172f, 50f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(188f, 48f),
                 out borderImg, pivot: new Vector2(0.5f, 0.5f));
             bgImg = obj.GetComponent<Image>();
             bgImg.color = bgCol;
@@ -6040,19 +6517,280 @@ namespace Primordia.UI
             arrowRt.anchorMin = new Vector2(0.5f, 0.5f);
             arrowRt.anchorMax = new Vector2(0.5f, 0.5f);
             arrowRt.pivot = new Vector2(0.5f, 0.5f);
-            arrowRt.sizeDelta = new Vector2(34f, 34f);
+            arrowRt.sizeDelta = new Vector2(28f, 28f);
             arrowImg = arrowGo.AddComponent<Image>();
             arrowImg.sprite = _arrowSprite;
             arrowImg.color = borderCol;
             arrowImg.raycastTarget = false;
 
             distText = CreateText("DistLabel", obj.transform, initialLabel,
-                15f, FontStyles.Bold, textCol,
+                14f, FontStyles.Bold, textCol,
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            SetEdgeOffsets(distText.rectTransform, 8f, 2f, -8f, -2f);
-            ConfigureFitText(distText, 10.5f, 15f);
+            SetEdgeOffsets(distText.rectTransform, 14f, 2f, -14f, -2f);
+            ConfigureFitText(distText, 10f, 14f, wrap: false);
             obj.SetActive(false);
             return obj;
+        }
+
+        // ------------------------------------------------------------------ Bloque 4 & 5: Impulso Alar, Susurros de Climax y Revelacion de Era IV
+
+        private void UpdateWingImpulseUI()
+        {
+            if (_wingImpulseBarObj == null) return;
+            EconomyManager eco = EconomyManager.Instance;
+            PlayerOrganismController pl = PlayerOrganismController.Instance;
+            PrimordiaGameController gc = PrimordiaGameController.Instance;
+            bool playing = gc == null || gc.Mode == PrimordiaMode.Playing;
+            int activeScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+            bool show = playing && activeScale >= 3 && eco != null && eco.SecretFlightUnlocked && pl != null
+                && (pl.IsAirborneFlight || pl.WingImpulseNormalized < 0.995f);
+            if (_wingImpulseBarObj.activeSelf != show)
+                _wingImpulseBarObj.SetActive(show);
+            if (!show) return;
+            if (_wingImpulseFill != null)
+            {
+                _wingImpulseFill.fillAmount = pl.WingImpulseNormalized;
+                _wingImpulseFill.color = Color.Lerp(PrimordiaPalette.UiAccentCyan, PrimordiaPalette.AnomalocarisGold, pl.WingImpulseNormalized);
+            }
+            if (_wingImpulseText != null)
+                _wingImpulseText.text = $"{LocalizationManager.Get("hud.wing_impulse")} · {Mathf.RoundToInt(pl.WingImpulseNormalized * 100f)}%";
+        }
+
+        private void BuildEra3ClimaxOverlay(Transform parent)
+        {
+            _era3ClimaxOverlay = CreateFullscreenLayer("Era3ClimaxOverlay", parent);
+            var dim = _era3ClimaxOverlay.AddComponent<Image>();
+            dim.sprite = _solidSprite;
+            dim.color = new Color(0.01f, 0.04f, 0.06f, 0.36f);
+            dim.raycastTarget = false;
+
+            var wrap = new GameObject("WhisperWrap");
+            wrap.transform.SetParent(_era3ClimaxOverlay.transform, false);
+            var wRt = wrap.AddComponent<RectTransform>();
+            wRt.anchorMin = new Vector2(0.5f, 0.5f);
+            wRt.anchorMax = new Vector2(0.5f, 0.5f);
+            wRt.pivot = new Vector2(0.5f, 0.5f);
+            wRt.anchoredPosition = new Vector2(0f, -18f);
+            wRt.sizeDelta = new Vector2(920f, 160f);
+            _climaxWhisperGroup = wrap.AddComponent<CanvasGroup>();
+
+            _climaxWhisperText = CreateText("WhisperText", wrap.transform, "",
+                28f, FontStyles.Italic, new Color(0.88f, 0.98f, 0.95f, 1f),
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            ConfigureFitText(_climaxWhisperText, 18f, 28f, wrap: true);
+
+            _climaxSkipHintText = BindLoc(CreateText("ClimaxSkipHint", _era3ClimaxOverlay.transform, "",
+                13f, FontStyles.Bold, new Color(0.76f, 0.92f, 0.90f, 0.72f),
+                new Vector2(0f, 44f), new Vector2(460f, 28f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f)), () => LocalizationManager.Get("climax.skip_hint"));
+            _climaxSkipHintText.rectTransform.pivot = new Vector2(0.5f, 0f);
+            _climaxSkipHintText.gameObject.SetActive(false);
+
+            _era3ClimaxOverlay.SetActive(false);
+        }
+
+        private void UpdateEra3ClimaxOverlay()
+        {
+            if (_era3ClimaxOverlay == null || !_era3ClimaxOverlay.activeSelf) return;
+            PrimordiaGameController gc = PrimordiaGameController.Instance;
+            if (gc == null || gc.Mode != PrimordiaMode.Era3Climax) return;
+
+            int idx = gc.CurrentClimaxWhisperIndex;
+            if (idx != _lastClimaxWhisperIdx && _climaxWhisperText != null)
+            {
+                _lastClimaxWhisperIdx = idx;
+                EconomyManager eco = EconomyManager.Instance;
+                bool hasTech = eco != null && eco.TechAssimilationPoints > 0;
+                bool hasFlight = eco != null && eco.SecretFlightUnlocked;
+                string key = idx == 0 ? "climax.whisper_1"
+                    : (idx == 1 ? (hasTech ? "climax.whisper_2_tech" : "climax.whisper_2_pure")
+                    : (hasFlight ? "climax.whisper_3_flight" : "climax.whisper_3_earth"));
+                _climaxWhisperText.text = LocalizationManager.Get(key);
+            }
+
+            if (_climaxWhisperGroup != null)
+            {
+                float segT = (gc.ClimaxElapsed % 1.4f) / 1.4f;
+                float fade = segT < 0.2f ? segT / 0.2f : (segT > 0.82f ? (1f - segT) / 0.18f : 1f);
+                _climaxWhisperGroup.alpha = Mathf.Clamp01(fade);
+            }
+
+            if (_climaxSkipHintText != null && _climaxSkipHintText.gameObject.activeSelf != gc.CanSkipClimax)
+                _climaxSkipHintText.gameObject.SetActive(gc.CanSkipClimax);
+        }
+
+        private void BuildEra4RevealScreen(Transform parent)
+        {
+            _era4RevealScreen = CreateFullscreenLayer("Era4RevealScreen", parent);
+            var dim = _era4RevealScreen.AddComponent<Image>();
+            dim.sprite = _solidSprite;
+            dim.color = new Color(0.01f, 0.03f, 0.045f, 0.90f);
+
+            var modal = CreateSciFiPanel("Era4RevealModal", _era4RevealScreen.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860f, 590f),
+                out _era4ModalBorder, pivot: new Vector2(0.5f, 0.5f));
+            modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
+            _era4ModalBorder.color = PrimordiaPalette.AnomalocarisGold;
+
+            var hdr = BindLoc(CreateText("Era4Header", modal.transform, "",
+                28f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -24f), new Vector2(800f, 40f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("era4.header"));
+            hdr.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(hdr, 18f, 28f, wrap: false);
+
+            var sub = BindLoc(CreateText("Era4Sub", modal.transform, "",
+                13.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(0f, -66f), new Vector2(780f, 24f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("era4.subtitle"));
+            sub.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(sub, 10.5f, 13.5f, wrap: false);
+
+            // Emblema estilizado del linaje heredado
+            var embBg = CreateRectImage("ApexEmblemRing", modal.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -104f), new Vector2(78f, 78f),
+                new Color(0.05f, 0.12f, 0.15f, 0.92f), _circleDiscSprite);
+            embBg.rectTransform.pivot = new Vector2(0.5f, 1f);
+            _era4ApexEmblemImg = CreateRectImage("ApexEmblemIcon", embBg.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(54f, 54f),
+                PrimordiaPalette.AnomalocarisGold, _circleGlowRingSprite);
+            _era4ApexEmblemImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+            _era4ApexTitleText = CreateText("ApexTitle", modal.transform, "",
+                26f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(0f, -192f), new Vector2(780f, 36f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            _era4ApexTitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(_era4ApexTitleText, 17f, 26f, wrap: false);
+
+            _era4ApexDescText = CreateText("ApexDesc", modal.transform, "",
+                15f, FontStyles.Normal, new Color(0.84f, 0.92f, 0.94f, 0.96f),
+                new Vector2(0f, -234f), new Vector2(720f, 48f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            _era4ApexDescText.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(_era4ApexDescText, 12f, 15f, wrap: true);
+
+            string[] statKeys =
+            {
+                "era4.stat.level", "era4.stat.branch", "era4.stat.assim",
+                "era4.stat.nodes", "era4.stat.seals", "era4.stat.flight"
+            };
+            for (int i = 0; i < 6; i++)
+            {
+                int col = i % 3;
+                int row = i / 3;
+                float px = (col - 1) * 252f;
+                float py = -298f - row * 82f;
+                string sk = statKeys[i];
+                var tile = CreateSciFiPanel($"Era4Stat_{i}", modal.transform,
+                    new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(px, py), new Vector2(236f, 70f),
+                    out Image tb, pivot: new Vector2(0.5f, 1f));
+                tile.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.11f, 0.94f);
+                tb.color = new Color(0.16f, 0.56f, 0.58f, 0.65f);
+                var h = BindLoc(CreateText("Hdr", tile.transform, "", 10.5f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(8f, -8f), new Vector2(220f, 18f), TextAlignmentOptions.Center), () => LocalizationManager.Get(sk));
+                ConfigureFitText(h, 8.5f, 10.5f, wrap: false);
+                var v = CreateText("Val", tile.transform, "--", 17f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(8f, -30f), new Vector2(220f, 30f), TextAlignmentOptions.Center);
+                ConfigureFitText(v, 11f, 17f, wrap: false);
+                _era4StatValues[i] = v;
+            }
+
+            var contBtn = CreateSciFiButton("Era4ContinueBtn", modal.transform, LocalizationManager.Get("era4.btn.continue"), 15f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-176f, 38f), new Vector2(332f, 48f),
+                out Image contB, out TextMeshProUGUI contLbl);
+            BindLoc(contLbl, () => LocalizationManager.Get("era4.btn.continue"));
+            contB.color = PrimordiaPalette.UiAccentEmerald;
+            contBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
+            contBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ContinueExploringAfterEra4Reveal());
+
+            var menuBtn = CreateSciFiButton("Era4MenuBtn", modal.transform, LocalizationManager.Get("era4.btn.menu"), 15f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(176f, 38f), new Vector2(332f, 48f),
+                out Image menuB, out TextMeshProUGUI menuLbl);
+            BindLoc(menuLbl, () => LocalizationManager.Get("era4.btn.menu"));
+            menuB.color = PrimordiaPalette.UiAccentCyan;
+            menuBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
+            menuBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ReturnToMainMenuWithoutDeletingSave());
+
+            _era4RevealScreen.SetActive(false);
+        }
+
+        private void PopulateEra4RevealScreen()
+        {
+            EconomyManager eco = EconomyManager.Instance;
+            Scale3MycorrhizalRig rig = Scale3MycorrhizalRig.Instance;
+            bool hasFlight = eco != null && eco.SecretFlightUnlocked;
+            EvolutionBranch dom = eco != null ? eco.DominantBranch : EvolutionBranch.None;
+
+            string titleKey, descKey;
+            Color accent;
+            Sprite emblem;
+            if (hasFlight)
+            {
+                titleKey = "era4.apex.aerial.title";
+                descKey = "era4.apex.aerial.desc";
+                accent = PrimordiaPalette.AnomalocarisGold;
+                emblem = _iconLeapSprite;
+            }
+            else if (dom == EvolutionBranch.Symbiotic)
+            {
+                titleKey = "era4.apex.symbiotic.title";
+                descKey = "era4.apex.symbiotic.desc";
+                accent = EconomyManager.GetBranchAccentColor(EvolutionBranch.Symbiotic);
+                emblem = _iconVortexSprite;
+            }
+            else if (dom == EvolutionBranch.Seismic)
+            {
+                titleKey = "era4.apex.seismic.title";
+                descKey = "era4.apex.seismic.desc";
+                accent = EconomyManager.GetBranchAccentColor(EvolutionBranch.Seismic);
+                emblem = _iconLeapSprite;
+            }
+            else if (dom == EvolutionBranch.TechRadioactive)
+            {
+                titleKey = "era4.apex.techrad.title";
+                descKey = "era4.apex.techrad.desc";
+                accent = EconomyManager.GetBranchAccentColor(EvolutionBranch.TechRadioactive);
+                emblem = _iconVenomSprite;
+            }
+            else
+            {
+                titleKey = "era4.apex.none.title";
+                descKey = "era4.apex.none.desc";
+                accent = PrimordiaPalette.UiAccentCyan;
+                emblem = _iconDashSprite;
+            }
+
+            if (_era4ModalBorder != null) _era4ModalBorder.color = accent;
+            if (_era4ApexTitleText != null)
+            {
+                _era4ApexTitleText.text = LocalizationManager.Get(titleKey);
+                _era4ApexTitleText.color = accent;
+            }
+            if (_era4ApexDescText != null) _era4ApexDescText.text = LocalizationManager.Get(descKey);
+            if (_era4ApexEmblemImg != null)
+            {
+                _era4ApexEmblemImg.sprite = emblem != null ? emblem : _circleGlowRingSprite;
+                _era4ApexEmblemImg.color = accent;
+            }
+
+            int lvl = eco != null ? eco.DisplayLevel : 1;
+            int assim = eco != null ? eco.TechAssimilationPoints : 0;
+            int awake = rig != null ? rig.AwakeMotherNodeCount : 0;
+            int totalNodes = rig != null ? rig.TotalMotherNodes : 7;
+            string seals = $"{(eco != null && eco.Era1Mastery100 ? "I" : "·")} / {(eco != null && eco.Era2Mastery100 ? "II" : "·")} / {(eco != null && eco.Era3Mastery100 ? "III" : "·")}";
+
+            if (_era4StatValues[0] != null) _era4StatValues[0].text = LocalizationManager.Format("common.level_short", lvl);
+            if (_era4StatValues[1] != null) _era4StatValues[1].text = EconomyManager.GetBranchDisplayName(dom, 3);
+            if (_era4StatValues[2] != null) _era4StatValues[2].text = $"{assim}";
+            if (_era4StatValues[3] != null) _era4StatValues[3].text = $"{awake}/{totalNodes}";
+            if (_era4StatValues[4] != null) _era4StatValues[4].text = seals;
+            if (_era4StatValues[5] != null)
+            {
+                _era4StatValues[5].text = LocalizationManager.Get(hasFlight ? "era4.flight.unlocked" : "era4.flight.locked");
+                _era4StatValues[5].color = hasFlight ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiTextSecondary;
+            }
+            _lastEra4StatHash = lvl + assim * 31 + awake * 97;
         }
 
         // ------------------------------------------------------------------ Pestana MI ORGANISMO (Visor 3D en vivo + Mapa radial)
@@ -6611,14 +7349,41 @@ namespace Primordia.UI
 
         private static string GetPathShortName(EvolutionBranch branch)
         {
+            bool era3 = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
             return branch switch
             {
                 EvolutionBranch.Symbiotic => LocalizationManager.Get("keystone.path.symbiotic"),
                 EvolutionBranch.Seismic => LocalizationManager.Get("keystone.path.seismic"),
-                EvolutionBranch.TechRadioactive => LocalizationManager.Get("keystone.path.techrad"),
+                EvolutionBranch.TechRadioactive => LocalizationManager.Get(era3 ? "keystone.path.techrad" : "keystone.path.techrad_early"),
                 EvolutionBranch.ApexAerial => LocalizationManager.Get("keystone.path.apex"),
                 _ => LocalizationManager.Get("keystone.path.base")
             };
+        }
+
+        private void UpdateMotherNodeProximityHint()
+        {
+            if (_motherNodeHintObj == null || _motherNodeHintText == null) return;
+            bool playing = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+            bool era3 = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+            bool show = false;
+            float dist = 0f;
+            if (playing && era3 && Scale3MycorrhizalRig.Instance != null && PlayerOrganismController.Instance != null)
+                show = Scale3MycorrhizalRig.Instance.TryGetNearbyDormantMotherNode(PlayerOrganismController.Instance.transform.position, 18f, out dist);
+            if (_motherNodeHintObj.activeSelf != show)
+                _motherNodeHintObj.SetActive(show);
+            if (show)
+            {
+                int rounded = Mathf.RoundToInt(dist);
+                if (rounded != _lastMotherNodeHintDist)
+                {
+                    _lastMotherNodeHintDist = rounded;
+                    _motherNodeHintText.text = LocalizationManager.Format("era3.mother_node.nearby_hint", rounded);
+                }
+            }
+            else
+            {
+                _lastMotherNodeHintDist = -1;
+            }
         }
 
         private static string GetPathDestinyText(EvolutionBranch branch)
@@ -6928,7 +7693,13 @@ namespace Primordia.UI
 
                 KeystoneDefinition def = _currentKeystoneOffers[i];
                 ui.rt.anchoredPosition = new Vector2(xLayout[i], -124f);
-                if (ui.canvasGroup != null) ui.canvasGroup.alpha = 1f;
+                if (ui.canvasGroup != null)
+                {
+                    ui.canvasGroup.alpha = 1f;
+                    ui.canvasGroup.blocksRaycasts = true;
+                }
+                if (ui.go.TryGetComponent<Button>(out var cardBtn))
+                    cardBtn.interactable = true;
                 ui.borderImage.color = def.AccentColor;
                 if (ui.headerBgImage != null)
                 {
@@ -6945,7 +7716,8 @@ namespace Primordia.UI
                 ui.descText.text = LocalizationManager.Get(def.DescKey);
 
                 int curAff = eco.GetAffinity(def.Branch);
-                int afterAff = Mathf.Clamp(curAff + 2, 0, 6);
+                int deltaAff = def.IsGeneticAmplification ? 1 : 2;
+                int afterAff = Mathf.Clamp(curAff + deltaAff, 0, 6);
                 for (int d = 0; d < ui.pathDots.Length; d++)
                 {
                     if (ui.pathDots[d] == null) continue;
@@ -7023,6 +7795,14 @@ namespace Primordia.UI
 
             if (_dnaAnimRootObj != null) _dnaAnimRootObj.SetActive(true);
             if (_dnaAnimCanvasGroup != null) _dnaAnimCanvasGroup.alpha = 0f;
+            for (int i = 0; i < _keystoneCards.Count; i++)
+            {
+                KeystoneCardUI ui = _keystoneCards[i];
+                if (ui.go.TryGetComponent<Button>(out var cardBtn))
+                    cardBtn.interactable = false;
+                if (ui.canvasGroup != null)
+                    ui.canvasGroup.blocksRaycasts = false;
+            }
             UpdateDnaHelixVisuals(0f);
         }
 
@@ -7084,18 +7864,25 @@ namespace Primordia.UI
             if (!_dnaAnimActive) return;
 
             _dnaAnimElapsed += Time.unscaledDeltaTime;
-            float fadeOutCards = 1f - Mathf.Clamp01(_dnaAnimElapsed / 0.22f);
+            float fadeOutCards = 1f - Mathf.Clamp01(_dnaAnimElapsed / 0.12f);
             for (int i = 0; i < _keystoneCards.Count; i++)
             {
                 KeystoneCardUI ui = _keystoneCards[i];
-                if (ui.canvasGroup == null || !ui.go.activeSelf) continue;
-                ui.canvasGroup.alpha = i == _selectedKeystoneCardIndex ? Mathf.Max(0f, fadeOutCards * 0.5f) : fadeOutCards;
+                if (!ui.go.activeSelf) continue;
+                if (_dnaAnimElapsed >= 0.12f)
+                {
+                    ui.go.SetActive(false);
+                }
+                else if (ui.canvasGroup != null)
+                {
+                    ui.canvasGroup.alpha = fadeOutCards;
+                }
             }
             if (_keystoneHeaderGroup != null)
-                _keystoneHeaderGroup.alpha = Mathf.Lerp(1f, 0.35f, Mathf.Clamp01(_dnaAnimElapsed / 0.24f));
+                _keystoneHeaderGroup.alpha = Mathf.Lerp(1f, 0.35f, Mathf.Clamp01(_dnaAnimElapsed / 0.16f));
 
             if (_dnaAnimCanvasGroup != null)
-                _dnaAnimCanvasGroup.alpha = Mathf.InverseLerp(0.06f, 0.28f, _dnaAnimElapsed);
+                _dnaAnimCanvasGroup.alpha = Mathf.InverseLerp(0.13f, 0.30f, _dnaAnimElapsed);
 
             if (_dnaAnimSkipHintText != null)
                 _dnaAnimSkipHintText.alpha = _dnaAnimElapsed >= DnaAnimSkipThreshold

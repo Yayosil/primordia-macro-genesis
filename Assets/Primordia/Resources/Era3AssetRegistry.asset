@@ -36,3 +36,7 @@ MonoBehaviour:
   acSovereign: {fileID: 9100000, guid: 28a1674df35d89b4a8f752b0a18c7906, type: 2}
   backdropPanorama: {fileID: 2800000, guid: dc4edf74981a6af41901c4b97cf89e08, type: 3}
   backdropSilhouetteShader: {fileID: 4800000, guid: 7bd2370a75cee0548adda9324758f951, type: 3}
+  ruinBatteryCellPrefab: {fileID: 8156516328980991592, guid: d66822b1d5fbfa04a92d9e088d5b8cf5, type: 3}
+  ruinSolarPanelPrefab: {fileID: 6982518746633017190, guid: a3f3f7ebffd2b0347a7558eb544c7926, type: 3}
+  ruinPipeDebrisPrefab: {fileID: 3485702416151769108, guid: 32fa135bc9acae14badd9bb9b53287d6, type: 3}
+  propSovereignWing: {fileID: 199922507456995280, guid: 03d8f8075688a99428a37672d1f3668d, type: 3}

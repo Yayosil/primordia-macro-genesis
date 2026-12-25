@@ -164,15 +164,25 @@ namespace Primordia.Visuals
             Color fogCol = Color.Lerp(a.fogColor, b.fogColor, _blend);
             float baseFogDensity = Mathf.Lerp(a.fogDensity, b.fogDensity, _blend);
 
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = fogCol;
-            float tutorialFog = _tutorialIsolation01 * 0.068f;
-            RenderSettings.fogDensity = baseFogDensity + _transitionFogSurge + tutorialFog;
-
             bool era3A = a.scaleIndex >= 3;
             bool era3B = b.scaleIndex >= 3;
             float t3 = Mathf.Lerp(era3A ? 1f : 0f, era3B ? 1f : 0f, _blend);
+
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            float tutorialFog = _tutorialIsolation01 * 0.068f;
+            float restorationMult = (t3 > 0.01f && Primordia.Scales.Scale3MycorrhizalRig.Instance != null)
+                ? Mathf.Lerp(1.0f, 0.68f, Primordia.Scales.Scale3MycorrhizalRig.Instance.ActiveNodeRatio * t3)
+                : 1.0f;
+            float borderFog = 0f;
+            if (t3 > 0.01f && Primordia.Player.PlayerOrganismController.Instance != null)
+                borderFog = Primordia.Scales.Scale3MycorrhizalRig.ComputeBorderFogFactor01(
+                    Primordia.Player.PlayerOrganismController.Instance.transform.position) * t3;
+            float borderFogMult = Mathf.Lerp(1.0f, 3.6f, borderFog);
+            Color finalFogCol = Color.Lerp(fogCol, new Color(0.44f, 0.56f, 0.54f, 1f), borderFog * 0.65f);
+            RenderSettings.fogColor = finalFogCol;
+            RenderSettings.fogDensity = baseFogDensity * restorationMult * borderFogMult + _transitionFogSurge + tutorialFog;
+
             bool era2A = a.scaleIndex == 2;
             bool era2B = b.scaleIndex == 2;
             float t2 = Mathf.Lerp(era2A ? 1f : 0f, era2B ? 1f : 0f, _blend);
@@ -189,9 +199,9 @@ namespace Primordia.Visuals
             }
             if (t3 > 0.01f)
             {
-                ambSky = Color.Lerp(ambSky, new Color(0.14f, 0.22f, 0.28f, 1f), t3);
-                ambEq = Color.Lerp(ambEq, new Color(0.08f, 0.12f, 0.15f, 1f), t3);
-                ambGr = Color.Lerp(ambGr, new Color(0.04f, 0.06f, 0.07f, 1f), t3);
+                ambSky = Color.Lerp(ambSky, new Color(0.24f, 0.36f, 0.42f, 1f), t3);
+                ambEq = Color.Lerp(ambEq, new Color(0.14f, 0.21f, 0.24f, 1f), t3);
+                ambGr = Color.Lerp(ambGr, new Color(0.07f, 0.11f, 0.12f, 1f), t3);
             }
             RenderSettings.ambientSkyColor = ambSky;
             RenderSettings.ambientEquatorColor = ambEq;
@@ -221,11 +231,11 @@ namespace Primordia.Visuals
                 _bloom.active = activeBloom;
                 if (activeBloom)
                 {
-                    _bloom.threshold.Override(Mathf.Lerp(1.25f, 1.15f, t3));
+                    _bloom.threshold.Override(Mathf.Lerp(1.25f, 1.08f, t3));
                     _bloom.clamp.Override(3.2f);
-                    _bloom.scatter.Override(Mathf.Lerp(0.55f, 0.62f, t3));
+                    _bloom.scatter.Override(Mathf.Lerp(0.55f, 0.64f, t3));
                     float baseBloom = Mathf.Lerp(a.baseBloomIntensity, b.baseBloomIntensity, _blend);
-                    float maxBloom = Mathf.Lerp(0.52f, 0.58f, t3);
+                    float maxBloom = Mathf.Lerp(0.52f, 0.62f, t3);
                     float scaled = Mathf.Clamp(baseBloom + masteryRatio * 0.08f + t3 * 0.06f, 0.35f, maxBloom) * _bloomIntensityScale;
                     _bloom.intensity.Override(scaled);
                 }
@@ -252,20 +262,26 @@ namespace Primordia.Visuals
                 _vignette.intensity.Override(0.28f + _transitionFogSurge * 0.4f + _tutorialIsolation01 * 0.18f);
             }
 
+            if (_colorAdj != null)
+            {
+                _colorAdj.active = true;
+                _colorAdj.contrast.Override(Mathf.Lerp(10f, 5.5f, t3));
+            }
+
             if (keyLight != null)
             {
                 if (targetCamera != null && t3 > 0.05f && targetCamera.farClipPlane < 320f)
                     targetCamera.farClipPlane = 320f;
-                keyLight.color = Color.Lerp(new Color(0.65f, 0.88f, 0.96f, 1f), new Color(0.78f, 0.89f, 1.00f, 1f), t3);
-                keyLight.intensity = Mathf.Lerp(1.08f + t2 * 0.18f, 2.25f, t3);
-                keyLight.shadowStrength = Mathf.Lerp(0.45f, 0.84f, t3);
+                keyLight.color = Color.Lerp(new Color(0.65f, 0.88f, 0.96f, 1f), new Color(0.76f, 0.90f, 1.00f, 1f), t3);
+                keyLight.intensity = Mathf.Lerp(1.08f + t2 * 0.18f, 2.35f, t3);
+                keyLight.shadowStrength = Mathf.Lerp(0.45f, 0.76f, t3);
                 if (t3 > 0.05f)
                     keyLight.shadows = LightShadows.Soft;
                 keyLight.transform.rotation = Quaternion.Slerp(
                     Quaternion.Euler(52f, -34f, 0f),
-                    Quaternion.Euler(31f, -52f, 0f),
+                    Quaternion.Euler(27f, -64f, 0f),
                     t3);
-                Shader.SetGlobalVector("_PrimordiaHeightFogParams", new Vector4(0.25f, 0.10f, 0.34f * t3, t3));
+                Shader.SetGlobalVector("_PrimordiaHeightFogParams", new Vector4(0.58f, 1.35f, 0.21f * t3, t3));
             }
             else
             {

@@ -687,8 +687,13 @@ namespace Primordia.Editor
                 || string.Equals(cleanName, "Prop_E3_MutagenicRelic_01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(cleanName, "Prop_E3_SporePod_01", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(cleanName, "Prop_E3_AmberResin_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_RuinBatteryCell_01", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cleanName, "Prop_E3_RuinSolarPanel_01", StringComparison.OrdinalIgnoreCase)
                 || cleanName.StartsWith("Pickup_E3_", StringComparison.OrdinalIgnoreCase))
                 return SolveUprightPropOrientation(fbxInstance, cleanName, out diag);
+
+            if (string.Equals(cleanName, "Prop_E3_RuinPipeDebris_01", StringComparison.OrdinalIgnoreCase))
+                return SolveMossyLogOrientation(fbxInstance, out diag);
 
             if (!cleanName.StartsWith("Char_", StringComparison.OrdinalIgnoreCase))
             {
@@ -1167,6 +1172,11 @@ namespace Primordia.Editor
             reg.acMossColossus = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>($"{Era3AnimationsRoot}/AC_E3_MossColossus.controller");
             reg.acSovereign = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>($"{Era3AnimationsRoot}/AC_E3_Sovereign.controller");
 
+            reg.ruinBatteryCellPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_RuinBatteryCell_01.prefab");
+            reg.ruinSolarPanelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_RuinSolarPanel_01.prefab");
+            reg.ruinPipeDebrisPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_RuinPipeDebris_01.prefab");
+            reg.propSovereignWing = AssetDatabase.LoadAssetAtPath<GameObject>($"{Era3PrefabsRoot}/Prop_E3_SovereignWing_01.prefab");
+
             EditorUtility.SetDirty(reg);
             Era3AssetRegistry.ClearCache();
 
@@ -1193,7 +1203,8 @@ namespace Primordia.Editor
             if (reg.pickupTruffleBulb != null) count++;
 
             int acCount = (reg.acMossColossus != null ? 1 : 0) + (reg.acSovereign != null ? 1 : 0);
-            return $"REGISTRY={count}/20 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} | HybridAC={acCount}/2 ({Era3AssetRegistry.AssetFilePath})";
+            int ruinCount = (reg.ruinBatteryCellPrefab != null ? 1 : 0) + (reg.ruinSolarPanelPrefab != null ? 1 : 0) + (reg.ruinPipeDebrisPrefab != null ? 1 : 0);
+            return $"REGISTRY={count}/20 {(reg.HasAllAssets() ? "PASS" : "INCOMPLETE")} | HybridAC={acCount}/2 | Ruins={ruinCount}/3 ({Era3AssetRegistry.AssetFilePath})";
         }
 
         private static Bounds ComputeAccurateWorldBounds(GameObject root)

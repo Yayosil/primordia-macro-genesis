@@ -56,6 +56,16 @@ namespace Primordia.Visuals
         private float _tutorialBlend01;
         private float _tutorialCloseDist = 11.5f;
         private float _tutorialClosePitch = 46f;
+        private float _flightCamBlend;
+        private bool _inspectionZoomActive;
+        private float _inspectionBlend01;
+        private float _inspectionDist = 5.8f;
+        private float _inspectionPitch = 20f;
+        private bool _climaxOrbitActive;
+        private Vector3 _climaxOrbitPivot;
+        private float _climaxOrbitElapsed;
+        private float _climaxOrbitDuration = 4.5f;
+        private float _climaxStartYaw;
 
         private enum SpotlightCamState { Inactive, Focusing, Holding, Returning }
         private SpotlightCamState _spotState;
@@ -73,6 +83,39 @@ namespace Primordia.Visuals
         public bool IsSpotlightCameraActive => _spotState != SpotlightCamState.Inactive;
         public float CurrentEvolutionZoomMultiplier => _evolutionZoomMult;
         public float LastAppliedShakeIntensity { get; private set; }
+        public float CurrentPitch => _pitch;
+        public float CurrentEffectiveDistance => _distance * _evolutionZoomMult * _transitionZoomMult * Mathf.Lerp(1f, 1.28f, _flightCamBlend);
+        public bool IsInspectionZoomActive => _inspectionZoomActive;
+        public bool IsClimaxOrbitActive => _climaxOrbitActive;
+
+        public void SetInspectionZoom(bool active, bool snap = false)
+        {
+            _inspectionZoomActive = active;
+            if (snap)
+            {
+                _inspectionBlend01 = active ? 1f : 0f;
+                if (active)
+                {
+                    _distance = _inspectionDist;
+                    _pitch = _inspectionPitch;
+                }
+                ApplyTransform();
+            }
+        }
+
+        public void BeginClimaxOrbit(Vector3 pivot, float duration = 4.5f)
+        {
+            _climaxOrbitActive = true;
+            _climaxOrbitPivot = pivot;
+            _climaxOrbitElapsed = 0f;
+            _climaxOrbitDuration = Mathf.Max(0.5f, duration);
+            _climaxStartYaw = _yaw;
+        }
+
+        public void EndClimaxOrbit()
+        {
+            _climaxOrbitActive = false;
+        }
 
         public float CurrentFocusDistance => Vector3.Distance(
             virtualCamera != null ? virtualCamera.transform.position : transform.position,
@@ -105,7 +148,8 @@ namespace Primordia.Visuals
             _baseFov = cfg.baseFov;
 
             _targetDistance = cfg.defaultDistance;
-            _targetPitch = cfg.defaultPitch;
+            float eraPitchOffset = cfg.scaleIndex >= 3 ? -4.0f : 0f;
+            _targetPitch = Mathf.Clamp(cfg.defaultPitch + eraPitchOffset, _minPitch, _maxPitch);
             _targetYaw = cfg.defaultYaw;
 
             if (snapImmediately)
@@ -212,17 +256,39 @@ namespace Primordia.Visuals
                 return;
             }
 
+            if (_climaxOrbitActive)
+            {
+                _climaxOrbitElapsed += dt;
+                float u = Mathf.Clamp01(_climaxOrbitElapsed / Mathf.Max(0.5f, _climaxOrbitDuration));
+                float ease = u * u * (3f - 2f * u);
+                _smoothedPivot = Vector3.Lerp(_smoothedPivot, _climaxOrbitPivot + Vector3.up * 2.0f, 1f - Mathf.Exp(-3.5f * dt));
+                _yaw = _climaxStartYaw + ease * 58f;
+                _pitch = Mathf.Lerp(_pitch, 32f, 1f - Mathf.Exp(-2.5f * dt));
+                _distance = Mathf.Lerp(_distance, _targetDistance * 1.48f, 1f - Mathf.Exp(-2.2f * dt));
+                if (orbitTarget != null)
+                    orbitTarget.position = _smoothedPivot;
+                ApplyTransform();
+                return;
+            }
+
             HandleRotationAndZoom(dt);
 
-            Vector3 desiredPivot = ResolveFollowTarget();
+            bool isFlying = PlayerOrganismController.Instance != null && PlayerOrganismController.Instance.IsAirborneFlight;
+            _flightCamBlend = Mathf.Lerp(_flightCamBlend, isFlying ? 1f : 0f, 1f - Mathf.Exp((isFlying ? -3.4f : -2.8f) * dt));
+            _inspectionBlend01 = Mathf.Lerp(_inspectionBlend01, _inspectionZoomActive ? 1f : 0f, 1f - Mathf.Exp(-7.5f * dt));
+
+            Vector3 desiredPivot = ResolveFollowTarget() + Vector3.up * (0.65f * _inspectionBlend01);
             _smoothedPivot = Vector3.Lerp(_smoothedPivot, desiredPivot, 1f - Mathf.Exp(-followSmooth * dt));
             if (orbitTarget != null)
                 orbitTarget.position = _smoothedPivot;
 
             float k = 1f - Mathf.Exp(-damping * dt);
             _yaw = Mathf.LerpAngle(_yaw, _targetYaw, k);
-            float desiredPitch = Mathf.Lerp(Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), _tutorialClosePitch, _tutorialBlend01);
-            float desiredDistance = Mathf.Lerp(_targetDistance, _tutorialCloseDist, _tutorialBlend01);
+            float basePitch = Mathf.Lerp(Mathf.Clamp(_targetPitch, _minPitch, _maxPitch), _tutorialClosePitch, _tutorialBlend01);
+            float gamePitch = Mathf.Max(_minPitch, basePitch - 5.5f * _flightCamBlend);
+            float desiredPitch = Mathf.Lerp(gamePitch, _inspectionPitch, _inspectionBlend01);
+            float gameDist = Mathf.Lerp(_targetDistance, _tutorialCloseDist, _tutorialBlend01);
+            float desiredDistance = Mathf.Lerp(gameDist, _inspectionDist, _inspectionBlend01);
             _pitch = Mathf.Lerp(_pitch, desiredPitch, k);
             _distance = Mathf.Lerp(_distance, desiredDistance, k);
 
@@ -341,7 +407,8 @@ namespace Primordia.Visuals
             if (virtualCamera == null) return;
 
             Quaternion rot = Quaternion.Euler(_pitch, _yaw, 0f);
-            float effectiveDist = _distance * _evolutionZoomMult * _transitionZoomMult;
+            float gameDistMult = _evolutionZoomMult * _transitionZoomMult * Mathf.Lerp(1f, 1.28f, _flightCamBlend);
+            float effectiveDist = _distance * Mathf.Lerp(gameDistMult, 1.0f, _inspectionBlend01);
             Vector3 desiredPos = _smoothedPivot + rot * (Vector3.back * effectiveDist);
             Vector3 lookTarget = _smoothedPivot;
 

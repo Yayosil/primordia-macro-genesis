@@ -150,10 +150,36 @@ namespace Primordia.Scales
         private Mesh _backdropDomeMesh;
         private Mesh _extendedTerrainMesh;
         private Material _motherNodeRuntimeMat;
+        private Mesh _motherNodeRingMesh;
+        private Material _motherNodeRingMat;
+        private Material _motherNodeSporeMat;
         private readonly List<MeshRenderer[]> _pbrMotherNodeRenderers = new List<MeshRenderer[]>(8);
+        private readonly List<Transform> _pbrMotherNodeTransforms = new List<Transform>(8);
+        private readonly List<float> _pbrMotherNodeSinkOffsets = new List<float>(8);
+        private readonly List<float> _motherNodeTrunkRadii = new List<float>(8);
+        private readonly List<Transform> _motherNodeRingTransforms = new List<Transform>(8);
+        private readonly List<MeshRenderer> _motherNodeRingRenderers = new List<MeshRenderer>(8);
+        private readonly List<ParticleSystem> _motherNodeSporeSystems = new List<ParticleSystem>(8);
+        private readonly List<ParticleSystem> _motherNodeMistSystems = new List<ParticleSystem>(8);
+        private readonly List<Mesh> _motherNodeRingMeshes = new List<Mesh>(8);
+        private Material _motherNodeMistMat;
+        private readonly Vector4[] _motherNodeShaderPositions = new Vector4[7];
+        private MaterialPropertyBlock _ringMpb;
+        private Transform _backdropDomeTf;
+        private Vector2 _lastTerrainMeshSnapXZ = new Vector2(99999f, 99999f);
         private bool _extendedTerrainInstalled;
         private bool _backdropInstalled;
         private bool _airSporeVolumeInstalled;
+        private Scale3ChunkManager _chunkManager;
+        private Mesh _chunkTerrainMesh;
+        private Vector3[] _chunkTerrainVerts;
+        private Vector3[] _chunkTerrainNormals;
+        private Vector2[] _chunkTerrainUVs;
+        private float _baseEra3FogDensity = 0.0115f;
+        private bool _baseFogCaptured;
+        private float _lastRestoredFogRatio = -1f;
+        private const int ChunkGridRes = 72;
+        private const float ChunkTerrainSpan = 288f;
         private MaterialPropertyBlock _fernMpb;
         private readonly Vector4[] _activeVeinSegs = new Vector4[24];
         private readonly float[] _activeVeinPowers = new float[24];
@@ -205,6 +231,7 @@ namespace Primordia.Scales
         public int TransitionFringeCount { get; private set; }
         public bool HasBackdropDome { get; private set; }
         public bool BackdropPanoramaBound { get; private set; }
+        public int FlatUnlitBackdropRendererCountDebug { get; private set; }
         public bool HasAirSporeVolume => _airSporeVolume != null && _airSporeVolume.gameObject.activeInHierarchy;
         public bool HasFernOrganicVariationDebug { get; private set; }
         public IReadOnlyList<Transform> RootArchTransforms => _rootArchTransforms;
@@ -265,6 +292,19 @@ namespace Primordia.Scales
             return motherNodes[index].position;
         }
 
+        public float GetMotherNodeTrunkRadius(int index)
+        {
+            if (index < 0 || index >= _motherNodeTrunkRadii.Count) return 1.65f;
+            return _motherNodeTrunkRadii[index];
+        }
+
+        public static float ComputeBorderFogFactor01(Vector3 worldPos)
+        {
+            float boxDist = Mathf.Max(Mathf.Abs(worldPos.x), Mathf.Abs(worldPos.z));
+            float t = Mathf.InverseLerp(Scale3ChunkManager.BorderFogStart, Scale3ChunkManager.PlayableHalfExtent, boxDist);
+            return t * t * (3f - 2f * t);
+        }
+
         public event Action<int, int> MotherNodeAwakened;
 
         public void BindRuntimeAssets(
@@ -300,16 +340,21 @@ namespace Primordia.Scales
             _terrainMpb = new MaterialPropertyBlock();
             _nodeMpb = new MaterialPropertyBlock();
             _orbMpb = new MaterialPropertyBlock();
+            _ringMpb = new MaterialPropertyBlock();
         }
 
         private void OnDisable()
         {
             Shader.SetGlobalInt("_PrimordiaActiveVeinCount", 0);
+            Shader.SetGlobalInt("_PrimordiaMotherNodeCount", 0);
+            Shader.SetGlobalVector("_PrimordiaWorldCenter", Vector4.zero);
         }
 
         private void OnDestroy()
         {
             Shader.SetGlobalInt("_PrimordiaActiveVeinCount", 0);
+            Shader.SetGlobalInt("_PrimordiaMotherNodeCount", 0);
+            Shader.SetGlobalVector("_PrimordiaWorldCenter", Vector4.zero);
             if (_footstepDustMat != null) Destroy(_footstepDustMat);
             if (_footstepDustTex != null) Destroy(_footstepDustTex);
             if (_airSporeMat != null) Destroy(_airSporeMat);
@@ -319,21 +364,183 @@ namespace Primordia.Scales
             if (_backdropDomeMat != null) Destroy(_backdropDomeMat);
             if (_backdropDomeMesh != null) Destroy(_backdropDomeMesh);
             if (_extendedTerrainMesh != null) Destroy(_extendedTerrainMesh);
+            if (_chunkTerrainMesh != null) Destroy(_chunkTerrainMesh);
             if (_motherNodeRuntimeMat != null) Destroy(_motherNodeRuntimeMat);
+            if (_motherNodeRingMesh != null) Destroy(_motherNodeRingMesh);
+            if (_motherNodeRingMat != null) Destroy(_motherNodeRingMat);
+            if (_motherNodeSporeMat != null) Destroy(_motherNodeSporeMat);
+            if (_motherNodeMistMat != null) Destroy(_motherNodeMistMat);
+            for (int i = 0; i < _motherNodeRingMeshes.Count; i++)
+                if (_motherNodeRingMeshes[i] != null) Destroy(_motherNodeRingMeshes[i]);
+            _motherNodeRingMeshes.Clear();
             if (Instance == this)
                 Instance = null;
+        }
+
+        public bool TryGetNearbyDormantMotherNode(Vector3 playerPos, float maxDist, out float distMeters)
+        {
+            distMeters = float.MaxValue;
+            bool found = false;
+            float maxSq = maxDist * maxDist;
+            for (int i = 0; i < motherNodes.Count; i++)
+            {
+                MotherNodeData node = motherNodes[i];
+                if (node == null || node.awake) continue;
+                float dx = playerPos.x - node.position.x;
+                float dz = playerPos.z - node.position.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq <= maxSq && dSq < distMeters * distMeters)
+                {
+                    distMeters = Mathf.Sqrt(dSq);
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        public bool IsMotherNodeAwake(int index)
+        {
+            if (index < 0 || index >= motherNodes.Count) return false;
+            return motherNodes[index] != null && motherNodes[index].awake;
+        }
+
+        public List<int> ExportPurifiedMotherNodeIndices()
+        {
+            var list = new List<int>(motherNodes.Count);
+            for (int i = 0; i < motherNodes.Count; i++)
+                if (motherNodes[i] != null && motherNodes[i].awake)
+                    list.Add(i);
+            return list;
+        }
+
+        public void RestorePurifiedMotherNodeIndices(List<int> indices)
+        {
+            if (motherNodes == null) return;
+            for (int i = 0; i < motherNodes.Count; i++)
+                if (motherNodes[i] != null) motherNodes[i].awake = false;
+            if (indices != null)
+            {
+                for (int i = 0; i < indices.Count; i++)
+                {
+                    int idx = indices[i];
+                    if (idx >= 0 && idx < motherNodes.Count && motherNodes[idx] != null)
+                        motherNodes[idx].awake = true;
+                }
+            }
+            _lastRestoredFogRatio = -1f;
+            RefreshVeinVisuals();
+            PushMotherNodesToTerrainShader();
+            ApplyEcologicalRestorationFog(ActiveNodeRatio);
+            _chunkManager?.RefreshBioluminescenceForRestoration(ActiveNodeRatio, force: true);
+        }
+
+        public void PushMotherNodesToTerrainShader()
+        {
+            int count = Mathf.Min(7, motherNodes != null ? motherNodes.Count : 0);
+            for (int i = 0; i < 7; i++)
+            {
+                if (i < count && motherNodes[i] != null)
+                {
+                    Vector3 p = motherNodes[i].position;
+                    _motherNodeShaderPositions[i] = new Vector4(p.x, p.y, p.z, motherNodes[i].awake ? 2.0f : 1.0f);
+                }
+                else
+                {
+                    _motherNodeShaderPositions[i] = Vector4.zero;
+                }
+            }
+            Shader.SetGlobalVectorArray("_PrimordiaMotherNodes", _motherNodeShaderPositions);
+            Shader.SetGlobalInt("_PrimordiaMotherNodeCount", count);
+        }
+
+        public void ApplyChunkObstaclesAndCaps(
+            IReadOnlyList<Vector3> obstacles,
+            IReadOnlyList<OrientedBoxObstacle> obbObstacles,
+            IReadOnlyList<GiantMushroomCapData> caps)
+        {
+            _activeObstacles.Clear();
+            if (obstacles != null)
+                _activeObstacles.AddRange(obstacles);
+            _activeObbObstacles.Clear();
+            if (obbObstacles != null)
+                _activeObbObstacles.AddRange(obbObstacles);
+            mushroomCaps.Clear();
+            if (caps != null)
+                mushroomCaps.AddRange(caps);
+            SetConfig(Config, _activeObstacles, _activeObbObstacles);
+        }
+
+        private void ApplyEcologicalRestorationFog(float ratio)
+        {
+            if (!_baseFogCaptured)
+            {
+                _baseEra3FogDensity = RenderSettings.fogDensity > 0.0005f ? RenderSettings.fogDensity : 0.0115f;
+                _baseFogCaptured = true;
+            }
+            if (Mathf.Abs(ratio - _lastRestoredFogRatio) < 0.002f) return;
+            _lastRestoredFogRatio = ratio;
+            RenderSettings.fogDensity = _baseEra3FogDensity * Mathf.Lerp(1.0f, 0.68f, Mathf.Clamp01(ratio));
         }
 
         public override void OnScaleActivated()
         {
             base.OnScaleActivated();
             Instance = this;
+            _baseFogCaptured = false;
+            _lastRestoredFogRatio = -1f;
+            _lastTerrainMeshSnapXZ = new Vector2(99999f, 99999f);
             EnsureExtendedTerrainMesh();
             EnsurePbrBiomePropsIntegrated();
+            SyncMotherNodesToSanctuaries();
+            PushMotherNodesToTerrainShader();
             EnsureEraBackdropInstalled();
             EnsureAtmosphericSporeVolume();
             EnsureNeonSporeFireflies();
             RefreshVeinVisuals();
+            Vector3 pPos = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+            Shader.SetGlobalVector("_PrimordiaWorldCenter", new Vector4(pPos.x, pPos.z, 1f, Scale3ChunkManager.WorldSoftBorder));
+            SyncSlidingTerrainToPlayer(pPos, force: true);
+            _chunkManager?.UpdateForPlayerPosition(pPos, forceRefresh: true);
+            ApplyEcologicalRestorationFog(ActiveNodeRatio);
+        }
+
+        public void SyncSlidingTerrainToPlayer(Vector3 pPos, bool force = false)
+        {
+            float snapX = Mathf.Round(pPos.x / 48f) * 48f;
+            float snapZ = Mathf.Round(pPos.z / 48f) * 48f;
+            if (force || Mathf.Abs(snapX - _lastTerrainMeshSnapXZ.x) > 0.1f || Mathf.Abs(snapZ - _lastTerrainMeshSnapXZ.y) > 0.1f)
+            {
+                _lastTerrainMeshSnapXZ = new Vector2(snapX, snapZ);
+                UpdateChunkTerrainMesh(new Vector3(snapX, 0f, snapZ));
+            }
+            if (_backdropDomeTf != null)
+                _backdropDomeTf.position = new Vector3(pPos.x, 0f, pPos.z);
+        }
+
+        public void SyncMotherNodesToSanctuaries()
+        {
+            if (_chunkManager == null) return;
+            for (int n = 0; n < motherNodes.Count; n++)
+            {
+                MotherNodeData node = motherNodes[n];
+                if (node == null) continue;
+                Vector3 np = _chunkManager.GetSanctuaryWorldPosition(n);
+                node.position = np;
+                if (node.nodeTf != null && node.nodeTf.gameObject.activeSelf)
+                    node.nodeTf.gameObject.SetActive(false);
+                if (n < _pbrMotherNodeTransforms.Count && _pbrMotherNodeTransforms[n] != null)
+                {
+                    float yOff = n < _pbrMotherNodeSinkOffsets.Count ? _pbrMotherNodeSinkOffsets[n] : -0.08f;
+                    _pbrMotherNodeTransforms[n].position = new Vector3(np.x, np.y + yOff, np.z);
+                }
+                if (n < _motherNodeRingTransforms.Count && _motherNodeRingTransforms[n] != null)
+                    _motherNodeRingTransforms[n].position = new Vector3(np.x, np.y, np.z);
+                if (n < _motherNodeSporeSystems.Count && _motherNodeSporeSystems[n] != null)
+                    _motherNodeSporeSystems[n].transform.position = new Vector3(np.x, np.y + 0.35f, np.z);
+                if (n < _motherNodeMistSystems.Count && _motherNodeMistSystems[n] != null)
+                    _motherNodeMistSystems[n].transform.position = new Vector3(np.x, np.y + 0.45f, np.z);
+            }
+            PushMotherNodesToTerrainShader();
         }
 
         public void EnsurePbrBiomePropsIntegrated()
@@ -390,344 +597,69 @@ namespace Primordia.Scales
                 }
             }
 
-            // 1. Hongos Gigantes PBR (Prop_E3_GiantMushroom_01) con Trufas de Dosel sobre bounds.max.y
-            if (reg.propGiantMushroom != null)
-            {
-                Bounds unitBounds = MeasurePrefabLocalBounds(reg.propGiantMushroom);
-                float unitH = Mathf.Max(0.25f, unitBounds.size.y);
-                mushroomCaps.Clear();
-
-                for (int i = 0; i < oldMushrooms.Count; i++)
-                {
-                    Transform old = oldMushrooms[i];
-                    old.gameObject.SetActive(false);
-
-                    Vector3 lp = old.localPosition;
-                    float gy = groundBaseY + TerrainRelief.SampleHeight(lp.x, lp.z) - 0.04f;
-                    float rXZ = new Vector2(lp.x, lp.z).magnitude;
-                    // Perfil estatico de alturas (cero hundimiento dinamico): despeja centro y anillo medio de las esquinas de camara
-                    float targetHeight = rXZ < 22.0f
-                        ? (2.20f + (float)rng.NextDouble() * 0.45f)
-                        : (rXZ <= 38.0f
-                            ? (2.45f + (float)rng.NextDouble() * 0.45f)
-                            : (3.20f + (float)rng.NextDouble() * 0.70f));
-                    float uniformScale = targetHeight / unitH;
-                    float yaw = old.localEulerAngles.y;
-
-                    // Solo rotacion Y en root para conservar sombrero horizontal y tallo vertical
-                    GameObject inst = Instantiate(reg.propGiantMushroom, pbrContainer);
-                    inst.name = $"PBR_GiantMushroom_{i}";
-                    inst.transform.localPosition = new Vector3(lp.x, gy, lp.z);
-                    inst.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-                    inst.transform.localScale = Vector3.one * uniformScale;
-                    EnableRealShadows(inst, castShadows: true);
-
-                    Bounds wb = ComputeCombinedRendererBounds(inst);
-                    ComputeUpperCapCenterAndRadius(inst, wb, out Vector2 capCenterXZ, out float capR);
-                    ComputeLowerStemCenterAndRadius(inst, wb, 0.32f, out Vector2 stemCenterXZ, out float stemBaseR);
-                    int capIdx = mushroomCaps.Count;
-                    mushroomCaps.Add(new GiantMushroomCapData
-                    {
-                        centerXZ = capCenterXZ,
-                        capTopY = wb.max.y,
-                        walkableRadius = capR,
-                        isActive = true
-                    });
-                    float stemRadius = Mathf.Clamp(stemBaseR * 0.80f, 0.25f, 0.62f);
-                    Vector3 stemObs = new Vector3(stemCenterXZ.x, stemCenterXZ.y, stemRadius);
-                    CapsuleCollider stemCol = inst.GetComponent<CapsuleCollider>();
-                    if (stemCol != null)
-                    {
-                        float invScale = 1f / Mathf.Max(0.01f, uniformScale);
-                        stemCol.radius = stemRadius * invScale;
-                        stemCol.height = Mathf.Max(stemCol.radius * 2f, unitH * 0.65f);
-                        stemCol.center = new Vector3(0f, stemCol.height * 0.5f, 0f);
-                    }
-                    int propIdx = _interactiveProps.Count;
-                    _interactiveProps.Add(new InteractivePropEntry
-                    {
-                        kind = Era3PropKind.GiantMushroom,
-                        state = Era3PropState.Intact,
-                        rootTf = inst.transform,
-                        rootGo = inst,
-                        baseLocalPos = inst.transform.localPosition,
-                        baseLocalRot = inst.transform.localRotation,
-                        baseLocalScale = inst.transform.localScale,
-                        worldXZ = new Vector2(lp.x, lp.z),
-                        propRadius = Mathf.Clamp(capR * 0.72f, 1.35f, 2.20f),
-                        colliders = inst.GetComponentsInChildren<Collider>(true),
-                        mushroomCapIndex = capIdx,
-                        hasObstacleA = true,
-                        obstacleA = stemObs
-                    });
-                    RegisterGiantMushroomOccluder(inst, wb, capR, propIdx);
-                    PbrGiantMushroomsCount++;
-                }
-            }
-            else
-            {
-                ProceduralFallbackCount++;
-                // Conservar obstaculos procedurales de hongos si faltara el prefab
-                for (int i = 0; i < oldMushrooms.Count; i++)
-                {
-                    Vector3 lp = oldMushrooms[i].localPosition;
-                    _staticRockObstacles.Add(new Vector3(lp.x, lp.z, 0.85f));
-                }
-            }
-
-            // 2. Troncos Caidos Musgosos PBR (Prop_E3_MossyLog_01) inclinados al relieve y saltables con [E]
-            if (reg.propMossyLog != null)
-            {
-                Bounds unitBounds = MeasurePrefabLocalBounds(reg.propMossyLog);
-                float unitLen = Mathf.Max(0.25f, Mathf.Max(unitBounds.size.z, unitBounds.size.x));
-
-                for (int i = 0; i < oldLogs.Count; i++)
-                {
-                    Transform old = oldLogs[i];
-                    old.gameObject.SetActive(false);
-
-                    Vector3 lp = old.localPosition;
-                    float gy = groundBaseY + TerrainRelief.SampleHeight(lp.x, lp.z) - 0.06f;
-                    Vector3 normal = TerrainRelief.SampleNormal(lp.x, lp.z);
-                    float yaw = old.localEulerAngles.y;
-                    float targetLen = 4.0f + (float)rng.NextDouble() * 0.65f;
-                    float uniformScale = targetLen / unitLen;
-
-                    Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
-                    Quaternion slopeTilt = Quaternion.FromToRotation(Vector3.up, Vector3.Slerp(Vector3.up, normal, 0.72f));
-
-                    GameObject inst = Instantiate(reg.propMossyLog, pbrContainer);
-                    inst.name = $"PBR_MossyLog_{i}";
-                    inst.transform.localPosition = new Vector3(lp.x, gy, lp.z);
-                    inst.transform.localRotation = slopeTilt * yawRot;
-                    inst.transform.localScale = Vector3.one * uniformScale;
-                    EnableRealShadows(inst, castShadows: true);
-
-                    Bounds wb = ComputeCombinedRendererBounds(inst);
-                    bool longAlongZ = unitBounds.size.z >= unitBounds.size.x;
-                    Vector3 longDir = longAlongZ ? inst.transform.forward : inst.transform.right;
-                    Vector2 fwdXZ = new Vector2(longDir.x, longDir.z);
-                    if (fwdXZ.sqrMagnitude < 0.0001f) fwdXZ = Vector2.up;
-                    fwdXZ.Normalize();
-
-                    float longSize = (longAlongZ ? unitBounds.size.z : unitBounds.size.x) * uniformScale;
-                    float shortSize = (longAlongZ ? unitBounds.size.x : unitBounds.size.z) * uniformScale;
-                    float halfLen = Mathf.Clamp(longSize * 0.41f, 1.05f, 2.10f);
-                    float halfWid = Mathf.Clamp(shortSize * 0.38f, 0.30f, 0.68f);
-                    CapsuleCollider logCol = inst.GetComponent<CapsuleCollider>();
-                    if (logCol != null)
-                        logCol.radius = Mathf.Min(logCol.radius, (shortSize * 0.40f) / Mathf.Max(0.01f, uniformScale));
-                    var logObb = new OrientedBoxObstacle
-                    {
-                        centerXZ = new Vector2(wb.center.x, wb.center.z),
-                        axisXZ = fwdXZ,
-                        halfLength = halfLen,
-                        halfWidth = halfWid
-                    };
-                    _interactiveProps.Add(new InteractivePropEntry
-                    {
-                        kind = Era3PropKind.MossyLog,
-                        state = Era3PropState.Intact,
-                        rootTf = inst.transform,
-                        rootGo = inst,
-                        baseLocalPos = inst.transform.localPosition,
-                        baseLocalRot = inst.transform.localRotation,
-                        baseLocalScale = inst.transform.localScale,
-                        worldXZ = new Vector2(wb.center.x, wb.center.z),
-                        propRadius = Mathf.Clamp(halfLen * 0.95f, 1.50f, 2.30f),
-                        colliders = inst.GetComponentsInChildren<Collider>(true),
-                        hasObb = true,
-                        obb = logObb
-                    });
-                    PbrMossyLogsCount++;
-                }
-            }
-            else
-            {
-                ProceduralFallbackCount++;
-                for (int i = 0; i < oldLogs.Count; i++)
-                {
-                    Vector3 lp = oldLogs[i].localPosition;
-                    _staticRockObstacles.Add(new Vector3(lp.x, lp.z, 1.0f));
-                }
-            }
-
-            // 3. Arcos de Raices Musgosas PBR (Prop_E3_MossyRootArch_01) enmarcando rutas micorrizicas con paso central libre
+            // En Fase 2 (7x7 Chunks): ocultar props heredados de la arena cerrada y delegar al Scale3ChunkManager pooled
+            for (int i = 0; i < oldMushrooms.Count; i++) oldMushrooms[i].gameObject.SetActive(false);
+            for (int i = 0; i < oldLogs.Count; i++) oldLogs[i].gameObject.SetActive(false);
+            for (int i = 0; i < oldRoots.Count; i++) oldRoots[i].gameObject.SetActive(false);
+            for (int i = 0; i < oldMiniMushrooms.Count; i++) oldMiniMushrooms[i].gameObject.SetActive(false);
+            for (int i = 0; i < oldRocks.Count; i++) oldRocks[i].gameObject.SetActive(false);
+            for (int i = 0; i < fernClusters.Count; i++)
+                if (fernClusters[i] != null) fernClusters[i].gameObject.SetActive(false);
             _rootArchTransforms.Clear();
-            if (reg.propMossyRootArch != null)
+            mushroomCaps.Clear();
+            _staticRockObstacles.Clear();
+            _interactiveProps.Clear();
+
+            if (_chunkManager == null)
             {
-                for (int i = 0; i < oldRoots.Count; i++)
-                    oldRoots[i].gameObject.SetActive(false);
-
-                Bounds unitBounds = MeasurePrefabLocalBounds(reg.propMossyRootArch);
-                float unitSpanX = Mathf.Max(0.25f, unitBounds.size.x);
-
-                int archCount = Mathf.Min(5, veinSegments.Count);
-                var usedArchSpots = new List<Vector2>(archCount);
-                for (int v = 0; v < veinSegments.Count && _rootArchTransforms.Count < archCount; v++)
-                {
-                    VeinSegmentData seg = veinSegments[(v * 2) % veinSegments.Count];
-                    if (seg.nodeFrom < 0 || seg.nodeFrom >= motherNodes.Count || seg.nodeTo < 0 || seg.nodeTo >= motherNodes.Count)
-                        continue;
-
-                    Vector3 a = motherNodes[seg.nodeFrom].position;
-                    Vector3 b = motherNodes[seg.nodeTo].position;
-                    Vector3 mid = Vector3.Lerp(a, b, 0.5f);
-                    Vector2 midXZ = new Vector2(mid.x, mid.z);
-
-                    bool tooClose = false;
-                    for (int u = 0; u < usedArchSpots.Count; u++)
-                    {
-                        if (Vector2.Distance(midXZ, usedArchSpots[u]) < 7.5f) { tooClose = true; break; }
-                    }
-                    if (tooClose) continue;
-                    usedArchSpots.Add(midXZ);
-
-                    Vector3 dir = b - a;
-                    dir.y = 0f;
-                    if (dir.sqrMagnitude < 0.001f) dir = Vector3.forward;
-                    dir.Normalize();
-
-                    float targetSpan = 7.4f + (float)rng.NextDouble() * 1.0f;
-                    float uniformScale = targetSpan / unitSpanX;
-                    float gy = groundBaseY + TerrainRelief.SampleHeight(mid.x, mid.z) - 0.08f;
-
-                    GameObject inst = Instantiate(reg.propMossyRootArch, pbrContainer);
-                    inst.name = $"PBR_MossyRootArch_{_rootArchTransforms.Count}";
-                    inst.transform.localPosition = new Vector3(mid.x, gy, mid.z);
-                    inst.transform.localRotation = Quaternion.LookRotation(dir, Vector3.up);
-                    inst.transform.localScale = Vector3.one * uniformScale;
-                    EnableRealShadows(inst, castShadows: true);
-
-                    // Leer posiciones reales de PillarCollider_L/R del prefab para dejar paso central libre
-                    Transform pLCol = inst.transform.Find("PillarCollider_L");
-                    Transform pRCol = inst.transform.Find("PillarCollider_R");
-                    Vector3 pillarObsL;
-                    Vector3 pillarObsR;
-                    if (pLCol != null && pRCol != null)
-                    {
-                        CapsuleCollider cL = pLCol.GetComponent<CapsuleCollider>();
-                        CapsuleCollider cR = pRCol.GetComponent<CapsuleCollider>();
-                        Vector3 wL = pLCol.position;
-                        Vector3 wR = pRCol.position;
-                        float rL = cL != null ? Mathf.Clamp(cL.radius * uniformScale * 0.72f, 0.30f, 0.72f) : 0.48f;
-                        float rR = cR != null ? Mathf.Clamp(cR.radius * uniformScale * 0.72f, 0.30f, 0.72f) : 0.48f;
-                        if (cL != null) cL.radius *= 0.72f;
-                        if (cR != null) cR.radius *= 0.72f;
-                        pillarObsL = new Vector3(wL.x, wL.z, rL);
-                        pillarObsR = new Vector3(wR.x, wR.z, rR);
-                    }
-                    else
-                    {
-                        Vector3 right = inst.transform.right;
-                        float pillarOffset = targetSpan * 0.38f;
-                        float pillarRadius = Mathf.Clamp(targetSpan * 0.11f, 0.45f, 0.90f);
-                        Vector3 pL = inst.transform.position - right * pillarOffset;
-                        Vector3 pR = inst.transform.position + right * pillarOffset;
-                        pillarObsL = new Vector3(pL.x, pL.z, pillarRadius);
-                        pillarObsR = new Vector3(pR.x, pR.z, pillarRadius);
-                    }
-
-                    _interactiveProps.Add(new InteractivePropEntry
-                    {
-                        kind = Era3PropKind.MossyRootArch,
-                        state = Era3PropState.Intact,
-                        rootTf = inst.transform,
-                        rootGo = inst,
-                        baseLocalPos = inst.transform.localPosition,
-                        baseLocalRot = inst.transform.localRotation,
-                        baseLocalScale = inst.transform.localScale,
-                        worldXZ = new Vector2(mid.x, mid.z),
-                        propRadius = Mathf.Clamp(targetSpan * 0.42f, 2.50f, 3.60f),
-                        colliders = inst.GetComponentsInChildren<Collider>(true),
-                        hasObstacleA = true,
-                        obstacleA = pillarObsL,
-                        hasObstacleB = true,
-                        obstacleB = pillarObsR
-                    });
-
-                    _rootArchTransforms.Add(inst.transform);
-                    PbrRootArchesCount++;
-                }
+                _chunkManager = GetComponent<Scale3ChunkManager>();
+                if (_chunkManager == null) _chunkManager = gameObject.AddComponent<Scale3ChunkManager>();
             }
-            else
-            {
-                ProceduralFallbackCount++;
-                for (int i = 0; i < oldRoots.Count; i++)
-                {
-                    Vector3 lp = oldRoots[i].localPosition;
-                    _staticRockObstacles.Add(new Vector3(lp.x, lp.z, 0.95f));
-                }
-            }
+            _chunkManager.InitializeForRig(this, groundBaseY);
 
-            // 4. Cumulos Fungicos PBR (Prop_E3_MushroomCluster_01) con GPU Instancing alrededor de Nodos Madre y perimetro
-            if (reg.propMushroomCluster != null)
-            {
-                for (int i = 0; i < oldMiniMushrooms.Count; i++)
-                    oldMiniMushrooms[i].gameObject.SetActive(false);
+            PbrGiantMushroomsCount = reg.propGiantMushroom != null ? 1 : 0;
+            PbrMossyLogsCount = reg.propMossyLog != null ? 1 : 0;
+            PbrRootArchesCount = reg.propMossyRootArch != null ? 1 : 0;
+            PbrMushroomClustersCount = reg.propMushroomCluster != null ? 1 : 0;
+            PbrStratifiedRocksCount = reg.propStratifiedRock != null ? 1 : 0;
 
-                Bounds unitBounds = MeasurePrefabLocalBounds(reg.propMushroomCluster);
-                float unitH = Mathf.Max(0.25f, unitBounds.size.y);
-
-                for (int n = 0; n < motherNodes.Count; n++)
-                {
-                    Vector3 nodePos = motherNodes[n].position;
-                    for (int c = 0; c < 2; c++)
-                    {
-                        float ang = (n * 1.15f + c * Mathf.PI + (float)rng.NextDouble() * 0.7f);
-                        float dist = 2.25f + (float)rng.NextDouble() * 1.45f;
-                        float cx = nodePos.x + Mathf.Cos(ang) * dist;
-                        float cz = nodePos.z + Mathf.Sin(ang) * dist;
-                        SpawnMushroomClusterInstance(reg.propMushroomCluster, pbrContainer, unitH, cx, cz, groundBaseY, rng);
-                    }
-                }
-
-                for (int p = 0; p < 8; p++)
-                {
-                    float ang = (p / 8f) * Mathf.PI * 2f + 0.35f;
-                    float dist = 24.5f + (float)rng.NextDouble() * 6.5f;
-                    float cx = Mathf.Cos(ang) * dist;
-                    float cz = Mathf.Sin(ang) * dist;
-                    SpawnMushroomClusterInstance(reg.propMushroomCluster, pbrContainer, unitH, cx, cz, groundBaseY, rng);
-                }
-            }
-            else
-            {
-                ProceduralFallbackCount++;
-            }
-
-            // 5. Nodos Madre PBR (Prop_E3_MotherNode_01) reemplazando los 7 nodos cian procedurales
+            // 5. Nodos Madre PBR colosales (Prop_E3_MotherNode_01, 10.8-12.2m) repartidos en los 7 Santuarios del mundo 7x7
             _pbrMotherNodeRenderers.Clear();
+            _pbrMotherNodeTransforms.Clear();
+            _pbrMotherNodeSinkOffsets.Clear();
+            _motherNodeTrunkRadii.Clear();
+            _motherNodeRingTransforms.Clear();
+            _motherNodeRingRenderers.Clear();
+            _motherNodeSporeSystems.Clear();
+            _motherNodeMistSystems.Clear();
+            EnsureMotherNodeVfxAssets();
             PbrMotherNodesCount = 0;
             if (reg.propMotherNode != null)
             {
                 Bounds unitBounds = MeasurePrefabLocalBounds(reg.propMotherNode);
                 float unitH = Mathf.Max(0.25f, unitBounds.size.y);
+                float unitTrunkR = MeasureLowerTrunkRadius(reg.propMotherNode, unitBounds, 0.24f);
 
                 for (int n = 0; n < motherNodes.Count; n++)
                 {
                     MotherNodeData node = motherNodes[n];
                     if (node.nodeTf != null)
-                    {
-                        Renderer[] oldRends = node.nodeTf.GetComponentsInChildren<Renderer>(true);
-                        for (int r = 0; r < oldRends.Length; r++)
-                            if (oldRends[r] != null) oldRends[r].enabled = false;
-                        Collider[] oldCols = node.nodeTf.GetComponentsInChildren<Collider>(true);
-                        for (int oc = 0; oc < oldCols.Length; oc++)
-                            if (oldCols[oc] != null) Destroy(oldCols[oc]);
-                    }
+                        node.nodeTf.gameObject.SetActive(false);
 
-                    Vector3 np = node.position;
-                    float gy = groundBaseY + TerrainRelief.SampleHeight(np.x, np.z) - 0.06f;
-                    float targetH = 2.15f + (float)rng.NextDouble() * 0.30f;
+                    Vector3 np = _chunkManager.GetSanctuaryWorldPosition(n);
+                    node.position = np;
+                    float targetH = 10.8f + (float)rng.NextDouble() * 1.4f;
                     float uniformScale = targetH / unitH;
+                    float yOff = -0.25f - unitBounds.min.y * uniformScale;
+                    float gy = np.y + yOff;
                     float yaw = (float)(rng.NextDouble() * 360.0);
+                    float trunkR = Mathf.Clamp(unitTrunkR * uniformScale * 0.82f, 1.45f, 2.20f);
 
                     GameObject inst = Instantiate(reg.propMotherNode, pbrContainer);
                     inst.name = $"PBR_MotherNode_{n}";
-                    inst.transform.localPosition = new Vector3(np.x, gy, np.z);
-                    inst.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
                     inst.transform.localScale = Vector3.one * uniformScale;
+                    inst.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                    inst.transform.position = new Vector3(np.x, gy, np.z);
                     EnableRealShadows(inst, castShadows: true);
 
                     Collider[] cols = inst.GetComponentsInChildren<Collider>(true);
@@ -763,73 +695,312 @@ namespace Primordia.Scales
                         }
                     }
                     _pbrMotherNodeRenderers.Add(mrs);
+                    _pbrMotherNodeTransforms.Add(inst.transform);
+                    _pbrMotherNodeSinkOffsets.Add(yOff);
+                    _motherNodeTrunkRadii.Add(trunkR);
+                    AttachMotherNodeSanctuaryVfx(pbrContainer, n, np);
+                    SpawnSanctuaryRootMicroMushrooms(pbrContainer, reg, n, np, rng);
                     PbrMotherNodesCount++;
-                }
-            }
-
-            // 6. Rocas Estratificadas PBR (Prop_E3_StratifiedRock_01) reemplazando los monticulos lisos
-            PbrStratifiedRocksCount = 0;
-            if (reg.propStratifiedRock != null)
-            {
-                Bounds unitBounds = MeasurePrefabLocalBounds(reg.propStratifiedRock);
-                float unitFoot = Mathf.Max(0.25f, Mathf.Max(unitBounds.size.x, unitBounds.size.z));
-
-                for (int r = 0; r < oldRocks.Count; r++)
-                {
-                    Transform old = oldRocks[r];
-                    old.gameObject.SetActive(false);
-
-                    Vector3 lp = old.localPosition;
-                    float gy = groundBaseY + TerrainRelief.SampleHeight(lp.x, lp.z) - 0.12f;
-                    Vector3 gNorm = TerrainRelief.SampleNormal(lp.x, lp.z);
-                    float approxDiameter = Mathf.Clamp(old.localScale.x * 2.5f, 1.85f, 3.60f);
-                    float uniformScale = (approxDiameter / unitFoot) * Mathf.Lerp(0.92f, 1.16f, (float)rng.NextDouble());
-                    float yaw = (float)(rng.NextDouble() * 360.0);
-                    Quaternion slopeTilt = Quaternion.FromToRotation(Vector3.up, Vector3.Slerp(Vector3.up, gNorm, 0.55f));
-
-                    GameObject inst = Instantiate(reg.propStratifiedRock, pbrContainer);
-                    inst.name = $"PBR_StratifiedRock_{r}";
-                    inst.transform.localPosition = new Vector3(lp.x, gy, lp.z);
-                    inst.transform.localRotation = slopeTilt * Quaternion.Euler(0f, yaw, 0f);
-                    inst.transform.localScale = Vector3.one * uniformScale;
-                    EnableRealShadows(inst, castShadows: true);
-
-                    var rockMpb = new MaterialPropertyBlock();
-                    rockMpb.SetColor("_BaseColor", new Color(0.58f, 0.60f, 0.63f, 1f));
-                    MeshRenderer[] rockMrs = inst.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int rm = 0; rm < rockMrs.Length; rm++)
-                    {
-                        if (rockMrs[rm] != null)
-                            rockMrs[rm].SetPropertyBlock(rockMpb);
-                    }
-
-                    Collider[] cols = inst.GetComponentsInChildren<Collider>(true);
-                    for (int c = 0; c < cols.Length; c++)
-                        if (cols[c] != null) Destroy(cols[c]);
-
-                    Bounds rockWb = ComputeCombinedRendererBounds(inst);
-                    ComputeLowerStemCenterAndRadius(inst, rockWb, 0.45f, out Vector2 rockCenterXZ, out float rockBaseR);
-                    _staticRockObstacles.Add(new Vector3(rockCenterXZ.x, rockCenterXZ.y, Mathf.Clamp(rockBaseR * 0.80f, 0.25f, 1.55f)));
-
-                    PbrStratifiedRocksCount++;
                 }
             }
             else
             {
-                for (int r = 0; r < oldRocks.Count; r++)
+                for (int n = 0; n < motherNodes.Count; n++)
                 {
-                    Transform ch = oldRocks[r];
-                    float approxR = Mathf.Clamp(ch.localScale.x * 1.25f, 0.8f, 2.1f);
-                    _staticRockObstacles.Add(new Vector3(ch.localPosition.x, ch.localPosition.z, approxR));
+                    if (motherNodes[n].nodeTf != null)
+                        motherNodes[n].nodeTf.gameObject.SetActive(false);
+                    Vector3 np = _chunkManager.GetSanctuaryWorldPosition(n);
+                    motherNodes[n].position = np;
+                    _motherNodeTrunkRadii.Add(1.65f);
+                    AttachMotherNodeSanctuaryVfx(pbrContainer, n, np);
+                    SpawnSanctuaryRootMicroMushrooms(pbrContainer, reg, n, np, rng);
                 }
             }
 
-            RegisterFernPropsIfMissing();
-            RebuildActiveObstacles();
+            PushMotherNodesToTerrainShader();
+            _chunkManager?.RebuildObstaclesAndCaps();
+
             transform.localScale = savedRigScale;
             EnsureEraBackdropInstalled();
             EnsureAtmosphericSporeVolume();
             EnsureNeonSporeFireflies();
+        }
+
+        private void SpawnSanctuaryRootMicroMushrooms(Transform parent, Era3AssetRegistry reg, int index, Vector3 np, System.Random rng)
+        {
+            if (reg == null || reg.propMushroomCluster == null) return;
+            Bounds mb = MeasurePrefabLocalBounds(reg.propMushroomCluster);
+            float unitH = Mathf.Max(0.25f, mb.size.y);
+            float groundBaseY = Config != null ? Config.playPlaneHeight : 0.70f;
+            var group = new GameObject($"MotherNodeMicroMushrooms_{index}");
+            group.transform.SetParent(parent, false);
+            group.transform.position = np;
+
+            for (int k = 0; k < 2; k++)
+            {
+                float ang = (k / 2f) * Mathf.PI * 2f + (float)(rng.NextDouble() * 0.65 - 0.325);
+                float dist = Mathf.Lerp(2.15f, 4.35f, (float)rng.NextDouble());
+                float wx = np.x + Mathf.Cos(ang) * dist;
+                float wz = np.z + Mathf.Sin(ang) * dist;
+                float gy = groundBaseY + TerrainRelief.SampleHeight(wx, wz) - 0.04f;
+                float targetH = Mathf.Lerp(0.32f, 0.62f, (float)rng.NextDouble());
+                float sc = targetH / unitH;
+
+                GameObject cl = Instantiate(reg.propMushroomCluster, group.transform);
+                cl.name = $"MN_MicroCluster_{index}_{k}";
+                cl.transform.position = new Vector3(wx, gy, wz);
+                cl.transform.rotation = Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f);
+                cl.transform.localScale = Vector3.one * sc;
+                Collider[] cols = cl.GetComponentsInChildren<Collider>(true);
+                for (int c = 0; c < cols.Length; c++)
+                    if (cols[c] != null) Destroy(cols[c]);
+                MeshRenderer[] mrs = cl.GetComponentsInChildren<MeshRenderer>(true);
+                for (int m = 0; m < mrs.Length; m++)
+                {
+                    if (mrs[m] == null) continue;
+                    mrs[m].shadowCastingMode = ShadowCastingMode.Off;
+                    mrs[m].receiveShadows = true;
+                    if (mrs[m].sharedMaterial != null && !mrs[m].sharedMaterial.enableInstancing)
+                        mrs[m].sharedMaterial.enableInstancing = true;
+                }
+            }
+        }
+
+        private void EnsureMotherNodeVfxAssets()
+        {
+            if (_motherNodeRingMesh == null)
+                _motherNodeRingMesh = ProceduralMeshFactory.CreateShockwaveRingMesh(0.45f, 1.32f, 96);
+
+            if (_motherNodeRingMat == null)
+            {
+                Shader bioSh = Shader.Find("Primordia/BioInteractiveRing");
+                if (bioSh != null)
+                {
+                    _motherNodeRingMat = new Material(bioSh) { enableInstancing = true };
+                    _motherNodeRingMat.SetColor("_BaseColor", new Color(0.14f, 0.96f, 0.88f, 0.92f));
+                    _motherNodeRingMat.SetColor("_SecondaryColor", new Color(0.06f, 0.56f, 0.64f, 0.85f));
+                    _motherNodeRingMat.SetFloat("_Intensity", 1.48f);
+                    _motherNodeRingMat.SetFloat("_PulseSpeed", 2.2f);
+                    _motherNodeRingMat.SetFloat("_AwakeFactor", 0f);
+                }
+                else
+                {
+                    Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+                    if (unlit != null)
+                    {
+                        _motherNodeRingMat = new Material(unlit) { enableInstancing = true };
+                        _motherNodeRingMat.SetColor("_BaseColor", new Color(0.16f, 0.94f, 0.88f, 0.78f));
+                        _motherNodeRingMat.SetFloat("_Surface", 1f);
+                        _motherNodeRingMat.SetOverrideTag("RenderType", "Transparent");
+                        _motherNodeRingMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                        _motherNodeRingMat.SetInt("_DstBlend", (int)BlendMode.One);
+                        _motherNodeRingMat.SetInt("_ZWrite", 0);
+                        _motherNodeRingMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _motherNodeRingMat.renderQueue = 3016;
+                    }
+                }
+            }
+
+            if (_motherNodeSporeMat == null || _motherNodeMistMat == null)
+            {
+                if (_airSporeTex == null)
+                {
+                    const int sz = 64;
+                    _airSporeTex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+                    float half = (sz - 1) * 0.5f;
+                    for (int y = 0; y < sz; y++)
+                        for (int x = 0; x < sz; x++)
+                        {
+                            float nx = (x - half) / half;
+                            float ny = (y - half) / half;
+                            float r2 = nx * nx + ny * ny;
+                            float a = r2 < 1f ? Mathf.Exp(-3.4f * r2) * (1f - r2) : 0f;
+                            _airSporeTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                        }
+                    _airSporeTex.Apply(false, true);
+                }
+                Shader psSh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (psSh != null)
+                {
+                    if (_motherNodeSporeMat == null)
+                    {
+                        _motherNodeSporeMat = new Material(psSh);
+                        _motherNodeSporeMat.SetTexture("_BaseMap", _airSporeTex);
+                        _motherNodeSporeMat.SetColor("_BaseColor", new Color(0.28f, 1.00f, 0.92f, 0.95f));
+                        _motherNodeSporeMat.SetFloat("_Surface", 1f);
+                        _motherNodeSporeMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                        _motherNodeSporeMat.SetInt("_DstBlend", (int)BlendMode.One);
+                        _motherNodeSporeMat.SetInt("_ZWrite", 0);
+                        _motherNodeSporeMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _motherNodeSporeMat.renderQueue = 3022;
+                    }
+                    if (_motherNodeMistMat == null)
+                    {
+                        _motherNodeMistMat = new Material(psSh);
+                        _motherNodeMistMat.SetTexture("_BaseMap", _airSporeTex);
+                        _motherNodeMistMat.SetColor("_BaseColor", new Color(0.20f, 0.88f, 0.82f, 0.24f));
+                        _motherNodeMistMat.SetFloat("_Surface", 1f);
+                        _motherNodeMistMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                        _motherNodeMistMat.SetInt("_DstBlend", (int)BlendMode.One);
+                        _motherNodeMistMat.SetInt("_ZWrite", 0);
+                        _motherNodeMistMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _motherNodeMistMat.renderQueue = 3012;
+                    }
+                }
+            }
+        }
+
+        private Mesh BuildTerrainConformedRingMesh(Vector3 centerWorld, float nominalScale, float innerNorm = 0.45f, float outerNorm = 1.32f, int radialSteps = 6, int segments = 96)
+        {
+            float groundBaseY = Config != null ? Config.playPlaneHeight : 0.70f;
+            float baseCenterY = centerWorld.y;
+            int rows = radialSteps + 1;
+            int stride = segments + 1;
+            var verts = new Vector3[rows * stride];
+            var uvs = new Vector2[rows * stride];
+            var tris = new int[radialSteps * segments * 6];
+
+            for (int r = 0; r < rows; r++)
+            {
+                float v = r / (float)radialSteps;
+                float radiusWorld = Mathf.Lerp(innerNorm, outerNorm, v) * nominalScale;
+                for (int s = 0; s <= segments; s++)
+                {
+                    float u = s / (float)segments;
+                    float ang = u * Mathf.PI * 2f;
+                    float cx = Mathf.Cos(ang);
+                    float sz = Mathf.Sin(ang);
+                    float lx = cx * radiusWorld;
+                    float lz = sz * radiusWorld;
+                    float terrainY = groundBaseY + TerrainRelief.SampleHeight(centerWorld.x + lx, centerWorld.z + lz);
+                    float ly = (terrainY - baseCenterY) + 0.16f;
+                    int idx = r * stride + s;
+                    verts[idx] = new Vector3(lx / nominalScale, ly, lz / nominalScale);
+                    uvs[idx] = new Vector2(u, v);
+                }
+            }
+
+            int t = 0;
+            for (int r = 0; r < radialSteps; r++)
+            {
+                for (int s = 0; s < segments; s++)
+                {
+                    int a = r * stride + s;
+                    int b = a + 1;
+                    int c = a + stride;
+                    int d = c + 1;
+                    tris[t++] = a; tris[t++] = d; tris[t++] = c;
+                    tris[t++] = a; tris[t++] = b; tris[t++] = d;
+                }
+            }
+
+            var mesh = new Mesh { name = "Mesh_MotherNodeBioRing" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private void AttachMotherNodeSanctuaryVfx(Transform parent, int index, Vector3 np)
+        {
+            var ringGo = new GameObject($"MotherNodeRing_{index}");
+            ringGo.transform.SetParent(parent, false);
+            ringGo.transform.position = new Vector3(np.x, np.y, np.z);
+            ringGo.transform.rotation = Quaternion.identity;
+            ringGo.transform.localScale = new Vector3(6.9f, 1f, 6.9f);
+            Mesh conformedMesh = BuildTerrainConformedRingMesh(np, 6.9f);
+            _motherNodeRingMeshes.Add(conformedMesh);
+            ringGo.AddComponent<MeshFilter>().sharedMesh = conformedMesh;
+            var rmr = ringGo.AddComponent<MeshRenderer>();
+            if (_motherNodeRingMat != null) rmr.sharedMaterial = _motherNodeRingMat;
+            rmr.shadowCastingMode = ShadowCastingMode.Off;
+            rmr.receiveShadows = false;
+            _motherNodeRingTransforms.Add(ringGo.transform);
+            _motherNodeRingRenderers.Add(rmr);
+
+            // Corona de vapor y micro-esporas alrededor del perimetro completo del anillo
+            var sporeGo = new GameObject($"MotherNodeSpores_{index}");
+            sporeGo.transform.SetParent(parent, false);
+            sporeGo.transform.position = new Vector3(np.x, np.y + 0.35f, np.z);
+            var ps = sporeGo.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 20;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(2.6f, 4.0f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.85f, 1.75f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.32f, 0.72f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(0.16f, 0.96f, 0.88f, 0.82f),
+                new Color(0.28f, 1.00f, 0.62f, 0.65f));
+            var em = ps.emission;
+            em.enabled = true;
+            em.rateOverTime = 6.5f;
+            var sh = ps.shape;
+            sh.enabled = true;
+            sh.shapeType = ParticleSystemShapeType.Circle;
+            sh.radius = 6.8f;
+            sh.radiusThickness = 0.08f;
+            sh.rotation = new Vector3(-90f, 0f, 0f);
+            var colLife = ps.colorOverLifetime;
+            colLife.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.25f), new GradientAlphaKey(0f, 1f) });
+            colLife.color = grad;
+            var pr = sporeGo.GetComponent<ParticleSystemRenderer>();
+            if (pr != null)
+            {
+                pr.shadowCastingMode = ShadowCastingMode.Off;
+                pr.receiveShadows = false;
+                if (_motherNodeSporeMat != null) pr.sharedMaterial = _motherNodeSporeMat;
+            }
+            _motherNodeSporeSystems.Add(ps);
+
+            // Bruma baja rasante del Santuario (<= 16 particulas grandes y muy translucidas, sin sombras)
+            var mistGo = new GameObject($"MotherNodeMist_{index}");
+            mistGo.transform.SetParent(parent, false);
+            mistGo.transform.position = new Vector3(np.x, np.y + 0.45f, np.z);
+            var mps = mistGo.AddComponent<ParticleSystem>();
+            var mMain = mps.main;
+            mMain.loop = true;
+            mMain.playOnAwake = true;
+            mMain.simulationSpace = ParticleSystemSimulationSpace.World;
+            mMain.maxParticles = 12;
+            mMain.startLifetime = new ParticleSystem.MinMaxCurve(4.2f, 5.8f);
+            mMain.startSpeed = new ParticleSystem.MinMaxCurve(0.06f, 0.16f);
+            mMain.startSize = new ParticleSystem.MinMaxCurve(2.4f, 3.8f);
+            mMain.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(0.14f, 0.88f, 0.84f, 0.14f),
+                new Color(0.22f, 0.96f, 0.68f, 0.10f));
+            var mEm = mps.emission;
+            mEm.enabled = true;
+            mEm.rateOverTime = 2.6f;
+            var mSh = mps.shape;
+            mSh.enabled = true;
+            mSh.shapeType = ParticleSystemShapeType.Circle;
+            mSh.radius = 6.2f;
+            mSh.radiusThickness = 0.72f;
+            mSh.rotation = new Vector3(-90f, 0f, 0f);
+            var mColLife = mps.colorOverLifetime;
+            mColLife.enabled = true;
+            var mGrad = new Gradient();
+            mGrad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.82f, 0.30f), new GradientAlphaKey(0.65f, 0.72f), new GradientAlphaKey(0f, 1f) });
+            mColLife.color = mGrad;
+            var mpr = mistGo.GetComponent<ParticleSystemRenderer>();
+            if (mpr != null)
+            {
+                mpr.shadowCastingMode = ShadowCastingMode.Off;
+                mpr.receiveShadows = false;
+                if (_motherNodeMistMat != null) mpr.sharedMaterial = _motherNodeMistMat;
+            }
+            _motherNodeMistSystems.Add(mps);
         }
 
         private static readonly Color[] DesaturatedFernTints =
@@ -906,6 +1077,7 @@ namespace Primordia.Scales
 
         private void RebuildActiveObstacles()
         {
+            if (_chunkManager != null) return;
             _activeObstacles.Clear();
             _activeObbObstacles.Clear();
             _activeObstacles.AddRange(_staticRockObstacles);
@@ -1048,6 +1220,17 @@ namespace Primordia.Scales
             return b;
         }
 
+        private static float MeasureLowerTrunkRadius(GameObject prefab, Bounds unitBounds, float yFraction)
+        {
+            if (prefab == null) return 0.16f;
+            GameObject tmp = Instantiate(prefab, new Vector3(0f, -500f, 0f), Quaternion.identity);
+            tmp.transform.localScale = Vector3.one;
+            Bounds wb = ComputeCombinedRendererBounds(tmp);
+            ComputeLowerStemCenterAndRadius(tmp, wb, yFraction, out _, out float radius);
+            DestroyImmediate(tmp);
+            return radius;
+        }
+
         private static Bounds ComputeCombinedRendererBounds(GameObject root)
         {
             Renderer[] rends = root.GetComponentsInChildren<Renderer>(true);
@@ -1105,20 +1288,17 @@ namespace Primordia.Scales
             ShockwavePulseEffect.Instance?.SpawnPulse(node.position, 8.2f);
             ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
                 node.position + Vector3.up * 0.4f, 4.5f,
-                PrimordiaPalette.MycelialVein, PrimordiaPalette.SovereignCrest, 32, 2.5f, 8.5f);
+                PrimordiaPalette.MycelialVein, PrimordiaPalette.SovereignCrest, 28, 2.5f, 8.5f);
 
-            // Brotar nutrientes ricos en los tramos conectados al nodo recién despertado
-            for (int v = 0; v < veinSegments.Count; v++)
-            {
-                VeinSegmentData seg = veinSegments[v];
-                if (seg.nodeFrom == index || seg.nodeTo == index)
-                {
-                    Vector3 a = motherNodes[seg.nodeFrom].position;
-                    Vector3 b = motherNodes[seg.nodeTo].position;
-                    Vector3 mid = Vector3.Lerp(a, b, 0.5f);
-                    ResourceNodeManager.Instance?.SpawnBurstNodesAround(mid, 4, minTier: 2, maxTier: 3, spreadRadius: 2.8f);
-                }
-            }
+            // Brotar nutrientes ricos alrededor del nodo purificado
+            ResourceNodeManager.Instance?.SpawnBurstNodesAround(node.position, 5, minTier: 2, maxTier: 3, spreadRadius: 4.5f);
+
+            ApplyEcologicalRestorationFog(ActiveNodeRatio);
+            PushMotherNodesToTerrainShader();
+            _chunkManager?.RefreshBioluminescenceForRestoration(ActiveNodeRatio, force: true);
+            Primordia.UI.PrimordiaHUD.Instance?.ShowCombatBanner(
+                LocalizationManager.Format("era3.banner.node_purified", AwakeMotherNodeCount, TotalMotherNodes),
+                PrimordiaPalette.MycelialVein);
 
             RefreshVeinVisuals();
             MotherNodeAwakened?.Invoke(index, AwakeMotherNodeCount);
@@ -1137,6 +1317,7 @@ namespace Primordia.Scales
                 _lastTerraApplied = terra;
                 _lastNetRatioApplied = netRatio;
 
+                // SOLO MaterialPropertyBlock (cero mutacion de Mat_MycelialTerrain.mat en disco)
                 if (terrainRenderer != null && _terrainMpb != null)
                 {
                     _terrainMpb.SetFloat("_TerraformProgress", terra);
@@ -1144,11 +1325,8 @@ namespace Primordia.Scales
                     terrainRenderer.SetPropertyBlock(_terrainMpb);
                 }
 
-                if (terrainMaterial != null)
-                {
-                    terrainMaterial.SetFloat("_TerraformProgress", terra);
-                    terrainMaterial.SetFloat("_ActiveNodeRatio", netRatio);
-                }
+                ApplyEcologicalRestorationFog(netRatio);
+                _chunkManager?.RefreshBioluminescenceForRestoration(netRatio);
 
                 if (livingSporeParticles != null)
                 {
@@ -1174,9 +1352,14 @@ namespace Primordia.Scales
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
-            // Actualizar vectores globales de vegetacion reactiva (_PrimordiaBendActor0..2)
+            // Actualizar vectores globales de vegetacion reactiva (_PrimordiaBendActor0..2) y chunks 7x7
             PlayerOrganismController player = PlayerOrganismController.Instance;
-            Vector3 pPos = player != null ? player.transform.position : new Vector3(9999f, 0f, 9999f);
+            Vector3 pPos = player != null ? player.transform.position : Vector3.zero;
+            Shader.SetGlobalVector("_PrimordiaWorldCenter", new Vector4(pPos.x, pPos.z, 1f, Scale3ChunkManager.WorldSoftBorder));
+            SyncSlidingTerrainToPlayer(pPos);
+            _chunkManager?.UpdateForPlayerPosition(pPos);
+            if (_airSporeVolume != null)
+                _airSporeVolume.transform.position = new Vector3(pPos.x, 4.8f, pPos.z);
             Shader.SetGlobalVector("_PrimordiaBendActor0", new Vector4(pPos.x, pPos.z, player != null ? 2.6f : 0f, player != null && player.IsLeaping ? 0.35f : 1.0f));
 
             var levBuffer = _sharedActorBuffer;
@@ -1202,10 +1385,10 @@ namespace Primordia.Scales
             float fernScale = Mathf.Lerp(0.42f, 1.35f, terra);
             UpdateInteractiveProps(dt, fernScale);
 
-            // Despertar nodos madre al pasar cerca en modo Jugando
+            // Despertar nodos madre al pasar cerca en modo Jugando (radio holgado para el anillo colosal 6.6-7.2m)
             if (player != null && !player.IsRespawning && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing))
             {
-                AwakenNodesInRadius(pPos, 3.4f);
+                AwakenNodesInRadius(pPos, 6.8f);
                 IsPlayerOnLitVeinNow = !player.IsLeaping && IsPositionOnLitVein(pPos);
             }
             else
@@ -1237,128 +1420,89 @@ namespace Primordia.Scales
         {
             if (_extendedTerrainInstalled) return;
             _extendedTerrainInstalled = true;
+            UpdateChunkTerrainMesh(Vector3.zero);
+        }
 
+        public void UpdateChunkTerrainMesh(Vector3 centerChunkWorldPos)
+        {
             if (terrainRenderer == null) return;
             MeshFilter mf = terrainRenderer.GetComponent<MeshFilter>();
             if (mf == null) return;
 
-            Vector3 savedScale = transform.localScale;
-            transform.localScale = Vector3.one;
-            try
+            int side = ChunkGridRes + 1;
+            int vertCount = side * side;
+            if (_chunkTerrainMesh == null)
             {
-                float groundBaseY = Config != null ? Config.playPlaneHeight : 0.70f;
-                Matrix4x4 rigToTerrain = terrainRenderer.transform.worldToLocalMatrix * transform.localToWorldMatrix;
-                Matrix4x4 normalMat = rigToTerrain.inverse.transpose;
-
-                const int angularSegments = 96;
-                const int innerRings = 32;      // r: 1.25 .. 40.0m (alta densidad en arena jugable)
-                const int midRings = 14;        // r: 42.2 .. 72.0m (talud y franja de transicion)
-                const int outerRings = 14;      // r: 77.0 .. 175.0m + faldón 185.0m (anillo exterior liviano)
-                const int totalRings = innerRings + midRings + outerRings; // 60 anillos
-
-                float[] ringRadii = new float[totalRings];
-                for (int i = 0; i < innerRings; i++)
+                _chunkTerrainVerts = new Vector3[vertCount];
+                _chunkTerrainNormals = new Vector3[vertCount];
+                _chunkTerrainUVs = new Vector2[vertCount];
+                var tris = new int[ChunkGridRes * ChunkGridRes * 6];
+                int t = 0;
+                for (int z = 0; z < ChunkGridRes; z++)
                 {
-                    float t = (i + 1) / (float)innerRings;
-                    ringRadii[i] = Mathf.Lerp(1.25f, 40.0f, t);
-                }
-                for (int i = 0; i < midRings; i++)
-                {
-                    float t = (i + 1) / (float)midRings;
-                    ringRadii[innerRings + i] = Mathf.Lerp(40.0f, 72.0f, t);
-                }
-                for (int i = 0; i < outerRings - 1; i++)
-                {
-                    float t = (i + 1) / (float)(outerRings - 1);
-                    ringRadii[innerRings + midRings + i] = Mathf.Lerp(72.0f, TerrainRelief.ExtendedTerrainRadius, Mathf.Pow(t, 1.18f));
-                }
-                ringRadii[totalRings - 1] = 185.0f;
-
-                int stride = angularSegments + 1;
-                int vertCount = 1 + totalRings * stride;
-                var verts = new Vector3[vertCount];
-                var normals = new Vector3[vertCount];
-                var uvs = new Vector2[vertCount];
-
-                Vector3 cRigPos = new Vector3(0f, groundBaseY + TerrainRelief.SampleHeight(0f, 0f), 0f);
-                verts[0] = rigToTerrain.MultiplyPoint3x4(cRigPos);
-                normals[0] = normalMat.MultiplyVector(TerrainRelief.SampleNormal(0f, 0f)).normalized;
-                uvs[0] = new Vector2(0.5f, 0.5f);
-
-                for (int rIdx = 0; rIdx < totalRings; rIdx++)
-                {
-                    float baseR = ringRadii[rIdx];
-                    float perturbAmp = rIdx >= innerRings && rIdx < totalRings - 1
-                        ? Mathf.Lerp(1.2f, 4.0f, Mathf.Clamp01((baseR - 42f) / 80f))
-                        : 0f;
-
-                    for (int s = 0; s <= angularSegments; s++)
+                    for (int x = 0; x < ChunkGridRes; x++)
                     {
-                        float uAng = s / (float)angularSegments;
-                        float ang = uAng * Mathf.PI * 2f;
-                        float cosA = Mathf.Cos(ang);
-                        float sinA = Mathf.Sin(ang);
-
-                        float rSample = baseR;
-                        if (perturbAmp > 0f)
-                        {
-                            float j = TerrainRelief.Fbm3(cosA * 3.1f + baseR * 0.017f, sinA * 3.1f - baseR * 0.013f) - 0.5f;
-                            rSample = Mathf.Max(40.2f, baseR + j * 2f * perturbAmp);
-                        }
-
-                        float wx = cosA * rSample;
-                        float wz = sinA * rSample;
-                        float wy = groundBaseY + TerrainRelief.SampleHeight(wx, wz);
-
-                        int idx = 1 + rIdx * stride + s;
-                        verts[idx] = rigToTerrain.MultiplyPoint3x4(new Vector3(wx, wy, wz));
-                        normals[idx] = normalMat.MultiplyVector(TerrainRelief.SampleNormal(wx, wz)).normalized;
-                        uvs[idx] = new Vector2(0.5f + wx / 370f, 0.5f + wz / 370f);
-                    }
-                }
-
-                var tris = new List<int>(angularSegments * 3 + (totalRings - 1) * angularSegments * 6);
-
-                // Abanico central (winding horario visto desde +Y)
-                for (int s = 0; s < angularSegments; s++)
-                {
-                    int v1 = 1 + s;
-                    int v2 = 1 + s + 1;
-                    tris.Add(0); tris.Add(v2); tris.Add(v1);
-                }
-
-                // Anillos concentricos
-                for (int rIdx = 0; rIdx < totalRings - 1; rIdx++)
-                {
-                    int rowA = 1 + rIdx * stride;
-                    int rowB = 1 + (rIdx + 1) * stride;
-                    for (int s = 0; s < angularSegments; s++)
-                    {
-                        int i0 = rowA + s;
+                        int i0 = z * side + x;
                         int i1 = i0 + 1;
-                        int i2 = rowB + s;
+                        int i2 = i0 + side;
                         int i3 = i2 + 1;
-
-                        tris.Add(i0); tris.Add(i1); tris.Add(i2);
-                        tris.Add(i1); tris.Add(i3); tris.Add(i2);
+                        tris[t++] = i0; tris[t++] = i2; tris[t++] = i1;
+                        tris[t++] = i1; tris[t++] = i2; tris[t++] = i3;
                     }
                 }
-
-                if (_extendedTerrainMesh != null)
-                    Destroy(_extendedTerrainMesh);
-
-                _extendedTerrainMesh = new Mesh { name = "Mesh_Era3ExtendedTerrain" };
-                _extendedTerrainMesh.SetVertices(verts);
-                _extendedTerrainMesh.SetNormals(normals);
-                _extendedTerrainMesh.SetUVs(0, uvs);
-                _extendedTerrainMesh.SetTriangles(tris, 0);
-                _extendedTerrainMesh.RecalculateBounds();
-                mf.sharedMesh = _extendedTerrainMesh;
+                _chunkTerrainMesh = new Mesh { name = "Mesh_Era3ChunkTerrain192" };
+                _chunkTerrainMesh.MarkDynamic();
+                _chunkTerrainMesh.vertices = _chunkTerrainVerts;
+                _chunkTerrainMesh.triangles = tris;
+                mf.sharedMesh = _chunkTerrainMesh;
             }
-            finally
+
+            float groundBaseY = Config != null ? Config.playPlaneHeight : 0.70f;
+            float halfSpan = ChunkTerrainSpan * 0.5f;
+            float cellStep = ChunkTerrainSpan / ChunkGridRes;
+            Matrix4x4 worldToLocal = terrainRenderer.transform.worldToLocalMatrix;
+            Matrix4x4 normalToLocal = terrainRenderer.transform.localToWorldMatrix.transpose;
+
+            for (int z = 0; z < side; z++)
             {
-                transform.localScale = savedScale;
+                float lz = (z / (float)ChunkGridRes) * ChunkTerrainSpan - halfSpan;
+                float wz = centerChunkWorldPos.z + lz;
+                for (int x = 0; x < side; x++)
+                {
+                    float lx = (x / (float)ChunkGridRes) * ChunkTerrainSpan - halfSpan;
+                    float wx = centerChunkWorldPos.x + lx;
+                    float wy = groundBaseY + TerrainRelief.SampleHeight(wx, wz);
+                    int idx = z * side + x;
+                    _chunkTerrainVerts[idx] = worldToLocal.MultiplyPoint3x4(new Vector3(wx, wy, wz));
+                    _chunkTerrainUVs[idx] = new Vector2(wx * 0.05f, wz * 0.05f);
+                }
             }
+
+            // Calcular normales por diferencias finitas sobre la grilla ya muestreada (evita 4x SampleHeight extra por vertice)
+            float invTwoStep = 1f / (2f * cellStep);
+            for (int z = 0; z < side; z++)
+            {
+                int zPrev = z > 0 ? z - 1 : 0;
+                int zNext = z < ChunkGridRes ? z + 1 : ChunkGridRes;
+                float dzScale = (z == 0 || z == ChunkGridRes) ? (1f / cellStep) : invTwoStep;
+                for (int x = 0; x < side; x++)
+                {
+                    int xPrev = x > 0 ? x - 1 : 0;
+                    int xNext = x < ChunkGridRes ? x + 1 : ChunkGridRes;
+                    float dxScale = (x == 0 || x == ChunkGridRes) ? (1f / cellStep) : invTwoStep;
+                    float hL = _chunkTerrainVerts[z * side + xPrev].y;
+                    float hR = _chunkTerrainVerts[z * side + xNext].y;
+                    float hD = _chunkTerrainVerts[zPrev * side + x].y;
+                    float hU = _chunkTerrainVerts[zNext * side + x].y;
+                    Vector3 nW = new Vector3((hL - hR) * dxScale, 1f, (hD - hU) * dzScale).normalized;
+                    _chunkTerrainNormals[z * side + x] = normalToLocal.MultiplyVector(nW).normalized;
+                }
+            }
+
+            _chunkTerrainMesh.vertices = _chunkTerrainVerts;
+            _chunkTerrainMesh.normals = _chunkTerrainNormals;
+            _chunkTerrainMesh.uv = _chunkTerrainUVs;
+            _chunkTerrainMesh.RecalculateBounds();
         }
 
         public void EnsureEraBackdropInstalled()
@@ -1375,16 +1519,16 @@ namespace Primordia.Scales
 
             var cfg = new EraBackdropConfig
             {
-                ringInnerRadius = 58f,
-                ringOuterRadius = 145f,
-                ringCount = 44,
-                domeRadius = 182f,
-                domeBottomY = -68f,
-                domeTopY = 92f,
-                silhouetteColor = new Color(0.045f, 0.095f, 0.110f, 1f),
-                zenithColor = new Color(0.085f, 0.195f, 0.225f, 1f),
-                rimColor = new Color(0.28f, 0.85f, 0.78f, 1f),
-                underGlowColor = new Color(0.98f, 0.64f, 0.22f, 1f)
+                ringInnerRadius = 166f,
+                ringOuterRadius = 192f,
+                ringCount = 36,
+                domeRadius = 360f,
+                domeBottomY = -85f,
+                domeTopY = 128f,
+                silhouetteColor = new Color(0.040f, 0.082f, 0.096f, 1f),
+                zenithColor = new Color(0.068f, 0.145f, 0.172f, 1f),
+                rimColor = new Color(0.18f, 0.56f, 0.52f, 1f),
+                underGlowColor = new Color(0.58f, 0.36f, 0.14f, 1f)
             };
 
             BuildBackdropDoubleLayer(cfg, backdropSh, reg);
@@ -1477,26 +1621,30 @@ namespace Primordia.Scales
                     if (srcPrefab == null) continue;
 
                     float bandT = i / (float)Mathf.Max(1, cfg.ringCount - 1);
-                    float radius = Mathf.Lerp(cfg.ringInnerRadius, cfg.ringOuterRadius, bandT) + ((float)rng.NextDouble() - 0.5f) * 14f;
-                    radius = Mathf.Clamp(radius, cfg.ringInnerRadius, cfg.ringOuterRadius);
-                    float angle = (i * 2.3999632f) + ((float)rng.NextDouble() - 0.5f) * 0.24f; // golden angle spacing
+                    float angle = (i * 2.3999632f) + ((float)rng.NextDouble() - 0.5f) * 0.22f; // golden angle spacing
+                    float cosA = Mathf.Cos(angle);
+                    float sinA = Mathf.Sin(angle);
+                    float boxNorm = Mathf.Max(Mathf.Abs(cosA), Mathf.Abs(sinA));
+                    float distToSquare = 1f / Mathf.Max(0.001f, boxNorm);
+                    float boxR = Mathf.Lerp(cfg.ringInnerRadius, cfg.ringOuterRadius, bandT) + ((float)rng.NextDouble() - 0.5f) * 10f;
+                    boxR = Mathf.Clamp(boxR, 164f, 194f);
 
-                    float scaleMult = Mathf.Lerp(3.4f, 7.4f, (float)rng.NextDouble() * 0.65f + bandT * 0.35f);
+                    float scaleMult = Mathf.Lerp(2.0f, 3.5f, (float)rng.NextDouble() * 0.65f + bandT * 0.35f);
                     float baseSizeScale = useArch ? (7.5f / archUnitX) : (3.4f / mushUnitH);
                     float finalScale = baseSizeScale * scaleMult;
 
-                    float px = Mathf.Cos(angle) * radius;
-                    float pz = Mathf.Sin(angle) * radius;
+                    float px = cosA * distToSquare * boxR;
+                    float pz = sinA * distToSquare * boxR;
 
                     GameObject inst = Instantiate(srcPrefab, ringContainer);
                     inst.name = useArch ? $"BackdropArch_{i}" : $"BackdropMushroom_{i}";
                     inst.transform.localRotation = Quaternion.Euler(
-                        ((float)rng.NextDouble() - 0.5f) * 4.5f,
+                        ((float)rng.NextDouble() - 0.5f) * 4.0f,
                         (float)(rng.NextDouble() * 360.0),
-                        ((float)rng.NextDouble() - 0.5f) * 4.5f);
+                        ((float)rng.NextDouble() - 0.5f) * 4.0f);
                     inst.transform.localScale = Vector3.one * finalScale;
 
-                    float sinkDepth = Mathf.Lerp(0.85f, 2.0f, Mathf.InverseLerp(3.4f, 7.4f, scaleMult));
+                    float sinkDepth = Mathf.Lerp(1.6f, 2.6f, Mathf.InverseLerp(2.0f, 3.5f, scaleMult));
                     float probeRadius = useArch ? (7.5f * scaleMult * 0.42f) : (3.4f * scaleMult * 0.16f);
                     float prefabMinY = useArch ? archBounds.min.y : mushBounds.min.y;
                     AnchorBackdropPropToTerrain(inst, px, pz, groundBaseY, probeRadius, sinkDepth, prefabMinY, finalScale);
@@ -1507,143 +1655,28 @@ namespace Primordia.Scales
                         if (cols[c] != null) Destroy(cols[c]);
                     }
 
-                    float tintShade = Mathf.Lerp(0.75f, 1.15f, (float)rng.NextDouble());
-                    float glowMult = Mathf.Lerp(0.45f, 1.10f, (float)rng.NextDouble());
-                    mpb.SetColor("_InstanceTint", new Color(tintShade, tintShade * 1.03f, tintShade, 1f));
-                    mpb.SetFloat("_InstanceGlow", glowMult);
-
+                    // Conservar materiales PBR URP/Lit reales con GPU Instancing y atenuar emision via MPB (~0.14x) para fusion sombria con la niebla
                     MeshRenderer[] mrs = inst.GetComponentsInChildren<MeshRenderer>(true);
                     for (int m = 0; m < mrs.Length; m++)
                     {
                         if (mrs[m] == null) continue;
-                        mrs[m].sharedMaterial = _backdropRingMat;
-                        mrs[m].shadowCastingMode = ShadowCastingMode.Off;
-                        mrs[m].receiveShadows = false;
+                        Material sm = mrs[m].sharedMaterial;
+                        if (sm != null && !sm.enableInstancing)
+                            sm.enableInstancing = true;
+                        Color origEm = (sm != null && sm.HasProperty("_EmissionColor")) ? sm.GetColor("_EmissionColor") : Color.black;
+                        mpb.Clear();
+                        mpb.SetColor("_EmissionColor", origEm * 0.14f);
+                        mpb.SetColor("_BaseColor", new Color(0.36f, 0.46f, 0.48f, 1f));
                         mrs[m].SetPropertyBlock(mpb);
+                        mrs[m].shadowCastingMode = ShadowCastingMode.Off;
+                        mrs[m].receiveShadows = true;
                     }
-                    if (!useArch)
-                        RegisterGiantMushroomOccluder(inst, ComputeCombinedRendererBounds(inst), 1.6f * scaleMult, -1);
                     BackdropSilhouetteCount++;
                 }
+                FlatUnlitBackdropRendererCountDebug = 0;
 
-                // Franja de transicion organica (1.5x-2.8x) justo detras del limite letal para romper el circulo perfecto
-                const int fringeTotal = 28;
-                for (int i = 0; i < fringeTotal; i++)
-                {
-                    float roll = (float)rng.NextDouble();
-                    GameObject srcPrefab;
-                    float baseSizeScale;
-                    float prefabMinY;
-                    float footprintRadius;
-                    bool isArchOrLog = false;
-
-                    if (roll < 0.45f && reg.propGiantMushroom != null)
-                    {
-                        srcPrefab = reg.propGiantMushroom;
-                        baseSizeScale = 3.3f / mushUnitH;
-                        prefabMinY = mushBounds.min.y;
-                        footprintRadius = 0.75f;
-                    }
-                    else if (roll < 0.65f && reg.propMossyRootArch != null)
-                    {
-                        srcPrefab = reg.propMossyRootArch;
-                        baseSizeScale = 7.4f / archUnitX;
-                        prefabMinY = archBounds.min.y;
-                        footprintRadius = 2.8f;
-                        isArchOrLog = true;
-                    }
-                    else if (roll < 0.80f && reg.propMossyLog != null)
-                    {
-                        srcPrefab = reg.propMossyLog;
-                        baseSizeScale = 4.1f / logUnitLen;
-                        prefabMinY = logBounds.min.y;
-                        footprintRadius = 1.6f;
-                        isArchOrLog = true;
-                    }
-                    else if (reg.propMushroomCluster != null)
-                    {
-                        srcPrefab = reg.propMushroomCluster;
-                        baseSizeScale = 0.95f / clusterUnitH;
-                        prefabMinY = clusterBounds.min.y;
-                        footprintRadius = 0.9f;
-                    }
-                    else
-                    {
-                        srcPrefab = reg.propGiantMushroom != null ? reg.propGiantMushroom : reg.propMossyRootArch;
-                        if (srcPrefab == null) continue;
-                        bool fallbackArch = srcPrefab == reg.propMossyRootArch;
-                        baseSizeScale = fallbackArch ? (7.4f / archUnitX) : (3.3f / mushUnitH);
-                        prefabMinY = fallbackArch ? archBounds.min.y : mushBounds.min.y;
-                        footprintRadius = fallbackArch ? 2.8f : 0.75f;
-                        isArchOrLog = fallbackArch;
-                    }
-
-                    float bandT = i / (float)(fringeTotal - 1);
-                    float ang = (i * 2.3999632f) + ((float)rng.NextDouble() - 0.5f) * 0.42f;
-                    float cosA = Mathf.Cos(ang);
-                    float sinA = Mathf.Sin(ang);
-                    float edgeR = TerrainRelief.SampleOuterEdgeRadius(cosA * 44f, sinA * 44f);
-                    float radius = Mathf.Clamp(edgeR + Mathf.Lerp(0.5f, 12.5f, bandT) + ((float)rng.NextDouble() - 0.5f) * 4.4f, 41.2f, 56.5f);
-
-                    float scaleMult = Mathf.Lerp(1.5f, 2.8f, (float)rng.NextDouble());
-                    float finalScale = baseSizeScale * scaleMult;
-                    float px = cosA * radius;
-                    float pz = sinA * radius;
-
-                    GameObject inst = Instantiate(srcPrefab, ringContainer);
-                    inst.name = $"TransitionFringe_{i}";
-                    inst.transform.localRotation = Quaternion.Euler(
-                        ((float)rng.NextDouble() - 0.5f) * (isArchOrLog ? 3.5f : 5.5f),
-                        (float)(rng.NextDouble() * 360.0),
-                        ((float)rng.NextDouble() - 0.5f) * (isArchOrLog ? 3.5f : 5.5f));
-                    inst.transform.localScale = Vector3.one * finalScale;
-
-                    float sinkDepth = Mathf.Lerp(0.65f, 1.35f, Mathf.InverseLerp(1.5f, 2.8f, scaleMult));
-                    float probeRadius = footprintRadius * scaleMult * 0.55f;
-                    AnchorBackdropPropToTerrain(inst, px, pz, groundBaseY, probeRadius, sinkDepth, prefabMinY, finalScale);
-
-                    Collider[] cols = inst.GetComponentsInChildren<Collider>(true);
-                    for (int c = 0; c < cols.Length; c++)
-                    {
-                        if (cols[c] != null) Destroy(cols[c]);
-                    }
-
-                    bool useSilhouetteShader = radius >= 48.0f;
-                    if (useSilhouetteShader)
-                    {
-                        float tintShade = Mathf.Lerp(0.76f, 0.96f, (float)rng.NextDouble());
-                        float glowMult = Mathf.Lerp(0.26f, 0.52f, (float)rng.NextDouble());
-                        mpb.SetColor("_InstanceTint", new Color(tintShade * 0.72f, tintShade * 0.86f, tintShade * 0.92f, 1f));
-                        mpb.SetFloat("_InstanceGlow", glowMult);
-                    }
-                    else
-                    {
-                        // Desaturar levemente los tonos amarillo-oliva del cinturon interno para fundirlos con el bosque abisal
-                        float cooler = Mathf.Lerp(0.64f, 0.76f, (float)rng.NextDouble());
-                        mpb.SetColor("_BaseColor", new Color(cooler * 0.86f, cooler * 0.96f, cooler * 1.02f, 1f));
-                    }
-
-                    MeshRenderer[] mrs = inst.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int m = 0; m < mrs.Length; m++)
-                    {
-                        if (mrs[m] == null) continue;
-                        mrs[m].shadowCastingMode = ShadowCastingMode.Off;
-                        if (useSilhouetteShader)
-                        {
-                            mrs[m].sharedMaterial = _backdropRingMat;
-                            mrs[m].receiveShadows = false;
-                            mrs[m].SetPropertyBlock(mpb);
-                        }
-                        else
-                        {
-                            mrs[m].receiveShadows = true;
-                            mrs[m].SetPropertyBlock(mpb);
-                        }
-                    }
-                    if (srcPrefab == reg.propGiantMushroom)
-                        RegisterGiantMushroomOccluder(inst, ComputeCombinedRendererBounds(inst), 1.55f * scaleMult, -1);
-                    TransitionFringeCount++;
-                }
+                // Franja de transicion interior omitida en Fase 2 (mundo abierto 7x7 chunks ±168m)
+                TransitionFringeCount = 0;
             }
 
             // Capa 2: Cupula / Cilindro Panoramico 360 envolvente (cero vacios negros)
@@ -1677,6 +1710,7 @@ namespace Primordia.Scales
             domeGo.transform.localPosition = Vector3.zero;
             domeGo.transform.localRotation = Quaternion.identity;
             domeGo.transform.localScale = Vector3.one;
+            _backdropDomeTf = domeGo.transform;
 
             if (_backdropDomeMesh == null)
                 _backdropDomeMesh = CreateEnclosingBackdropDomeMesh(cfg.domeRadius, cfg.domeBottomY, cfg.domeTopY, 64);
@@ -2610,7 +2644,7 @@ namespace Primordia.Scales
                 if (seg.pulseOrbTf != null)
                     seg.pulseOrbTf.gameObject.SetActive(false);
                 if (seg.sproutGroup != null)
-                    seg.sproutGroup.gameObject.SetActive(lit);
+                    seg.sproutGroup.gameObject.SetActive(lit && _chunkManager == null);
             }
 
             Shader.SetGlobalInt("_PrimordiaActiveVeinCount", 0);
@@ -2623,14 +2657,37 @@ namespace Primordia.Scales
             for (int i = 0; i < motherNodes.Count; i++)
             {
                 MotherNodeData node = motherNodes[i];
+                float pulse = 0.5f + 0.5f * Mathf.Sin(t * (node.awake ? 2.4f : 1.8f) + i * 1.1f);
+
+                // Anillo bioluminiscente organico pulsante y esporas del Santuario
+                if (i < _motherNodeRingTransforms.Count && _motherNodeRingTransforms[i] != null)
+                {
+                    float rs = node.awake ? Mathf.Lerp(7.2f, 7.65f, pulse) : Mathf.Lerp(6.75f, 7.15f, pulse);
+                    _motherNodeRingTransforms[i].localScale = new Vector3(rs, 1f, rs);
+                    if (i < _motherNodeRingRenderers.Count && _motherNodeRingRenderers[i] != null && _ringMpb != null)
+                    {
+                        Color primary = node.awake
+                            ? new Color(0.28f, 1.00f, 0.72f, 0.94f)
+                            : new Color(0.14f, 0.96f, 0.88f, 0.90f);
+                        Color secondary = node.awake
+                            ? new Color(0.92f, 0.82f, 0.28f, 0.85f)
+                            : new Color(0.06f, 0.56f, 0.64f, 0.85f);
+                        _ringMpb.Clear();
+                        _ringMpb.SetColor("_BaseColor", primary);
+                        _ringMpb.SetColor("_SecondaryColor", secondary);
+                        _ringMpb.SetFloat("_Intensity", node.awake ? (1.58f + pulse * 0.28f) : (1.38f + pulse * 0.24f));
+                        _ringMpb.SetFloat("_PulseSpeed", node.awake ? 2.5f : 2.1f);
+                        _ringMpb.SetFloat("_AwakeFactor", node.awake ? 1.0f : 0.0f);
+                        _motherNodeRingRenderers[i].SetPropertyBlock(_ringMpb);
+                    }
+                }
+
                 if (!node.awake && i < _dormantNodePainted.Length && _dormantNodePainted[i])
                     continue;
                 if (node.awake && i < _dormantNodePainted.Length)
                     _dormantNodePainted[i] = false;
                 else if (!node.awake && i < _dormantNodePainted.Length)
                     _dormantNodePainted[i] = true;
-
-                float pulse = 0.5f + 0.5f * Mathf.Sin(t * (node.awake ? 2.4f : 1.4f) + i * 1.1f);
 
                 if (i < _pbrMotherNodeRenderers.Count && _pbrMotherNodeRenderers[i] != null && _pbrMotherNodeRenderers[i].Length > 0)
                 {

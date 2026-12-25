@@ -25,7 +25,9 @@ namespace Primordia.Core
         DiscoverySpotlight = 7,
         EvolutionShowcase = 8,
         EraAbilityReveal = 9,
-        KeystoneChoice = 10
+        KeystoneChoice = 10,
+        Era3Climax = 11,
+        Era4Reveal = 12
     }
 
     /// <summary>
@@ -50,6 +52,11 @@ namespace Primordia.Core
         private bool _pendingKeystoneChoice;
         private int _lastKeystoneTaxonEra = -1;
         private int _lastKeystoneTaxonStage = -1;
+        private float _climaxElapsed;
+        private const float ClimaxTotalDuration = 4.2f;
+        public float ClimaxElapsed => _climaxElapsed;
+        public int CurrentClimaxWhisperIndex => _climaxElapsed < 1.4f ? 0 : (_climaxElapsed < 2.8f ? 1 : 2);
+        public bool CanSkipClimax => _climaxElapsed >= 1.5f;
 
         public bool HasSeenEraAbilityModal(int scaleIndex) => _seenEraAbilityModals.Contains(scaleIndex);
         public void LoadSeenEraAbilityModals(List<int> scales)
@@ -101,9 +108,14 @@ namespace Primordia.Core
             {
                 EconomyManager.Instance.LevelUpTriggered -= OnLevelUpTriggered;
                 EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlockedForKeystone;
+                EconomyManager.Instance.TechAssimilationMilestoneReached -= OnTechAssimilationMilestone;
             }
             if (ScaleSpaceManager.Instance != null)
                 ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChangedForAbilityModal;
+            if (PredatorManager.Instance != null)
+                PredatorManager.Instance.Era3ColossusDefeated -= OnEra3ColossusDefeatedForClimax;
+            if (Scale3MycorrhizalRig.Instance != null)
+                Scale3MycorrhizalRig.Instance.MotherNodeAwakened -= OnMotherNodeAwakenedForClimax;
             if (Instance == this)
                 Instance = null;
         }
@@ -136,7 +148,10 @@ namespace Primordia.Core
                     save.unlockedKeystones,
                     save.era1Mastery100,
                     save.era2Mastery100,
-                    save.era3Mastery100);
+                    save.era3Mastery100,
+                    save.techAssimilationPoints,
+                    save.secretFlightUnlocked,
+                    save.era3ClimaxSeen);
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
                 PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated, save.era3ColossiDefeated);
                 if (PrimordiaAudio.Instance != null)
@@ -153,6 +168,8 @@ namespace Primordia.Core
                 EconomyManager.Instance.LevelUpTriggered += OnLevelUpTriggered;
                 EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlockedForKeystone;
                 EconomyManager.Instance.TaxonomicFormUnlocked += OnTaxonomicFormUnlockedForKeystone;
+                EconomyManager.Instance.TechAssimilationMilestoneReached -= OnTechAssimilationMilestone;
+                EconomyManager.Instance.TechAssimilationMilestoneReached += OnTechAssimilationMilestone;
             }
 
             TutorialDirector.Instance?.InitializeFromSave(save != null && save.tutorialCompleted, startScale);
@@ -164,8 +181,27 @@ namespace Primordia.Core
                 ScaleSpaceManager.Instance.ScaleChanged -= OnScaleChangedForAbilityModal;
                 ScaleSpaceManager.Instance.ScaleChanged += OnScaleChangedForAbilityModal;
             }
+            if (PredatorManager.Instance != null)
+            {
+                PredatorManager.Instance.Era3ColossusDefeated -= OnEra3ColossusDefeatedForClimax;
+                PredatorManager.Instance.Era3ColossusDefeated += OnEra3ColossusDefeatedForClimax;
+            }
+            if (Scale3MycorrhizalRig.Instance != null)
+            {
+                Scale3MycorrhizalRig.Instance.MotherNodeAwakened -= OnMotherNodeAwakenedForClimax;
+                Scale3MycorrhizalRig.Instance.MotherNodeAwakened += OnMotherNodeAwakenedForClimax;
+            }
 
             ScaleSpaceManager.Instance?.InitializeScaleState(startScale);
+#if UNITY_EDITOR || DEBUG
+            if (UI.PrimordiaDevPanel.Instance == null)
+            {
+                var devGo = new GameObject("__PrimordiaDevPanel");
+                devGo.AddComponent<UI.PrimordiaDevPanel>();
+            }
+#endif
+            if (save != null && startScale >= 3 && save.purifiedMotherNodeIndices != null && save.purifiedMotherNodeIndices.Count > 0)
+                Scale3MycorrhizalRig.Instance?.RestorePurifiedMotherNodeIndices(save.purifiedMotherNodeIndices);
             int startStage = EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0;
             UI.PrimordiaHUD.Instance?.SyncTimelineToState(startScale, startStage);
             if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldRunTutorial)
@@ -267,6 +303,16 @@ namespace Primordia.Core
             ModeChanged?.Invoke(Mode);
         }
 
+        private void OnTechAssimilationMilestone(int totalPoints)
+        {
+            UI.PrimordiaHUD.Instance?.ShowCombatBanner(
+                LocalizationManager.Format("era3.banner.tech_assimilation", totalPoints),
+                new Color(0.42f, 1.00f, 0.22f, 1f));
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco != null && eco.HasAvailableKeystoneChoices(3) && Mode == PrimordiaMode.Playing)
+                _pendingKeystoneChoice = true;
+        }
+
         private void OnTaxonomicFormUnlockedForKeystone(int scaleIndex, int stageIndex, string speciesName, string fact)
         {
             if (Mode == PrimordiaMode.Title) return;
@@ -291,6 +337,18 @@ namespace Primordia.Core
             ModeChanged?.Invoke(Mode);
             return true;
         }
+
+#if UNITY_EDITOR || DEBUG
+        public void ForceOpenKeystoneChoiceDev()
+        {
+            if (Mode == PrimordiaMode.Title) BeginGenesis();
+            _pendingKeystoneChoice = false;
+            Mode = PrimordiaMode.KeystoneChoice;
+            Time.timeScale = 0f;
+            PrimordiaAudio.Instance?.PlayMutationChord();
+            ModeChanged?.Invoke(Mode);
+        }
+#endif
 
         public void CompleteKeystoneChoice()
         {
@@ -349,6 +407,73 @@ namespace Primordia.Core
             Time.timeScale = 1f;
             ModeChanged?.Invoke(Mode);
             if (_demoEndPending) OpenDemoEndScreen();
+        }
+
+        private void OnMotherNodeAwakenedForClimax(int index, int awakeCount)
+        {
+            CheckTriggerEra3Climax();
+        }
+
+        private void OnEra3ColossusDefeatedForClimax(int colossiDefeated)
+        {
+            CheckTriggerEra3Climax();
+        }
+
+        private void CheckTriggerEra3Climax()
+        {
+            if (Mode != PrimordiaMode.Playing) return;
+            EconomyManager eco = EconomyManager.Instance;
+            Scale3MycorrhizalRig rig = Scale3MycorrhizalRig.Instance;
+            PredatorManager pm = PredatorManager.Instance;
+            if (eco == null || rig == null || pm == null) return;
+            if (eco.CurrentScaleIndex < 3 || eco.Era3ClimaxSeen) return;
+            if (rig.TotalMotherNodes > 0 && rig.AwakeMotherNodeCount >= rig.TotalMotherNodes && pm.Era3ColossiDefeated >= 1)
+                BeginEra3Climax();
+        }
+
+        public void BeginEra3Climax(bool force = false)
+        {
+            if (!force && EconomyManager.Instance != null && EconomyManager.Instance.Era3ClimaxSeen) return;
+            EvolutionShowcaseController.Instance?.ResetForNewRun();
+            _climaxElapsed = 0f;
+            Mode = PrimordiaMode.Era3Climax;
+            Time.timeScale = 1f;
+            Vector3 pivot = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+            Primordia.Visuals.ShockwavePulseEffect.Instance?.SpawnPulse(pivot, 24f);
+            Primordia.Visuals.OrbitalCameraRig.Instance?.BeginClimaxOrbit(pivot, ClimaxTotalDuration + 0.3f);
+            PrimordiaAudio.Instance?.PlayDemoEndFanfare();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void OpenEra4RevealScreen()
+        {
+            Primordia.Visuals.OrbitalCameraRig.Instance?.EndClimaxOrbit();
+            EconomyManager.Instance?.MarkEra3ClimaxSeen();
+            SaveSystem.Instance?.SaveNow();
+            Mode = PrimordiaMode.Era4Reveal;
+            Time.timeScale = 0f;
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void ContinueExploringAfterEra4Reveal()
+        {
+            if (Mode != PrimordiaMode.Era4Reveal) return;
+            Primordia.Visuals.OrbitalCameraRig.Instance?.EndClimaxOrbit();
+            PlayerOrganismController.Instance?.BlockAbilityInputsForSeconds(0.24f);
+            Mode = PrimordiaMode.Playing;
+            Time.timeScale = 1f;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
+        }
+
+        public void ReturnToMainMenuWithoutDeletingSave()
+        {
+            SaveSystem.Instance?.SaveNow();
+            Primordia.Visuals.OrbitalCameraRig.Instance?.EndClimaxOrbit();
+            Mode = PrimordiaMode.Title;
+            Time.timeScale = 1f;
+            PrimordiaAudio.Instance?.PlayUiClick();
+            ModeChanged?.Invoke(Mode);
         }
 
         public void OpenDemoEndScreen()
@@ -415,6 +540,14 @@ namespace Primordia.Core
         private void Update()
         {
             HandleKeyboardShortcuts();
+
+            if (Mode == PrimordiaMode.Era3Climax)
+            {
+                _climaxElapsed += Time.unscaledDeltaTime;
+                if (_climaxElapsed >= ClimaxTotalDuration)
+                    OpenEra4RevealScreen();
+                return;
+            }
 
             if (_bossHitstopRemaining > 0f && Mode == PrimordiaMode.Playing)
             {
@@ -483,7 +616,9 @@ namespace Primordia.Core
             if (Mode == PrimordiaMode.Playing)
             {
                 eco.TickPlayTime(Time.deltaTime);
-                if (_demoEndPending || eco.ShouldTriggerDemoEnd)
+                if (eco.CurrentScaleIndex == 3 && !eco.Era3ClimaxSeen)
+                    CheckTriggerEra3Climax();
+                else if (_demoEndPending || eco.ShouldTriggerDemoEnd)
                     OpenDemoEndScreen();
             }
         }
@@ -665,6 +800,20 @@ namespace Primordia.Core
         {
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
+
+            if (Mode == PrimordiaMode.Era3Climax)
+            {
+                if (CanSkipClimax && (kb.spaceKey.wasPressedThisFrame || (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)))
+                    OpenEra4RevealScreen();
+                return;
+            }
+
+            if (Mode == PrimordiaMode.Era4Reveal)
+            {
+                if (kb.escapeKey.wasPressedThisFrame)
+                    ContinueExploringAfterEra4Reveal();
+                return;
+            }
 
             if (Mode == PrimordiaMode.EraAbilityReveal)
             {

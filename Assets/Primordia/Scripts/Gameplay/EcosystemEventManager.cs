@@ -45,6 +45,7 @@ namespace Primordia.Gameplay
         private const float DetritusWaveInterval = 2.4f;
         private const float DualEventProbability = 0.25f;
         private const float DualEventMinSeparation = 22.0f;
+        private const float Era3EventRecycleDistance = 105.0f;
 
         private const float MutagenicRollInterval = 30.0f;
         private static readonly float[] MutagenicProbs = { 0.10f, 0.20f, 0.40f, 0.80f };
@@ -834,6 +835,29 @@ namespace Primordia.Gameplay
                         new Color(0.24f, 0.85f, 0.78f, 0.52f),
                         new Color(0.95f, 0.66f, 0.22f, 0.46f));
 
+                    // Anillo bioluminiscente organico sutil ambar-violeta en la base de la Reliquia
+                    Shader bioRingSh = Shader.Find("Primordia/BioInteractiveRing");
+                    if (bioRingSh != null)
+                    {
+                        var rRingGo = new GameObject("Era3RelicBioRing");
+                        rRingGo.transform.SetParent(relicContainer.transform, false);
+                        rRingGo.transform.localPosition = new Vector3(0f, 0.08f, 0f);
+                        rRingGo.transform.localScale = new Vector3(3.2f, 1f, 3.2f);
+                        rRingGo.AddComponent<MeshFilter>().sharedMesh = ProceduralMeshFactory.CreateShockwaveRingMesh(0.45f, 1.32f, 64);
+                        var rRingMr = rRingGo.AddComponent<MeshRenderer>();
+                        var rRingMat = new Material(bioRingSh) { enableInstancing = true };
+                        rRingMr.sharedMaterial = rRingMat;
+                        rRingMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        rRingMr.receiveShadows = false;
+                        var rRingMpb = new MaterialPropertyBlock();
+                        rRingMpb.SetColor("_BaseColor", new Color(0.98f, 0.68f, 0.24f, 0.88f));
+                        rRingMpb.SetColor("_SecondaryColor", new Color(0.62f, 0.24f, 0.88f, 0.78f));
+                        rRingMpb.SetFloat("_Intensity", 1.32f);
+                        rRingMpb.SetFloat("_PulseSpeed", 2.6f);
+                        rRingMpb.SetFloat("_AwakeFactor", 0.35f);
+                        rRingMr.SetPropertyBlock(rRingMpb);
+                    }
+
                     relicContainer.SetActive(false);
                     _mutagenicE3VisualRoot = relicContainer.transform;
                 }
@@ -1128,6 +1152,12 @@ namespace Primordia.Gameplay
             UpdateMutagenicLifecycle(dt);
             UpdateCatalyticLifecycle(dt);
 
+            if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                && PlayerOrganismController.Instance != null)
+            {
+                RecycleDistantEra3Events(PlayerOrganismController.Instance.transform.position);
+            }
+
             if (!HasActiveEvent)
             {
                 float support = EconomyManager.Instance != null ? Mathf.Max(1.0f, EconomyManager.Instance.AdaptiveFoodSupportMultiplier) : 1.0f;
@@ -1207,10 +1237,60 @@ namespace Primordia.Gameplay
             };
         }
 
+        private void RecycleDistantEra3Events(Vector3 playerPos)
+        {
+            float maxDistSq = Era3EventRecycleDistance * Era3EventRecycleDistance;
+            float DistSqXZ(Vector3 p)
+            {
+                float dx = p.x - playerPos.x;
+                float dz = p.z - playerPos.z;
+                return dx * dx + dz * dz;
+            }
+
+            if (_cystActive && _cystDrainTimer <= 0.01f && DistSqXZ(_cystPos) > maxDistSq)
+            {
+                _cystActive = false;
+                _cystConsumeTimer = 0f;
+                _cystEmergeTimer = 0f;
+                if (_cystGo != null) _cystGo.SetActive(false);
+                _nextEventCooldown = Mathf.Min(_nextEventCooldown, 8.0f);
+            }
+
+            if (_detritusActive && DistSqXZ(_detritusPos) > maxDistSq)
+            {
+                _detritusActive = false;
+                _detritusConsumeTimer = 0f;
+                _detritusEmergeTimer = 0f;
+                if (_detritusRoot != null) _detritusRoot.SetActive(false);
+                _nextEventCooldown = Mathf.Min(_nextEventCooldown, 8.0f);
+            }
+
+            if (_catalyticActive && DistSqXZ(_catalyticPos) > maxDistSq)
+            {
+                _catalyticActive = false;
+                _catalyticConsumeTimer = 0f;
+                _catalyticEmergeTimer = 0f;
+                if (_catalyticGo != null) _catalyticGo.SetActive(false);
+                _catalyticRollTimer = Mathf.Min(_catalyticRollTimer, 10.0f);
+            }
+
+            if (_mutagenicActive && DistSqXZ(_mutagenicPos) > maxDistSq)
+            {
+                _mutagenicActive = false;
+                _mutagenicConsumeTimer = 0f;
+                _mutagenicEmergeTimer = 0f;
+                if (_mutagenicGo != null) _mutagenicGo.SetActive(false);
+                _mutagenicRollTimer = Mathf.Min(_mutagenicRollTimer, 10.0f);
+            }
+        }
+
         private Vector3 PickEventPoint(ScaleConfig cfg, Vector3? farFromPoint, float minSeparation)
         {
-            float minR = cfg.zone1Radius * 0.58f;
-            float maxR = Mathf.Max(minR + 3f, cfg.zone2Radius * 0.94f);
+            bool useChunkWorld = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                && Scale3ChunkManager.Instance != null && PlayerOrganismController.Instance != null;
+            Vector3 playerPos = useChunkWorld ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+            float minR = useChunkWorld ? 18.0f : cfg.zone1Radius * 0.58f;
+            float maxR = useChunkWorld ? 46.0f : Mathf.Max(minR + 3f, cfg.zone2Radius * 0.94f);
             Vector3 best = Vector3.zero;
             float bestDist = -1f;
 
@@ -1218,7 +1298,12 @@ namespace Primordia.Gameplay
             {
                 float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                 float dist = UnityEngine.Random.Range(minR, maxR);
-                Vector3 candidate = new Vector3(Mathf.Cos(ang) * dist, cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
+                Vector3 candidate = useChunkWorld
+                    ? new Vector3(
+                        Mathf.Clamp(playerPos.x + Mathf.Cos(ang) * dist, -152f, 152f),
+                        cfg.playPlaneHeight,
+                        Mathf.Clamp(playerPos.z + Mathf.Sin(ang) * dist, -152f, 152f))
+                    : new Vector3(Mathf.Cos(ang) * dist, cfg.playPlaneHeight, Mathf.Sin(ang) * dist);
                 if (!farFromPoint.HasValue)
                     return candidate;
 
@@ -1347,15 +1432,22 @@ namespace Primordia.Gameplay
             }
             else
             {
-                float minR = cfg.zone1Radius * 0.45f;
-                float maxR = Mathf.Max(minR + 3f, cfg.zone2Radius * 0.96f);
-                chosen = new Vector3(minR + 5f, cfg.playPlaneHeight + 0.56f, 0f);
+                bool useChunkWorld = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                    && Scale3ChunkManager.Instance != null;
+                float minR = useChunkWorld ? 18.0f : cfg.zone1Radius * 0.45f;
+                float maxR = useChunkWorld ? 46.0f : Mathf.Max(minR + 3f, cfg.zone2Radius * 0.96f);
+                chosen = new Vector3(playerPos.x + minR, cfg.playPlaneHeight + 0.56f, playerPos.z);
                 float bestD = -1f;
                 for (int i = 0; i < 24; i++)
                 {
                     float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                     float dist = Mathf.Sqrt(UnityEngine.Random.Range(minR * minR, maxR * maxR));
-                    Vector3 c = new Vector3(Mathf.Cos(ang) * dist, cfg.playPlaneHeight + 0.56f, Mathf.Sin(ang) * dist);
+                    Vector3 c = useChunkWorld
+                        ? new Vector3(
+                            Mathf.Clamp(playerPos.x + Mathf.Cos(ang) * dist, -152f, 152f),
+                            cfg.playPlaneHeight + 0.56f,
+                            Mathf.Clamp(playerPos.z + Mathf.Sin(ang) * dist, -152f, 152f))
+                        : new Vector3(Mathf.Cos(ang) * dist, cfg.playPlaneHeight + 0.56f, Mathf.Sin(ang) * dist);
                     float dp = Vector2.Distance(new Vector2(c.x, c.z), new Vector2(playerPos.x, playerPos.z));
                     if (dp >= 11.0f)
                     {
@@ -1595,16 +1687,25 @@ namespace Primordia.Gameplay
             PredatorManager.Instance?.GetActiveLeviathanPositions(_leviathanPosBuffer);
             Vector3 playerPos = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
 
-            float minR = cfg.zone1Radius * 0.55f;
-            float maxR = Mathf.Max(minR + 3f, cfg.playableRadius - 2.8f);
-            Vector3 bestPos = new Vector3(minR + 4f, cfg.playPlaneHeight + 0.55f, 0f);
+            bool useChunkWorld = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                && Scale3ChunkManager.Instance != null;
+            float minR = useChunkWorld ? 18.0f : cfg.zone1Radius * 0.55f;
+            float maxR = useChunkWorld ? 46.0f : Mathf.Max(minR + 3f, cfg.playableRadius - 2.8f);
+            Vector3 bestPos = useChunkWorld
+                ? new Vector3(Mathf.Clamp(playerPos.x + 24f, -152f, 152f), cfg.playPlaneHeight + 0.55f, playerPos.z)
+                : new Vector3(minR + 4f, cfg.playPlaneHeight + 0.55f, 0f);
             float bestScore = -1f;
 
             for (int i = 0; i < 36; i++)
             {
                 float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                 float dist = Mathf.Sqrt(UnityEngine.Random.Range(minR * minR, maxR * maxR));
-                Vector3 candidate = new Vector3(Mathf.Cos(ang) * dist, cfg.playPlaneHeight + 0.55f, Mathf.Sin(ang) * dist);
+                Vector3 candidate = useChunkWorld
+                    ? new Vector3(
+                        Mathf.Clamp(playerPos.x + Mathf.Cos(ang) * dist, -152f, 152f),
+                        cfg.playPlaneHeight + 0.55f,
+                        Mathf.Clamp(playerPos.z + Mathf.Sin(ang) * dist, -152f, 152f))
+                    : new Vector3(Mathf.Cos(ang) * dist, cfg.playPlaneHeight + 0.55f, Mathf.Sin(ang) * dist);
                 float dPlayer = Vector2.Distance(new Vector2(candidate.x, candidate.z), new Vector2(playerPos.x, playerPos.z));
                 float minLev = 999f;
                 for (int l = 0; l < _leviathanPosBuffer.Count; l++)
@@ -1808,10 +1909,14 @@ namespace Primordia.Gameplay
 
             float pulse = 0.5f + 0.5f * Mathf.Sin(t * 2.1f);
             Color emCol = Color.Lerp(new Color(2.25f, 2.48f, 2.62f, 1f), new Color(2.95f, 2.82f, 2.90f, 1f), pulse) * eased;
+            if (_mutagenicE3Mpb == null) _mutagenicE3Mpb = new MaterialPropertyBlock();
             _mutagenicE3Mpb.SetColor("_EmissionColor", emCol);
             _mutagenicE3Mpb.SetColor("_BaseColor", Color.Lerp(new Color(0.84f, 0.88f, 0.90f, 1f), Color.white, pulse * 0.45f));
-            for (int i = 0; i < _mutagenicE3Renderers.Length; i++)
-                if (_mutagenicE3Renderers[i] != null) _mutagenicE3Renderers[i].SetPropertyBlock(_mutagenicE3Mpb);
+            if (_mutagenicE3Renderers != null)
+            {
+                for (int i = 0; i < _mutagenicE3Renderers.Length; i++)
+                    if (_mutagenicE3Renderers[i] != null) _mutagenicE3Renderers[i].SetPropertyBlock(_mutagenicE3Mpb);
+            }
         }
 
         private void UpdateMutagenicE3ConsumeVisual(float consume01)

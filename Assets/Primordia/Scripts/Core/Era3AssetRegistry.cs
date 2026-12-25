@@ -46,6 +46,14 @@ namespace Primordia.Core
         public Texture2D backdropPanorama;
         public Shader backdropSilhouetteShader;
 
+        [Header("Ruinas Post-Humanas Era III (Opcionales Tripo3D)")]
+        public GameObject ruinBatteryCellPrefab;
+        public GameObject ruinSolarPanelPrefab;
+        public GameObject ruinPipeDebrisPrefab;
+
+        [Header("Acoples de Evolucion Era III (Opcionales Tripo3D)")]
+        public GameObject propSovereignWing;
+
         private static Era3AssetRegistry _cached;
 
         public static Era3AssetRegistry Load()

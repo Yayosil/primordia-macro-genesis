@@ -6,16 +6,67 @@ namespace Primordia.Core
     /// Relieve 3D compartido de la III. Era Micorrizica.
     /// Funcion pura y determinista: la usan la malla del terreno, el jugador, criaturas,
     /// nodos, venas, telaranas, sombras y proyectiles para coincidir al 100%.
-    /// - Plano (0 m) dentro del santuario central (r &lt; ~4.5 m)
-    /// - Colinas y hondonadas suaves de 0.0 m a ~1.05 m en el resto del ecosistema
+    /// - Plano (0 m) dentro del santuario central (r &lt; ~5.5 m)
+    /// - Hondonadas suaves, senderos ligeramente deprimidos y monticulos organicos (~2.4 m rango total)
+    /// - Mesetas planas bajo las 6 Ruinas Colosales (r &lt;= 16.5 m) y monticulos (+0.92 m) bajo los 7 Nodos Madre
     /// </summary>
     public static class TerrainRelief
     {
-        public const float MaxHeight = 1.05f;
-        public const float SanctuaryFlatRadius = 4.5f;
-        public const float SanctuaryBlendRadius = 9.0f;
-        public const float PlayableArenaRadius = 39.0f;
-        public const float ExtendedTerrainRadius = 175.0f;
+        public const float MaxHeight = 2.45f;
+        public const float MinHollowHeight = -0.85f;
+        public const float SanctuaryFlatRadius = 5.5f;
+        public const float SanctuaryBlendRadius = 11.0f;
+        public const float PlayableArenaRadius = 156.0f;
+        public const float ExtendedTerrainRadius = 210.0f;
+
+        private const float RuinPlateauRadius = 18.5f;
+        private const float RuinBlendRadius = 26.5f;
+        private const float MotherMoundHeight = 0.92f;
+        private const float MotherMoundFlatRadius = 3.2f;
+        private const float MotherMoundRadius = 16.0f;
+
+        // 6 Ruinas Colosales = RuinChunks * 48f
+        private static readonly Vector2[] RuinCenters =
+        {
+            new Vector2(-48f, -48f),
+            new Vector2(48f, 48f),
+            new Vector2(96f, -48f),
+            new Vector2(-96f, 96f),
+            new Vector2(-48f, -144f),
+            new Vector2(144f, 0f)
+        };
+
+        // 7 Santuarios de Nodo Madre = SanctuaryChunks * 48f
+        private static readonly Vector2[] MotherSanctuaryCenters =
+        {
+            new Vector2(0f, 48f),
+            new Vector2(48f, 0f),
+            new Vector2(-48f, 48f),
+            new Vector2(48f, -48f),
+            new Vector2(-96f, 0f),
+            new Vector2(0f, -96f),
+            new Vector2(96f, 96f)
+        };
+
+        private static readonly float[] RuinPlateauHeights;
+        private static readonly float[] SanctuaryBaseHeights;
+
+        static TerrainRelief()
+        {
+            RuinPlateauHeights = new float[RuinCenters.Length];
+            for (int i = 0; i < RuinCenters.Length; i++)
+                RuinPlateauHeights[i] = Mathf.Clamp(SampleRawOrganicHeight(RuinCenters[i].x, RuinCenters[i].y), -0.10f, 0.40f);
+
+            SanctuaryBaseHeights = new float[MotherSanctuaryCenters.Length];
+            for (int i = 0; i < MotherSanctuaryCenters.Length; i++)
+                SanctuaryBaseHeights[i] = Mathf.Clamp(SampleRawOrganicHeight(MotherSanctuaryCenters[i].x, MotherSanctuaryCenters[i].y) * 0.35f, -0.05f, 0.25f);
+        }
+
+        private static float Smooth01(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
 
         private static float Hash21(int ix, int iz)
         {
@@ -66,34 +117,85 @@ namespace Primordia.Core
             return PlayableArenaRadius + 1.2f + edgeNoise * 5.2f;
         }
 
+        private static float SampleRawOrganicHeight(float x, float z)
+        {
+            // Ondulacion amplia de lomas y cuencas (pendientes suaves navegables)
+            float w1 = Mathf.Sin(x * 0.048f + 1.3f) * Mathf.Cos(z * 0.044f - 0.8f);
+            float w2 = Mathf.Sin((x * 0.64f + z * 0.77f) * 0.068f + 2.1f);
+            float broad = w1 * 0.78f + w2 * 0.44f;
+
+            // Senderos y hondonadas serpenteantes ligeramente deprimidos
+            float pathWave = Mathf.Sin((x * -0.58f + z * 0.81f) * 0.092f + 0.6f) * 0.55f
+                           + Mathf.Cos(x * 0.085f - z * 0.063f + 1.1f) * 0.45f;
+            float valley = Mathf.Lerp(-0.54f, 0.36f, pathWave * 0.5f + 0.5f);
+
+            // Micro-monticulos organicos
+            float micro = Mathf.Sin(x * 0.153f + 0.7f) * Mathf.Cos(z * 0.141f - 1.1f) * 0.18f
+                        + (Fbm3(x * 0.062f + 4.2f, z * 0.062f - 2.9f) - 0.5f) * 0.28f;
+
+            float raw = broad + valley + micro + 0.14f;
+            // Compresion suave en extremos para mantener cotas en [-0.85, +1.55] sin mesetas artificiales
+            if (raw < MinHollowHeight)
+                raw = MinHollowHeight + (raw - MinHollowHeight) * 0.0f;
+            else if (raw > 1.55f)
+                raw = 1.55f;
+            return raw;
+        }
+
         public static float SampleHeight(float x, float z)
         {
             float r = Mathf.Sqrt(x * x + z * z);
-            float blend = Mathf.Clamp01((r - SanctuaryFlatRadius) / (SanctuaryBlendRadius - SanctuaryFlatRadius));
-            blend = blend * blend * (3f - 2f * blend);
+            float blend = Smooth01(SanctuaryFlatRadius, SanctuaryBlendRadius, r);
 
             float baseHeight = 0f;
             if (blend > 0f)
+                baseHeight = SampleRawOrganicHeight(x, z) * blend;
+
+            // Salvaguarda de las 6 Ruinas Colosales: meseta plana (r <= 18.5 m) para 0 extremos flotando
+            for (int i = 0; i < RuinCenters.Length; i++)
             {
-                // Suma de 3 ondas trigonometricas no periodicas (proporciones irracionales) -> 0..1
-                float w1 = Mathf.Sin(x * 0.131f + 1.7f) * Mathf.Cos(z * 0.117f - 0.6f);
-                float w2 = Mathf.Sin((x * 0.71f + z * 0.70f) * 0.193f + 2.3f);
-                float w3 = Mathf.Cos((x * -0.43f + z * 0.90f) * 0.271f + 0.9f) * Mathf.Sin(x * 0.059f + z * 0.083f);
-                float n = 0.5f + 0.5f * (w1 * 0.52f + w2 * 0.30f + w3 * 0.18f);
-                n = Mathf.Clamp01(n);
-                n = n * n * (3f - 2f * n);
-                baseHeight = n * MaxHeight * blend;
+                Vector2 rc = RuinCenters[i];
+                float dx = x - rc.x;
+                float dz = z - rc.y;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < RuinBlendRadius * RuinBlendRadius)
+                {
+                    float d = Mathf.Sqrt(dSq);
+                    float plateauH = RuinPlateauHeights[i];
+                    float tFlat = Smooth01(RuinPlateauRadius, RuinBlendRadius, d);
+                    baseHeight = Mathf.Lerp(plateauH, baseHeight, tFlat);
+                }
             }
 
-            float edgeStart = SampleOuterEdgeRadius(x, z);
-            if (r <= edgeStart)
+            // Monticulo suave (+0.92 m) centrado bajo cada uno de los 7 Santuarios de Nodo Madre
+            for (int i = 0; i < MotherSanctuaryCenters.Length; i++)
+            {
+                Vector2 sc = MotherSanctuaryCenters[i];
+                float dx = x - sc.x;
+                float dz = z - sc.y;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < 22.0f * 22.0f)
+                {
+                    float d = Mathf.Sqrt(dSq);
+                    float baseSanct = SanctuaryBaseHeights[i];
+                    float calmBlend = Smooth01(11.0f, 21.0f, d);
+                    baseHeight = Mathf.Lerp(baseSanct, baseHeight, calmBlend);
+
+                    float moundT = 1f - Smooth01(MotherMoundFlatRadius, MotherMoundRadius, d);
+                    baseHeight += MotherMoundHeight * moundT;
+                }
+            }
+
+            float edgeStart = SampleOuterEdgeRadius(x, z) + 12.0f;
+            float boxDist = Mathf.Max(Mathf.Abs(x), Mathf.Abs(z));
+            if (boxDist <= edgeStart)
                 return baseHeight;
 
-            float t = Mathf.Clamp01((r - edgeStart) / 34.0f);
+            float t = Mathf.Clamp01((boxDist - edgeStart) / 48.0f);
             float ramp = t * t * (3f - 2f * t);
             float hBroad = Fbm3(x * 0.026f + 11.4f, z * 0.026f - 7.3f);
             float hDetail = Fbm3(x * 0.075f - 4.1f, z * 0.075f + 9.2f);
-            float outerRise = ramp * (1.95f + hBroad * 5.35f + hDetail * 1.45f);
+            float outerRise = ramp * (0.85f + hBroad * 2.20f + hDetail * 0.65f);
             return baseHeight + outerRise;
         }
 

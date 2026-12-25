@@ -267,9 +267,95 @@ namespace Primordia.Player
         private MaterialPropertyBlock _cuticleMpb;
         private MaterialPropertyBlock _accentMpb;
         private MaterialPropertyBlock _branchEmissionMpb;
+        private readonly Material[] _era3PathwayMats = new Material[4];
         private EvolutionBranch _lastAppliedBranch = (EvolutionBranch)(-1);
         private bool _lastAppliedHasSeal;
         public Color LastAppliedEra3BranchEmissionDebug { get; private set; }
+        public int ActiveEra3StageDebug => _showcaseStageOverride >= 0
+            ? _showcaseStageOverride
+            : (EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0);
+
+        public static EvolutionBranch ResolveEffectiveVisualPathway(EconomyManager eco)
+        {
+            if (eco == null) return EvolutionBranch.None;
+            int techPts = eco.TechAssimilationPoints;
+            EvolutionBranch dom = eco.DominantBranch;
+            if (dom == EvolutionBranch.ApexAerial)
+            {
+                int max = Mathf.Max(eco.SymbioticAffinity, Mathf.Max(eco.SeismicAffinity, eco.TechRadAffinity));
+                if (max <= 0) return techPts >= 3 ? EvolutionBranch.TechRadioactive : EvolutionBranch.None;
+                if (eco.TechRadAffinity == max) return EvolutionBranch.TechRadioactive;
+                if (eco.SeismicAffinity == max) return EvolutionBranch.Seismic;
+                return EvolutionBranch.Symbiotic;
+            }
+            if (dom == EvolutionBranch.None && techPts >= 3)
+                return EvolutionBranch.TechRadioactive;
+            return dom;
+        }
+
+        public static Color GetUnifiedPathwayColor(EvolutionBranch effectiveBranch)
+        {
+            return effectiveBranch switch
+            {
+                EvolutionBranch.Symbiotic => new Color(0.12f, 0.96f, 0.78f, 1f),
+                EvolutionBranch.Seismic => new Color(1.00f, 0.56f, 0.10f, 1f),
+                EvolutionBranch.TechRadioactive => new Color(0.48f, 1.00f, 0.12f, 1f),
+                _ => new Color(0.18f, 0.90f, 0.82f, 1f)
+            };
+        }
+
+        // Bloque 3: Acoples visuales de Asimilacion Biomecanica / Sismica / Simbiotica (siluetas cenitales inconfundibles)
+        private Transform _assimRigRoot;
+        private GameObject _biomechAttachRoot;
+        private GameObject _seismicAttachRoot;
+        private GameObject _symbioticAttachRoot;
+        private readonly List<Transform> _symbioticFilaments = new List<Transform>(8);
+        private readonly List<Quaternion> _symbioticBaseRots = new List<Quaternion>(8);
+        private readonly List<Mesh> _assimProceduralMeshes = new List<Mesh>(6);
+        private Material _matMetalDark;
+        private Material _matAcidConduit;
+        private Material _matSeismicChitin;
+        private Material _matSeismicObsidian;
+        private Material _matSymbioticGlow;
+        private Material _matSymbioticCapTop;
+        private Material _assimParticleMat;
+        private Texture2D _assimParticleTex;
+        private MaterialPropertyBlock _assimMpb;
+        public string ActiveAssimilationVisualDebug { get; private set; } = "None";
+
+        // Bloque 4: Vuelo Secreto (alas 3D de Tripo + BioWingFlex + banking + estelas)
+        private GameObject _wingsRoot;
+        private Transform _leftWingPivot;
+        private Transform _rightWingPivot;
+        private MeshRenderer _leftWingMr;
+        private MeshRenderer _rightWingMr;
+        private TrailRenderer _leftWingTrail;
+        private TrailRenderer _rightWingTrail;
+        private Material _wingFlexMat;
+        private Material _wingTrailMat;
+        private MaterialPropertyBlock _wingMpb;
+        private float _wingFold01 = 1f;
+        private float _flightBankRoll;
+        private float _flightPitch;
+        private bool _usingTripoWings;
+        private Mesh _wingMembraneMeshL;
+        private Mesh _wingMembraneMeshR;
+        private Material _wingMembraneMat;
+        private Material _wingRibMat;
+        private Texture2D _wingMembraneTex;
+        private float _eKeyHoldTimer;
+        private float _wingImpulseNormalized = 1.0f;
+        private bool _isGlidingDescent;
+        private float _wingFlapPhase;
+        public bool IsSecretFlying { get; private set; }
+        public bool IsAirborneFlight => IsSecretFlying || _isGlidingDescent;
+        public float WingImpulseNormalized => _wingImpulseNormalized;
+        public float CurrentFlightAltitude { get; private set; }
+        public bool AreFlightWingsVisibleDebug => _wingsRoot != null && _wingsRoot.activeInHierarchy;
+        public bool IsUsingTripoWingsDebug => _usingTripoWings;
+        public bool DebugHoldFlightKey { get; set; }
+        public bool DevInfiniteWingImpulse { get; set; }
+        public bool DevGodMode { get; set; }
 
         // Eco somático y espiral de ADN al asimilar una mutación permanente
         private float _dnaEchoTimer;
@@ -278,6 +364,12 @@ namespace Primordia.Player
         private Material _dnaEchoMat;
         public bool IsDnaEchoActiveDebug => _dnaEchoTimer > 0f;
         public int DnaEchoParticleCountDebug => _dnaEchoParticles != null ? _dnaEchoParticles.particleCount : 0;
+
+        // Radiación ambiental en núcleos de Ruinas Post-Humanas (Era III)
+        public bool IsInRadioactiveZone { get; private set; }
+        public float LastRadiationMitigationDebug { get; private set; }
+        public double LastRadiationDrainDebug { get; private set; }
+        private float _radDrainTimer;
 
         private sealed class CorrosivePocket
         {
@@ -331,6 +423,7 @@ namespace Primordia.Player
 
         public bool IsInToxicZone { get; private set; }
         public bool IsInLethalZone { get; private set; }
+        public float Era3BorderFactor01 { get; private set; }
         public float LethalZoneProgress01 { get; private set; }
         public bool IsRespawning { get; private set; }
         public float CurrentSpeed { get; private set; }
@@ -339,7 +432,16 @@ namespace Primordia.Player
         public float DashKnockbackStrength => IsDashKnockbackActive ? Mathf.Lerp(14f, 22f, Mathf.Clamp01((DashLevel - 4) / 1f)) : 0f;
         public int DashAbilityLevel => DashLevel;
         public bool IsSlipstreaming => _slipstreamTimer > 0f || _dashActiveTimer > 0f;
-        public bool IsInvulnerable => _invulnTimer > 0f || _silentProtectionTimer > 0f;
+        public bool IsInvulnerable => DevGodMode || _invulnTimer > 0f || _silentProtectionTimer > 0f;
+        public void HealToFullDev()
+        {
+            _lethalExposureTimer = 0f;
+            LethalZoneProgress01 = 0f;
+            IsInLethalZone = false;
+            _wingImpulseNormalized = 1.0f;
+            _invulnTimer = Mathf.Max(_invulnTimer, 0.35f);
+            _absorbFlashTimer = 0.45f;
+        }
         public int ActiveScale => _activeScale;
 
         public void GrantSilentProtection(float seconds) => _silentProtectionTimer = Mathf.Max(_silentProtectionTimer, seconds);
@@ -670,6 +772,29 @@ namespace Primordia.Player
             if (_venomSmokeTex != null) Destroy(_venomSmokeTex);
             if (_era3ContactShadowMat != null) Destroy(_era3ContactShadowMat);
             if (_era3ContactShadowTex != null) Destroy(_era3ContactShadowTex);
+            if (_matMetalDark != null) Destroy(_matMetalDark);
+            if (_matAcidConduit != null) Destroy(_matAcidConduit);
+            if (_matSeismicChitin != null) Destroy(_matSeismicChitin);
+            if (_matSeismicObsidian != null) Destroy(_matSeismicObsidian);
+            if (_matSymbioticGlow != null) Destroy(_matSymbioticGlow);
+            if (_matSymbioticCapTop != null) Destroy(_matSymbioticCapTop);
+            if (_assimParticleMat != null) Destroy(_assimParticleMat);
+            if (_assimParticleTex != null) Destroy(_assimParticleTex);
+            for (int i = 0; i < _assimProceduralMeshes.Count; i++)
+                if (_assimProceduralMeshes[i] != null) Destroy(_assimProceduralMeshes[i]);
+            _assimProceduralMeshes.Clear();
+            if (_wingFlexMat != null) Destroy(_wingFlexMat);
+            if (_wingTrailMat != null) Destroy(_wingTrailMat);
+            if (_wingMembraneMat != null) Destroy(_wingMembraneMat);
+            if (_wingRibMat != null) Destroy(_wingRibMat);
+            if (_wingMembraneTex != null) Destroy(_wingMembraneTex);
+            if (_wingMembraneMeshL != null) Destroy(_wingMembraneMeshL);
+            if (_wingMembraneMeshR != null) Destroy(_wingMembraneMeshR);
+            for (int i = 0; i < _era3PathwayMats.Length; i++)
+            {
+                if (_era3PathwayMats[i] != null) Destroy(_era3PathwayMats[i]);
+                _era3PathwayMats[i] = null;
+            }
             if (Instance == this)
                 Instance = null;
         }
@@ -756,6 +881,13 @@ namespace Primordia.Player
             _actualForwardSpeedXZ = 0f;
             _skidCooldown = 0f;
             CurrentLeapHeightOffset = 0f;
+            IsSecretFlying = false;
+            _isGlidingDescent = false;
+            _eKeyHoldTimer = 0f;
+            _wingImpulseNormalized = 1.0f;
+            CurrentFlightAltitude = 0f;
+            DebugHoldFlightKey = false;
+            if (_wingsRoot != null) _wingsRoot.SetActive(false);
             if (leapGroundShadowTf != null) leapGroundShadowTf.gameObject.SetActive(false);
             if (_era3ContactShadowTf != null) _era3ContactShadowTf.gameObject.SetActive(_activeScale >= 3);
             for (int f = 0; f < _mossFootprints.Count; f++)
@@ -854,12 +986,31 @@ namespace Primordia.Player
             float calibratedScale = targetLengthZ / Mathf.Max(0.25f, lengthZ);
             pbrGo.transform.localScale = Vector3.one * calibratedScale;
 
+            Shader pathwaySh = Shader.Find("Primordia/BioCreaturePathway");
+            Material pathwayMat = null;
             Renderer[] rends = pbrGo.GetComponentsInChildren<Renderer>(true);
             for (int i = 0; i < rends.Length; i++)
             {
                 if (rends[i] == null) continue;
                 rends[i].shadowCastingMode = ShadowCastingMode.On;
                 rends[i].receiveShadows = true;
+                if (pathwaySh != null && rends[i].sharedMaterial != null)
+                {
+                    if (pathwayMat == null)
+                    {
+                        Material src = rends[i].sharedMaterial;
+                        pathwayMat = new Material(pathwaySh) { name = $"PathwayMat_E3_S{stage}", enableInstancing = true };
+                        if (src.HasProperty("_BaseMap")) pathwayMat.SetTexture("_BaseMap", src.GetTexture("_BaseMap"));
+                        if (src.HasProperty("_BumpMap")) pathwayMat.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));
+                        if (src.HasProperty("_MetallicGlossMap")) pathwayMat.SetTexture("_MetallicGlossMap", src.GetTexture("_MetallicGlossMap"));
+                        if (src.HasProperty("_EmissionMap")) pathwayMat.SetTexture("_EmissionMap", src.GetTexture("_EmissionMap"));
+                        pathwayMat.SetColor("_PathwayGlowColor", GetUnifiedPathwayColor(EvolutionBranch.None));
+                        pathwayMat.SetFloat("_PathwayGlowGain", 1.95f);
+                        if (_era3PathwayMats[stage] != null) Destroy(_era3PathwayMats[stage]);
+                        _era3PathwayMats[stage] = pathwayMat;
+                    }
+                    rends[i].sharedMaterial = pathwayMat;
+                }
                 if (rends[i] is SkinnedMeshRenderer smr)
                 {
                     Bounds padded = smr.localBounds;
@@ -1044,6 +1195,7 @@ namespace Primordia.Player
             HandleLeapInput();
             ApplyProgressiveMorphology(dt);
             AnimateActiveSpecies(dt);
+            UpdateWingsAndSilhouetteMotion(dt);
             UpdateAbsorptionAuraVisual();
             UpdateDiegeticArcs(dt);
         }
@@ -1120,17 +1272,51 @@ namespace Primordia.Player
             float zone2R = _activeConfig != null ? _activeConfig.zone2Radius : 18.5f;
             float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 26f;
 
-            // Bono de Red Micorrizica (+22%) y penalizacion de telarana pegajosa (-45% si toca suelo en Era III)
+            // Bono de Red Micorrizica (+22%), penalizacion de telarana pegajosa (-45%) y radiacion ambiental suave en Ruinas Post-Humanas
             float extMult = 1.0f;
+            bool useChunkWorld = _activeScale >= 3 && Scale3ChunkManager.Instance != null;
             if (_activeScale >= 3 && !IsLeaping)
             {
                 if (Scale3MycorrhizalRig.Instance != null && Scale3MycorrhizalRig.Instance.IsPlayerOnLitVeinNow)
                     extMult *= (1.0f + Scale3MycorrhizalRig.VeinSpeedBonusRatio);
                 if (PredatorManager.Instance != null && PredatorManager.Instance.IsPlayerInStickyWeb(transform.position))
                     extMult *= 0.55f;
+                if (useChunkWorld && Scale3ChunkManager.Instance.IsInRadioactiveCore(transform.position, out float rad01))
+                {
+                    IsInRadioactiveZone = true;
+                    float mitigation = eco != null ? eco.RadiationMitigationFactor : 0f;
+                    LastRadiationMitigationDebug = mitigation;
+                    extMult *= Mathf.Lerp(1.0f, 0.84f, rad01 * (1f - mitigation));
+                    _radDrainTimer -= dt;
+                    if (_radDrainTimer <= 0f)
+                    {
+                        _radDrainTimer = 1.25f;
+                        double drain = (!DevGodMode && eco != null) ? System.Math.Max(1.0, eco.Biomass * 0.008 * (1f - mitigation)) : 0.0;
+                        LastRadiationDrainDebug = drain;
+                        if (drain > 0.0) eco.ApplyRadiationBiomassDrain(drain);
+                    }
+                }
+                else
+                {
+                    IsInRadioactiveZone = false;
+                    _radDrainTimer = 0.5f;
+                }
+            }
+            else
+            {
+                IsInRadioactiveZone = false;
             }
             if (eco != null)
                 eco.SetExternalSpeedMultiplier(extMult);
+
+            // Bloque 4: Vuelo Secreto (mantener [E] >= 0.25s con Sellos I+II+III al 100% en Era III)
+            if (_activeScale >= 3 && (IsSecretFlying || _isGlidingDescent))
+            {
+                UpdateSecretFlightMovement(dt, desiredDir, eco, useChunkWorld);
+                return;
+            }
+            if (_activeScale >= 3 && _wingImpulseNormalized < 1.0f && !IsLeaping)
+                _wingImpulseNormalized = Mathf.Min(1.0f, _wingImpulseNormalized + 0.34f * dt);
 
             if (_leapActiveTimer > 0f)
             {
@@ -1143,13 +1329,22 @@ namespace Primordia.Player
                 if (desiredDir.sqrMagnitude > 0.01f)
                 {
                     _leapEndXZ += desiredDir * (_activeLeapAirControl * dt);
-                    float maxR = lethalRadius + 16.0f;
-                    Vector2 endXZ = new Vector2(_leapEndXZ.x, _leapEndXZ.z);
-                    if (endXZ.magnitude > maxR)
+                    if (useChunkWorld)
                     {
-                        endXZ = endXZ.normalized * maxR;
-                        _leapEndXZ.x = endXZ.x;
-                        _leapEndXZ.z = endXZ.y;
+                        float leapLim = Scale3ChunkManager.PlayableHalfExtent - 1.5f;
+                        _leapEndXZ.x = Mathf.Clamp(_leapEndXZ.x, -leapLim, leapLim);
+                        _leapEndXZ.z = Mathf.Clamp(_leapEndXZ.z, -leapLim, leapLim);
+                    }
+                    else
+                    {
+                        float maxR = lethalRadius + 16.0f;
+                        Vector2 endXZ = new Vector2(_leapEndXZ.x, _leapEndXZ.z);
+                        if (endXZ.magnitude > maxR)
+                        {
+                            endXZ = endXZ.normalized * maxR;
+                            _leapEndXZ.x = endXZ.x;
+                            _leapEndXZ.z = endXZ.y;
+                        }
                     }
                 }
 
@@ -1160,9 +1355,11 @@ namespace Primordia.Player
                 CurrentLeapHeightOffset = h;
                 pos.y = baseGroundY + h;
 
-                float dCenter = new Vector2(pos.x, pos.z).magnitude;
-                IsInToxicZone = dCenter > zone2R;
-                IsInLethalZone = dCenter > lethalRadius;
+                float dCenter = useChunkWorld ? Mathf.Max(Mathf.Abs(pos.x), Mathf.Abs(pos.z)) : new Vector2(pos.x, pos.z).magnitude;
+                float activeBorder = useChunkWorld ? Scale3ChunkManager.PlayableHalfExtent : lethalRadius;
+                IsInToxicZone = useChunkWorld ? IsInRadioactiveZone : (dCenter > zone2R);
+                IsInLethalZone = !useChunkWorld && dCenter > activeBorder;
+                Era3BorderFactor01 = useChunkWorld ? Scale3MycorrhizalRig.ComputeBorderFogFactor01(pos) : 0f;
                 CurrentSpeed = Vector3.Distance(_leapStartXZ, _leapEndXZ) / leapDur;
                 _actualHorizontalSpeedXZ = 0f;
                 _actualForwardSpeedXZ = 0f;
@@ -1213,9 +1410,11 @@ namespace Primordia.Player
             CurrentLeapHeightOffset = 0f;
 
             float baseSpeed = eco != null ? eco.MoveSpeed : 6.0f;
-            float distFromCenter = new Vector2(transform.position.x, transform.position.z).magnitude;
-            IsInToxicZone = distFromCenter > zone2R;
-            IsInLethalZone = distFromCenter > lethalRadius;
+            float distFromCenter = useChunkWorld ? Mathf.Max(Mathf.Abs(transform.position.x), Mathf.Abs(transform.position.z)) : new Vector2(transform.position.x, transform.position.z).magnitude;
+            float effBorder = useChunkWorld ? Scale3ChunkManager.PlayableHalfExtent : lethalRadius;
+            IsInToxicZone = useChunkWorld ? IsInRadioactiveZone : (distFromCenter > zone2R);
+            IsInLethalZone = !useChunkWorld && distFromCenter > effBorder;
+            Era3BorderFactor01 = useChunkWorld ? Scale3MycorrhizalRig.ComputeBorderFogFactor01(transform.position) : 0f;
 
             if (_dashActiveTimer > 0f && _dashChargeTimer <= 0f)
             {
@@ -1262,10 +1461,11 @@ namespace Primordia.Player
             _knockbackVelocity *= Mathf.Exp(-7.5f * dt);
             if (_knockbackVelocity.sqrMagnitude < 0.01f) _knockbackVelocity = Vector3.zero;
 
-            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.62f);
+            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.72f);
             if (_activeScale >= 3 && _isPerchedOnCap)
             {
-                if (Scale3MycorrhizalRig.Instance != null
+                bool elevated = transform.position.y > GroundYAt(nextPos) + 0.85f;
+                if (elevated && Scale3MycorrhizalRig.Instance != null
                     && Scale3MycorrhizalRig.Instance.TryGetMushroomCapAt(new Vector2(nextPos.x, nextPos.z), out float capY, out _))
                 {
                     _perchedCapY = capY;
@@ -1276,16 +1476,56 @@ namespace Primordia.Player
                 }
             }
             if (!_isPerchedOnCap)
-                ResolveSolidObstacles(ref nextPos, playerRadius);
-
-            // Sin muros invisibles: el jugador cruza libremente a la Zona Letal Exterior (solo tope lejano de seguridad)
-            float hardHorizon = _tutorialBoundsRadius > 0.01f ? _tutorialBoundsRadius : (lethalRadius + 18.0f);
-            Vector2 xz = new Vector2(nextPos.x, nextPos.z);
-            if (xz.magnitude > hardHorizon)
             {
-                xz = xz.normalized * hardHorizon;
-                nextPos.x = xz.x;
-                nextPos.z = xz.y;
+                Vector3 preObsPos = nextPos;
+                ResolveSolidObstacles(ref nextPos, playerRadius);
+                ResolveSolidObstacles(ref nextPos, playerRadius);
+                Vector2 pushXZ = new Vector2(nextPos.x - preObsPos.x, nextPos.z - preObsPos.z);
+                if (pushXZ.sqrMagnitude > 0.00001f)
+                {
+                    Vector2 n = pushXZ.normalized;
+                    float vn = _velocity.x * n.x + _velocity.z * n.y;
+                    if (vn < 0f)
+                    {
+                        _velocity.x -= n.x * vn;
+                        _velocity.z -= n.y * vn;
+                    }
+                }
+            }
+
+            // En Era III mundo abierto 7x7: tope elastico suave en niebla densa (sin muerte ni teleport al centro)
+            if (useChunkWorld && _tutorialBoundsRadius <= 0.01f)
+            {
+                float pushStart = Scale3ChunkManager.BorderPushStart;
+                float hardLimit = Scale3ChunkManager.PlayableHalfExtent;
+                if (Mathf.Abs(nextPos.x) > pushStart)
+                {
+                    float sign = Mathf.Sign(nextPos.x);
+                    float pen = Mathf.Clamp01((Mathf.Abs(nextPos.x) - pushStart) / Mathf.Max(0.1f, hardLimit - pushStart));
+                    nextPos.x -= sign * Mathf.Lerp(0f, 18f, pen * pen) * dt;
+                    if (_velocity.x * sign > 0f) _velocity.x *= (1f - pen * 0.85f);
+                }
+                if (Mathf.Abs(nextPos.z) > pushStart)
+                {
+                    float sign = Mathf.Sign(nextPos.z);
+                    float pen = Mathf.Clamp01((Mathf.Abs(nextPos.z) - pushStart) / Mathf.Max(0.1f, hardLimit - pushStart));
+                    nextPos.z -= sign * Mathf.Lerp(0f, 18f, pen * pen) * dt;
+                    if (_velocity.z * sign > 0f) _velocity.z *= (1f - pen * 0.85f);
+                }
+                nextPos.x = Mathf.Clamp(nextPos.x, -hardLimit, hardLimit);
+                nextPos.z = Mathf.Clamp(nextPos.z, -hardLimit, hardLimit);
+                Era3BorderFactor01 = Scale3MycorrhizalRig.ComputeBorderFogFactor01(nextPos);
+            }
+            else
+            {
+                float hardHorizon = _tutorialBoundsRadius > 0.01f ? _tutorialBoundsRadius : (lethalRadius + 18.0f);
+                Vector2 xz = new Vector2(nextPos.x, nextPos.z);
+                if (xz.magnitude > hardHorizon)
+                {
+                    xz = xz.normalized * hardHorizon;
+                    nextPos.x = xz.x;
+                    nextPos.z = xz.y;
+                }
             }
 
             float groundY = GroundYAt(nextPos);
@@ -1714,6 +1954,15 @@ namespace Primordia.Player
         private void UpdateLethalOuterZone(float dt)
         {
             if (IsRespawning) return;
+            bool useChunkWorld = _activeScale >= 3 && Scale3ChunkManager.Instance != null;
+            if (useChunkWorld)
+            {
+                _lethalExposureTimer = 0f;
+                LethalZoneProgress01 = 0f;
+                IsInLethalZone = false;
+                Era3BorderFactor01 = Scale3MycorrhizalRig.ComputeBorderFogFactor01(transform.position);
+                return;
+            }
             float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 26f;
             float dist = new Vector2(transform.position.x, transform.position.z).magnitude;
 
@@ -2620,8 +2869,505 @@ namespace Primordia.Player
             if (!IsLeapUnlocked) return;
             if (Time.unscaledTime < _abilityInputBlockUntilUnscaled) return;
             Keyboard kb = Keyboard.current;
-            if (kb != null && kb.eKey.wasPressedThisFrame)
+            EconomyManager eco = EconomyManager.Instance;
+            bool ePressedNow = kb != null && kb.eKey.wasPressedThisFrame;
+            bool eHeld = (kb != null && kb.eKey.isPressed) || DebugHoldFlightKey;
+
+            if (eHeld)
+                _eKeyHoldTimer += Time.deltaTime;
+            else
+                _eKeyHoldTimer = 0f;
+
+            // Desplegar Vuelo Secreto al mantener [E] >= 0.25s (en suelo o durante el salto)
+            if (_activeScale >= 3 && eco != null && eco.SecretFlightUnlocked
+                && !IsSecretFlying && !IsRespawning && eHeld && _eKeyHoldTimer >= 0.25f && _wingImpulseNormalized > 0.08f)
+            {
+                EnterSecretFlight();
+                return;
+            }
+
+            if (ePressedNow && !IsAirborneFlight)
                 TriggerAmphibiousLeap();
+        }
+
+        private void EnterSecretFlight()
+        {
+            EnsureSecretFlightWings();
+            PositionWingsRootForStage();
+            _isPerchedOnCap = false;
+            _leapActiveTimer = 0f;
+            _dashActiveTimer = 0f;
+            _dashChargeTimer = 0f;
+            CurrentLeapHeightOffset = 0f;
+            IsSecretFlying = true;
+            _isGlidingDescent = false;
+            if (leapGroundShadowTf != null) leapGroundShadowTf.gameObject.SetActive(false);
+            if (_wingsRoot != null) _wingsRoot.SetActive(true);
+            RefreshWingColorForBranch();
+            PrimordiaAudio.Instance?.PlaySeismicLeapLaunch();
+            OrbitalCameraRig.Instance?.TriggerDashFovKick(3.2f, 0.42f);
+        }
+
+        private void PositionWingsRootForStage()
+        {
+            if (_wingsRoot == null) return;
+            int stage = _showcaseStageOverride >= 0
+                ? _showcaseStageOverride
+                : (EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0);
+            _wingsRoot.transform.localPosition = stage >= 3
+                ? new Vector3(-0.02f, 0.72f, 0.14f)
+                : (stage == 2 ? new Vector3(-0.01f, 0.42f, 0.12f)
+                : (stage == 1 ? new Vector3(0.00f, 0.48f, -0.02f)
+                : new Vector3(0.00f, 0.64f, -0.04f)));
+        }
+
+        private void UpdateSecretFlightMovement(float dt, Vector3 desiredDir, EconomyManager eco, bool useChunkWorld)
+        {
+            Keyboard kb = Keyboard.current;
+            bool eHeld = (kb != null && kb.eKey.isPressed) || DebugHoldFlightKey;
+            bool boostHeld = kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+            if (!eHeld || (!DevInfiniteWingImpulse && _wingImpulseNormalized <= 0.005f) || eco == null || !eco.SecretFlightUnlocked)
+            {
+                IsSecretFlying = false;
+                _isGlidingDescent = true;
+            }
+            if (DevInfiniteWingImpulse)
+                _wingImpulseNormalized = 1.0f;
+
+            float baseSpeed = eco != null ? eco.MoveSpeed : 7.5f;
+            float speedMult = boostHeld ? 1.88f : 1.48f;
+            Vector3 targetVel = desiredDir * (baseSpeed * speedMult);
+            _velocity = Vector3.Lerp(_velocity, targetVel, 1f - Mathf.Exp(-7.5f * dt));
+            CurrentSpeed = _velocity.magnitude;
+
+            Vector3 nextPos = transform.position + _velocity * dt;
+
+            // Frontera de niebla (136-160m) 100% activa incluso en vuelo
+            if (useChunkWorld && _tutorialBoundsRadius <= 0.01f)
+            {
+                float pushStart = Scale3ChunkManager.BorderPushStart;
+                float hardLimit = Scale3ChunkManager.PlayableHalfExtent;
+                if (Mathf.Abs(nextPos.x) > pushStart)
+                {
+                    float sign = Mathf.Sign(nextPos.x);
+                    float pen = Mathf.Clamp01((Mathf.Abs(nextPos.x) - pushStart) / Mathf.Max(0.1f, hardLimit - pushStart));
+                    nextPos.x -= sign * Mathf.Lerp(0f, 22f, pen * pen) * dt;
+                    if (_velocity.x * sign > 0f) _velocity.x *= (1f - pen * 0.85f);
+                }
+                if (Mathf.Abs(nextPos.z) > pushStart)
+                {
+                    float sign = Mathf.Sign(nextPos.z);
+                    float pen = Mathf.Clamp01((Mathf.Abs(nextPos.z) - pushStart) / Mathf.Max(0.1f, hardLimit - pushStart));
+                    nextPos.z -= sign * Mathf.Lerp(0f, 22f, pen * pen) * dt;
+                    if (_velocity.z * sign > 0f) _velocity.z *= (1f - pen * 0.85f);
+                }
+                nextPos.x = Mathf.Clamp(nextPos.x, -hardLimit, hardLimit);
+                nextPos.z = Mathf.Clamp(nextPos.z, -hardLimit, hardLimit);
+                Era3BorderFactor01 = Scale3MycorrhizalRig.ComputeBorderFogFactor01(nextPos);
+            }
+
+            float groundY = GroundYAt(nextPos);
+            float curAlt = transform.position.y - groundY;
+
+            if (IsSecretFlying)
+            {
+                float targetAlt = 13.0f;
+                float newAlt = Mathf.MoveTowards(curAlt, targetAlt, (curAlt < targetAlt - 0.5f ? 9.5f : 4.2f) * dt);
+                bool ascending = newAlt < targetAlt - 0.6f;
+                if (!DevInfiniteWingImpulse)
+                {
+                    float drainRate = (ascending || boostHeld) ? 0.115f : 0.085f;
+                    _wingImpulseNormalized = Mathf.Max(0f, _wingImpulseNormalized - drainRate * dt);
+                }
+                nextPos.y = groundY + newAlt;
+                CurrentFlightAltitude = newAlt;
+                _wingFlapPhase += dt * (ascending ? 11.2f : (boostHeld ? 8.4f : 5.2f));
+            }
+            else // Descenso planeado suave sin dano
+            {
+                float newAlt = Mathf.Max(0f, curAlt - 6.8f * dt);
+                nextPos.y = groundY + newAlt;
+                CurrentFlightAltitude = newAlt;
+                _wingFlapPhase += dt * 3.0f;
+                if (newAlt <= 0.05f)
+                {
+                    _isGlidingDescent = false;
+                    CurrentFlightAltitude = 0f;
+                    ResolveSolidObstacles(ref nextPos, 0.72f);
+                    nextPos.y = GroundYAt(nextPos);
+                    _eKeyHoldTimer = 0f;
+                    EmitTerrestrialDustPuff(nextPos, Vector3.up, 8, 0.24f);
+                }
+            }
+
+            if (CurrentFlightAltitude <= 3.2f)
+                ResolveSolidObstacles(ref nextPos, 0.72f);
+
+            transform.position = nextPos;
+            float turnRate = 0f;
+            if (_velocity.sqrMagnitude > 0.08f)
+            {
+                Quaternion targetRot = Quaternion.LookRotation(_velocity.normalized, Vector3.up);
+                float prevYaw = transform.eulerAngles.y;
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-8.5f * dt));
+                turnRate = Mathf.DeltaAngle(prevYaw, transform.eulerAngles.y) / Mathf.Max(0.004f, dt);
+            }
+            UpdateEra3ContactShadow(nextPos, CurrentFlightAltitude);
+
+            // Banking organico hacia el interior del giro (14-22 deg) y cabeceo dinamico al ascender/planear
+            float bankFromDir = desiredDir.sqrMagnitude > 0.05f ? -Vector3.Dot(desiredDir, transform.right) * 18f : 0f;
+            float bankFromYaw = -Mathf.Clamp(turnRate * 0.14f, -20f, 20f);
+            float targetBank = Mathf.Clamp(bankFromDir * 0.65f + bankFromYaw * 0.55f, -22f, 22f);
+            float targetPitch = IsSecretFlying ? (CurrentFlightAltitude < 12.2f ? -14f : (boostHeld ? -7f : -3f)) : 10f;
+            _flightBankRoll = Mathf.Lerp(_flightBankRoll, targetBank, 1f - Mathf.Exp(-7.5f * dt));
+            _flightPitch = Mathf.Lerp(_flightPitch, targetPitch, 1f - Mathf.Exp(-6.5f * dt));
+
+            if (visualRoot != null)
+                visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, Quaternion.Euler(_flightPitch, 0f, _flightBankRoll), 1f - Mathf.Exp(-7.5f * dt));
+        }
+
+        private void UpdateWingsAndSilhouetteMotion(float dt)
+        {
+            // 1. Balanceo organico continuo de los zarcillos simbioticos
+            if (_symbioticAttachRoot != null && _symbioticAttachRoot.activeInHierarchy)
+            {
+                float t = Time.unscaledTime;
+                float spd = Mathf.Clamp01(CurrentSpeed / 9f);
+                for (int i = 0; i < _symbioticFilaments.Count; i++)
+                {
+                    Transform tf = _symbioticFilaments[i];
+                    if (tf == null || i >= _symbioticBaseRots.Count) continue;
+                    float side = (i % 2 == 0) ? -1f : 1f;
+                    float sway = Mathf.Sin(t * (2.6f + spd * 2.5f) + i * 0.72f) * (8f + spd * 11f);
+                    float nod = Mathf.Cos(t * 2.1f + i * 0.9f) * (5f + spd * 7f);
+                    tf.localRotation = _symbioticBaseRots[i] * Quaternion.Euler(nod, sway * side, sway * 0.45f);
+                }
+            }
+
+            // 2. Alas 3D de Tripo: visibles y plegadas en suelo si Vuelo Secreto esta desbloqueado, desplegadas en vuelo
+            EconomyManager eco = EconomyManager.Instance;
+            bool shouldShowWings = _activeScale >= 3 && eco != null && eco.SecretFlightUnlocked && !IsRespawning;
+            if (!shouldShowWings)
+            {
+                if (_wingsRoot != null && _wingsRoot.activeSelf)
+                {
+                    _wingsRoot.SetActive(false);
+                    if (_leftWingTrail != null) _leftWingTrail.emitting = false;
+                    if (_rightWingTrail != null) _rightWingTrail.emitting = false;
+                }
+                return;
+            }
+
+            EnsureSecretFlightWings();
+            if (_wingsRoot == null) return;
+            if (!_wingsRoot.activeSelf) _wingsRoot.SetActive(true);
+            PositionWingsRootForStage();
+            RefreshWingColorForBranch();
+
+            bool flying = IsAirborneFlight;
+            _wingFold01 = Mathf.MoveTowards(_wingFold01, flying ? 0f : 1f, dt * (flying ? 5.2f : 2.6f));
+            float smoothFold = _wingFold01 * _wingFold01 * (3f - 2f * _wingFold01);
+
+            if (!flying)
+            {
+                _wingFlapPhase += dt * 1.4f;
+                _flightBankRoll = Mathf.Lerp(_flightBankRoll, 0f, 1f - Mathf.Exp(-6f * dt));
+                _flightPitch = Mathf.Lerp(_flightPitch, 0f, 1f - Mathf.Exp(-6f * dt));
+            }
+
+            if (_leftWingPivot != null && _rightWingPivot != null)
+            {
+                bool ascending = IsSecretFlying && CurrentFlightAltitude < 12.2f;
+                float flapAmp = IsSecretFlying ? (ascending ? 28f : 14f) : (_isGlidingDescent ? 5f : 2.2f);
+                float flapCenter = IsSecretFlying ? 11f : (_isGlidingDescent ? 16f : 24f);
+                float flapAng = Mathf.Sin(_wingFlapPhase) * flapAmp + flapCenter;
+
+                // Barrido organico hacia atras en mano izquierda de Unity: -yaw en izquierda, +yaw en derecha
+                float foldYaw = Mathf.Lerp(16f, 62f, smoothFold);
+                float foldPitch = Mathf.Lerp(flying ? 4f : 8f, 16f, smoothFold);
+                float foldRoll = Mathf.Lerp(flapAng, 34f, smoothFold);
+                float wingScaleFold = Mathf.Lerp(1.0f, 0.42f, smoothFold);
+
+                _leftWingPivot.localRotation = Quaternion.Euler(foldPitch, -foldYaw, -foldRoll);
+                _rightWingPivot.localRotation = Quaternion.Euler(foldPitch, foldYaw, foldRoll);
+                _leftWingPivot.localScale = Vector3.one * wingScaleFold;
+                _rightWingPivot.localScale = Vector3.one * wingScaleFold;
+            }
+
+            if (_leftWingTrail != null) _leftWingTrail.emitting = flying;
+            if (_rightWingTrail != null) _rightWingTrail.emitting = flying;
+
+            // Actualizar flex de vertices y color de venas en BioWingFlex.shader por MaterialPropertyBlock
+            if (_usingTripoWings && _wingMpb != null && (_leftWingMr != null || _rightWingMr != null))
+            {
+                bool ascending = IsSecretFlying && CurrentFlightAltitude < 12.2f;
+                float flexAmt = IsSecretFlying ? (ascending ? 0.16f : 0.085f) : (_isGlidingDescent ? 0.03f : 0.0f);
+                float flutter = flying ? (IsSecretFlying ? 0.55f : 0.90f) : 0.05f;
+                float sweep = Mathf.Lerp(flying ? 0.08f : 0.35f, 0.85f, smoothFold);
+                Color branchCol = GetWingBranchColor(eco);
+                float pulse = flying ? (ascending ? 2.35f : 2.05f) : 1.45f;
+
+                _wingMpb.Clear();
+                _wingMpb.SetFloat("_FlexAmount", flexAmt);
+                _wingMpb.SetFloat("_FlapPhase", _wingFlapPhase);
+                _wingMpb.SetFloat("_GlideFlutter", flutter);
+                _wingMpb.SetFloat("_SweepBack", sweep);
+                _wingMpb.SetColor("_VeinTint", branchCol);
+                _wingMpb.SetFloat("_VeinPulse", pulse);
+                if (_leftWingMr != null) _leftWingMr.SetPropertyBlock(_wingMpb);
+                if (_rightWingMr != null) _rightWingMr.SetPropertyBlock(_wingMpb);
+            }
+        }
+
+        private Color GetWingBranchColor(EconomyManager eco)
+        {
+            return GetUnifiedPathwayColor(ResolveEffectiveVisualPathway(eco));
+        }
+
+        private void EnsureSecretFlightWings()
+        {
+            if (_wingsRoot != null || visualRoot == null) return;
+            _wingsRoot = new GameObject("__SecretFlightWings");
+            _wingsRoot.transform.SetParent(visualRoot, false);
+            PositionWingsRootForStage();
+
+            _wingMpb = new MaterialPropertyBlock();
+            Era3AssetRegistry reg = Era3AssetRegistry.Load();
+            Mesh tripoMesh = null;
+            Material tripoMat = null;
+            if (reg != null && reg.propSovereignWing != null)
+            {
+                var srcMf = reg.propSovereignWing.GetComponentInChildren<MeshFilter>(true);
+                var srcMr = reg.propSovereignWing.GetComponentInChildren<MeshRenderer>(true);
+                if (srcMf != null) tripoMesh = srcMf.sharedMesh;
+                if (srcMr != null) tripoMat = srcMr.sharedMaterial;
+            }
+
+            Shader flexSh = Shader.Find("Primordia/BioWingFlex");
+            if (tripoMesh != null && flexSh != null)
+            {
+                _usingTripoWings = true;
+                _wingFlexMat = new Material(flexSh) { enableInstancing = true };
+                if (tripoMat != null)
+                {
+                    if (tripoMat.HasProperty("_BaseMap")) _wingFlexMat.SetTexture("_BaseMap", tripoMat.GetTexture("_BaseMap"));
+                    if (tripoMat.HasProperty("_BumpMap")) _wingFlexMat.SetTexture("_BumpMap", tripoMat.GetTexture("_BumpMap"));
+                    if (tripoMat.HasProperty("_MetallicGlossMap")) _wingFlexMat.SetTexture("_MetallicGlossMap", tripoMat.GetTexture("_MetallicGlossMap"));
+                    if (tripoMat.HasProperty("_EmissionMap")) _wingFlexMat.SetTexture("_EmissionMap", tripoMat.GetTexture("_EmissionMap"));
+                }
+                // Coordenadas medidas en el FBX de Tripo: articulacion gruesa en (+0.48, 0, 0.27), punta fina en (-0.48, 0, 0.51)
+                // Borde de ataque acorazado en +Z (cabeza), lobulo secundario en -Z (cola), cara dorsal en +Y
+                _wingFlexMat.SetVector("_WingRootPosOS", new Vector4(0.48f, 0.0f, 0.267f, 1.0f / 0.96f));
+                _wingFlexMat.SetVector("_WingAxisOS", new Vector4(-1f, 0f, 0f, 0f));
+                _wingFlexMat.SetVector("_WingUpOS", new Vector4(0f, 1f, 0f, 0f));
+                _wingFlexMat.SetVector("_WingChordOS", new Vector4(0f, 0f, -1f, 0f));
+                _wingFlexMat.SetColor("_EmissionColor", Color.white);
+
+                const float wingScale = 1.24f;
+                _leftWingPivot = BuildTripoWing("LeftWing", -1f, tripoMesh, wingScale, out _leftWingMr, out _leftWingTrail);
+                _rightWingPivot = BuildTripoWing("RightWing", 1f, tripoMesh, wingScale, out _rightWingMr, out _rightWingTrail);
+            }
+            else
+            {
+                _usingTripoWings = false;
+                Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                _wingRibMat = new Material(litSh) { enableInstancing = true };
+                _wingRibMat.SetColor("_BaseColor", new Color(0.14f, 0.16f, 0.18f, 1f));
+                _wingMembraneTex = CreateWingMembraneTexture(64);
+                Shader unlitSh = Shader.Find("Universal Render Pipeline/Unlit") ?? litSh;
+                _wingMembraneMat = new Material(unlitSh) { enableInstancing = true };
+                _wingMembraneMat.SetTexture("_BaseMap", _wingMembraneTex);
+                _wingMembraneMat.SetColor("_BaseColor", new Color(0.24f, 0.90f, 0.86f, 0.90f));
+                _wingMembraneMat.SetFloat("_Surface", 1f);
+                _wingMembraneMat.SetOverrideTag("RenderType", "Transparent");
+                _wingMembraneMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                _wingMembraneMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                _wingMembraneMat.SetInt("_ZWrite", 0);
+                _wingMembraneMat.SetInt("_Cull", (int)CullMode.Off);
+                _wingMembraneMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _wingMembraneMat.renderQueue = 3015;
+                _wingMembraneMeshL = BuildWingMembraneMesh(-1f);
+                _wingMembraneMeshR = BuildWingMembraneMesh(1f);
+                _leftWingPivot = BuildSingleWing("LeftWing", -1f, _wingMembraneMeshL);
+                _rightWingPivot = BuildSingleWing("RightWing", 1f, _wingMembraneMeshR);
+            }
+
+            _wingsRoot.SetActive(false);
+        }
+
+        private Transform BuildTripoWing(string name, float side, Mesh mesh, float wingScale, out MeshRenderer mr, out TrailRenderer trail)
+        {
+            var pivot = new GameObject(name).transform;
+            pivot.SetParent(_wingsRoot.transform, false);
+            pivot.localPosition = new Vector3(side * 0.21f, 0f, 0f);
+
+            var meshGo = new GameObject("TripoWingMesh");
+            meshGo.transform.SetParent(pivot, false);
+            // Sin giro Y=180: borde de ataque acorazado (+Z) apunta a la CABEZA (+Z), lobulo menor (0) a la COLA (-Z), dorsal (+Y) arriba
+            meshGo.transform.localRotation = Quaternion.identity;
+            meshGo.transform.localScale = new Vector3(-side * wingScale, wingScale, wingScale);
+            meshGo.transform.localPosition = new Vector3(side * 0.48f * wingScale, 0f, -0.267f * wingScale);
+
+            meshGo.AddComponent<MeshFilter>().sharedMesh = mesh;
+            mr = meshGo.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = _wingFlexMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = true;
+
+            // Estela fina aditiva en la punta alar sincronizada con el color de la via
+            if (_wingTrailMat == null)
+            {
+                Shader trSh = Shader.Find("Universal Render Pipeline/Unlit");
+                _wingTrailMat = new Material(trSh) { enableInstancing = true };
+                _wingTrailMat.SetColor("_BaseColor", Color.white);
+                _wingTrailMat.SetFloat("_Surface", 1f);
+                _wingTrailMat.SetOverrideTag("RenderType", "Transparent");
+                _wingTrailMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                _wingTrailMat.SetInt("_DstBlend", (int)BlendMode.One);
+                _wingTrailMat.SetInt("_ZWrite", 0);
+                _wingTrailMat.SetInt("_Cull", (int)CullMode.Off);
+                _wingTrailMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _wingTrailMat.renderQueue = 3022;
+            }
+            var tipGo = new GameObject("WingtipTrail");
+            tipGo.transform.SetParent(pivot, false);
+            tipGo.transform.localPosition = new Vector3(side * 0.96f * wingScale, 0f, 0.24f * wingScale);
+            trail = tipGo.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = _wingTrailMat;
+            trail.time = 0.28f;
+            trail.minVertexDistance = 0.06f;
+            trail.startWidth = 0.065f;
+            trail.endWidth = 0.0f;
+            ApplyTrailBranchGradient(trail, GetUnifiedPathwayColor(ResolveEffectiveVisualPathway(EconomyManager.Instance)));
+            trail.shadowCastingMode = ShadowCastingMode.Off;
+            trail.receiveShadows = false;
+            trail.emitting = false;
+            return pivot;
+        }
+
+        private static void ApplyTrailBranchGradient(TrailRenderer trail, Color branchCol)
+        {
+            if (trail == null) return;
+            var tGrad = new Gradient();
+            tGrad.SetKeys(
+                new[] { new GradientColorKey(branchCol, 0f), new GradientColorKey(branchCol * 0.7f, 1f) },
+                new[] { new GradientAlphaKey(0.78f, 0f), new GradientAlphaKey(0.0f, 1f) });
+            trail.colorGradient = tGrad;
+        }
+
+        private Transform BuildSingleWing(string name, float side, Mesh membraneMesh)
+        {
+            var pivot = new GameObject(name).transform;
+            pivot.SetParent(_wingsRoot.transform, false);
+            pivot.localPosition = new Vector3(side * 0.24f, 0f, 0f);
+
+            var memGo = new GameObject("Membrane");
+            memGo.transform.SetParent(pivot, false);
+            memGo.AddComponent<MeshFilter>().sharedMesh = membraneMesh;
+            var memMr = memGo.AddComponent<MeshRenderer>();
+            memMr.sharedMaterial = _wingMembraneMat;
+            memMr.shadowCastingMode = ShadowCastingMode.Off;
+            memMr.receiveShadows = false;
+
+            // 3 nervaduras bio-metalicas finas (0 colliders, 0 sombras)
+            Vector3[] ribDirs = { new Vector3(side * 2.15f, 0.14f, 0.42f), new Vector3(side * 1.85f, 0.04f, -0.25f), new Vector3(side * 1.15f, -0.06f, -0.78f) };
+            for (int r = 0; r < ribDirs.Length; r++)
+            {
+                var rib = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                rib.name = $"Rib_{r}";
+                Destroy(rib.GetComponent<Collider>());
+                rib.transform.SetParent(pivot, false);
+                rib.transform.localPosition = ribDirs[r] * 0.5f;
+                rib.transform.localRotation = Quaternion.FromToRotation(Vector3.right, ribDirs[r].normalized);
+                rib.transform.localScale = new Vector3(ribDirs[r].magnitude, 0.038f, 0.048f);
+                var rmr = rib.GetComponent<MeshRenderer>();
+                rmr.sharedMaterial = _wingRibMat;
+                rmr.shadowCastingMode = ShadowCastingMode.Off;
+                rmr.receiveShadows = false;
+            }
+            return pivot;
+        }
+
+        private static Texture2D CreateWingMembraneTexture(int sz)
+        {
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            for (int y = 0; y < sz; y++)
+            {
+                float v = y / (float)(sz - 1); // 0 borde trasero -> 1 borde de ataque
+                for (int x = 0; x < sz; x++)
+                {
+                    float u = x / (float)(sz - 1); // 0 raiz -> 1 punta
+                    // Interior vitreo translucido
+                    float alpha = Mathf.Lerp(0.14f, 0.36f, v) * Mathf.Lerp(1.0f, 0.72f, u * u);
+                    float brightness = Mathf.Lerp(0.62f, 0.98f, v);
+
+                    // Nervaduras radiales luminosas y sutiles
+                    float veinPhase = Mathf.Abs(Mathf.Sin((v * 3.8f + u * 0.85f) * Mathf.PI));
+                    float vein = Mathf.SmoothStep(0.96f, 0.84f, veinPhase) * (1f - u * 0.25f);
+                    alpha = Mathf.Max(alpha, vein * 0.72f);
+                    brightness = Mathf.Lerp(brightness, 1.15f, vein * 0.55f);
+
+                    // Borde de ataque y punta mas definidos
+                    float leadEdge = Mathf.SmoothStep(0.84f, 0.98f, v);
+                    float tipEdge = Mathf.SmoothStep(0.82f, 0.99f, u);
+                    float rim = Mathf.Max(leadEdge, tipEdge * 0.88f);
+                    alpha = Mathf.Max(alpha, rim * 0.82f);
+                    brightness = Mathf.Lerp(brightness, 1.22f, rim * 0.6f);
+
+                    // Borde trasero suavemente difuminado
+                    alpha *= Mathf.SmoothStep(0.0f, 0.16f, v);
+                    tex.SetPixel(x, y, new Color(brightness, brightness, brightness, Mathf.Clamp01(alpha)));
+                }
+            }
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        private static Mesh BuildWingMembraneMesh(float side)
+        {
+            var verts = new Vector3[]
+            {
+                new Vector3(0f, 0f, 0.22f),
+                new Vector3(side * 0.95f, 0.08f, 0.44f),
+                new Vector3(side * 2.25f, 0.16f, 0.46f),
+                new Vector3(side * 1.92f, 0.04f, -0.26f),
+                new Vector3(side * 1.22f, -0.06f, -0.82f),
+                new Vector3(side * 0.52f, -0.04f, -0.58f),
+                new Vector3(0f, 0f, -0.34f)
+            };
+            var uvs = new Vector2[]
+            {
+                new Vector2(0.00f, 0.95f),
+                new Vector2(0.42f, 0.98f),
+                new Vector2(1.00f, 0.96f),
+                new Vector2(0.86f, 0.42f),
+                new Vector2(0.55f, 0.04f),
+                new Vector2(0.24f, 0.14f),
+                new Vector2(0.00f, 0.24f)
+            };
+            int[] tris = side > 0f
+                ? new[] { 0, 1, 6, 1, 5, 6, 1, 3, 5, 1, 2, 3, 3, 4, 5 }
+                : new[] { 0, 6, 1, 1, 6, 5, 1, 5, 3, 1, 3, 2, 3, 5, 4 };
+            var mesh = new Mesh { name = side > 0f ? "Mesh_SecretWing_R" : "Mesh_SecretWing_L" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private void RefreshWingColorForBranch()
+        {
+            EconomyManager eco = EconomyManager.Instance;
+            Color c = GetWingBranchColor(eco);
+            if (_wingTrailMat != null)
+                _wingTrailMat.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.65f));
+            ApplyTrailBranchGradient(_leftWingTrail, c);
+            ApplyTrailBranchGradient(_rightWingTrail, c);
+            if (_wingMembraneMat != null)
+                _wingMembraneMat.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.90f));
         }
 
         public bool TriggerAmphibiousLeap()
@@ -2643,13 +3389,22 @@ namespace Primordia.Player
             dir.Normalize();
 
             Vector3 endPos = transform.position + dir * dist;
-            float hardHorizon = lethalRadius + 16.0f;
-            Vector2 xz = new Vector2(endPos.x, endPos.z);
-            if (xz.magnitude > hardHorizon)
+            if (_activeScale >= 3 && Scale3ChunkManager.Instance != null)
             {
-                xz = xz.normalized * hardHorizon;
-                endPos.x = xz.x;
-                endPos.z = xz.y;
+                float leapLim = Scale3ChunkManager.PlayableHalfExtent - 1.5f;
+                endPos.x = Mathf.Clamp(endPos.x, -leapLim, leapLim);
+                endPos.z = Mathf.Clamp(endPos.z, -leapLim, leapLim);
+            }
+            else
+            {
+                float hardHorizon = lethalRadius + 16.0f;
+                Vector2 xz = new Vector2(endPos.x, endPos.z);
+                if (xz.magnitude > hardHorizon)
+                {
+                    xz = xz.normalized * hardHorizon;
+                    endPos.x = xz.x;
+                    endPos.z = xz.y;
+                }
             }
             endPos.y = GroundYAt(endPos);
 
@@ -2696,12 +3451,21 @@ namespace Primordia.Player
             awayDir.Normalize();
             float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 39.0f;
             Vector3 target = transform.position + awayDir * 6.5f;
-            Vector2 xz = new Vector2(target.x, target.z);
-            if (xz.magnitude > lethalRadius + 10f)
+            if (_activeScale >= 3 && Scale3ChunkManager.Instance != null)
             {
-                xz = xz.normalized * (lethalRadius + 10f);
-                target.x = xz.x;
-                target.z = xz.y;
+                float leapLim = Scale3ChunkManager.PlayableHalfExtent - 1.5f;
+                target.x = Mathf.Clamp(target.x, -leapLim, leapLim);
+                target.z = Mathf.Clamp(target.z, -leapLim, leapLim);
+            }
+            else
+            {
+                Vector2 xz = new Vector2(target.x, target.z);
+                if (xz.magnitude > lethalRadius + 10f)
+                {
+                    xz = xz.normalized * (lethalRadius + 10f);
+                    target.x = xz.x;
+                    target.z = xz.y;
+                }
             }
             target.y = GroundYAt(target);
             _isPerchedOnCap = false;
@@ -2715,7 +3479,7 @@ namespace Primordia.Player
 
         private void TriggerSeismicLanding(Vector3 rawLandPos)
         {
-            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.62f);
+            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.72f);
             float capTopY = 0f;
             bool landedOnCap = _activeScale >= 3 && Scale3MycorrhizalRig.Instance != null
                 && Scale3MycorrhizalRig.Instance.TryGetMushroomCapAt(new Vector2(rawLandPos.x, rawLandPos.z), out capTopY, out _);
@@ -2729,6 +3493,7 @@ namespace Primordia.Player
             else
             {
                 _isPerchedOnCap = false;
+                ResolveSolidObstacles(ref rawLandPos, playerRadius);
                 ResolveSolidObstacles(ref rawLandPos, playerRadius);
                 rawLandPos.y = GroundYAt(rawLandPos);
             }
@@ -3338,39 +4103,40 @@ namespace Primordia.Player
             Color branchCol = GetBranchBaseColor(branch, Time.unscaledTime);
             float echoWave = _dnaEchoTimer > 0f ? Mathf.Sin((_dnaEchoTimer / 0.75f) * Mathf.PI) : 0f;
 
-            // Era III PBR: modular exclusivamente _EmissionColor por MaterialPropertyBlock (sin .material ni romper GPU Instancing)
+            // Era III PBR: recolor dinamico por luminancia monocroma (cero contaminacion cian en Ambar/Verde)
             if (_activeScale >= 3 && IsEra3FormPbr(stage))
             {
+                RefreshVisualAssimilationAttachments(stage);
                 if (_branchEmissionMpb == null) _branchEmissionMpb = new MaterialPropertyBlock();
+                EvolutionBranch eff = ResolveEffectiveVisualPathway(eco);
+                Color pathCol = GetUnifiedPathwayColor(eff);
+                Color targetCol = echoWave > 0.001f
+                    ? Color.Lerp(pathCol, _dnaEchoColor, echoWave * 0.55f)
+                    : pathCol;
+                float hdrGain = 2.05f + 0.45f * echoWave;
+                Color hdrEmission = new Color(targetCol.r * hdrGain, targetCol.g * hdrGain, targetCol.b * hdrGain, 1f);
+                LastAppliedEra3BranchEmissionDebug = hdrEmission;
+
                 Renderer[] pbrRends = activeForm.GetComponentsInChildren<Renderer>(true);
-                if (branch != EvolutionBranch.None || echoWave > 0.001f)
+                for (int i = 0; i < pbrRends.Length; i++)
                 {
-                    Color targetCol = branch != EvolutionBranch.None
-                        ? Color.Lerp(branchCol, _dnaEchoColor, echoWave * 0.65f)
-                        : _dnaEchoColor;
-                    // HDR limpio en [1.9, 2.9] sin quemar la quitina PBR
-                    float hdrGain = Mathf.Min(2.88f, 2.40f + 0.45f * echoWave);
-                    Color hdrEmission = new Color(targetCol.r * hdrGain, targetCol.g * hdrGain, targetCol.b * hdrGain, 1f);
-                    LastAppliedEra3BranchEmissionDebug = hdrEmission;
-                    for (int i = 0; i < pbrRends.Length; i++)
+                    Renderer r = pbrRends[i];
+                    if (r == null || r.sharedMaterial == null) continue;
+                    _branchEmissionMpb.Clear();
+                    if (r.sharedMaterial.HasProperty("_PathwayGlowColor"))
                     {
-                        Renderer r = pbrRends[i];
-                        if (r == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty("_EmissionColor")) continue;
-                        _branchEmissionMpb.Clear();
+                        _branchEmissionMpb.SetColor("_PathwayGlowColor", targetCol);
+                        _branchEmissionMpb.SetFloat("_PathwayGlowGain", hdrGain);
+                    }
+                    else if (r.sharedMaterial.HasProperty("_EmissionColor"))
+                    {
                         _branchEmissionMpb.SetColor("_EmissionColor", hdrEmission);
-                        r.SetPropertyBlock(_branchEmissionMpb);
                     }
-                }
-                else
-                {
-                    LastAppliedEra3BranchEmissionDebug = Color.black;
-                    for (int i = 0; i < pbrRends.Length; i++)
-                    {
-                        if (pbrRends[i] != null) pbrRends[i].SetPropertyBlock(null);
-                    }
+                    r.SetPropertyBlock(_branchEmissionMpb);
                 }
                 return;
             }
+            if (_assimRigRoot != null) _assimRigRoot.gameObject.SetActive(false);
 
             MeshRenderer[] renderers = activeForm.GetComponentsInChildren<MeshRenderer>(true);
             for (int i = 0; i < renderers.Length; i++)
@@ -3403,6 +4169,431 @@ namespace Primordia.Player
                 _accentMpb.SetFloat("_InstanceBoost", boost);
                 r.SetPropertyBlock(_accentMpb);
             }
+        }
+
+        public void ForceRefreshAssimilationVisuals()
+        {
+            int stage = ActiveEra3StageDebug;
+            RefreshVisualAssimilationAttachments(stage);
+            ApplyActiveFormRuntimeTints(stage);
+            RefreshWingColorForBranch();
+        }
+
+        private void EnsureVisualAssimilationRig()
+        {
+            if (_assimRigRoot != null || visualRoot == null) return;
+            _assimRigRoot = new GameObject("__VisualAssimilationRig").transform;
+            _assimRigRoot.SetParent(visualRoot, false);
+            _assimRigRoot.localPosition = Vector3.zero;
+            _assimRigRoot.localRotation = Quaternion.identity;
+
+            Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            Shader ptSh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            _assimMpb = new MaterialPropertyBlock();
+
+            _matMetalDark = new Material(litSh) { enableInstancing = true };
+            _matMetalDark.SetColor("_BaseColor", new Color(0.18f, 0.16f, 0.14f, 1f));
+            if (_matMetalDark.HasProperty("_Metallic")) _matMetalDark.SetFloat("_Metallic", 0.84f);
+            if (_matMetalDark.HasProperty("_Smoothness")) _matMetalDark.SetFloat("_Smoothness", 0.38f);
+
+            Color bioCol = GetUnifiedPathwayColor(EvolutionBranch.TechRadioactive);
+            _matAcidConduit = new Material(litSh) { enableInstancing = true };
+            _matAcidConduit.SetColor("_BaseColor", bioCol * 0.65f);
+            _matAcidConduit.EnableKeyword("_EMISSION");
+            _matAcidConduit.SetColor("_EmissionColor", bioCol * 1.12f);
+
+            Color seiCol = GetUnifiedPathwayColor(EvolutionBranch.Seismic);
+            _matSeismicChitin = new Material(litSh) { enableInstancing = true };
+            _matSeismicChitin.SetColor("_BaseColor", seiCol * 0.85f);
+            if (_matSeismicChitin.HasProperty("_Metallic")) _matSeismicChitin.SetFloat("_Metallic", 0.25f);
+            if (_matSeismicChitin.HasProperty("_Smoothness")) _matSeismicChitin.SetFloat("_Smoothness", 0.48f);
+            _matSeismicChitin.EnableKeyword("_EMISSION");
+            _matSeismicChitin.SetColor("_EmissionColor", seiCol * 1.45f);
+
+            _matSeismicObsidian = new Material(litSh) { enableInstancing = true };
+            _matSeismicObsidian.SetColor("_BaseColor", new Color(0.12f, 0.095f, 0.088f, 1f));
+            if (_matSeismicObsidian.HasProperty("_Metallic")) _matSeismicObsidian.SetFloat("_Metallic", 0.50f);
+            if (_matSeismicObsidian.HasProperty("_Smoothness")) _matSeismicObsidian.SetFloat("_Smoothness", 0.44f);
+
+            Color symCol = GetUnifiedPathwayColor(EvolutionBranch.Symbiotic);
+            _matSymbioticGlow = new Material(litSh) { enableInstancing = true };
+            _matSymbioticGlow.SetColor("_BaseColor", symCol * 0.82f);
+            _matSymbioticGlow.EnableKeyword("_EMISSION");
+            _matSymbioticGlow.SetColor("_EmissionColor", symCol * 1.30f);
+
+            _matSymbioticCapTop = new Material(litSh) { enableInstancing = true };
+            _matSymbioticCapTop.SetColor("_BaseColor", new Color(0.03f, 0.16f, 0.15f, 1f));
+            if (_matSymbioticCapTop.HasProperty("_Smoothness")) _matSymbioticCapTop.SetFloat("_Smoothness", 0.62f);
+            _matSymbioticCapTop.EnableKeyword("_EMISSION");
+            _matSymbioticCapTop.SetColor("_EmissionColor", new Color(0.04f, 0.28f, 0.24f, 1f) * 0.35f);
+
+            _assimParticleTex = CreateSoftContactShadowTexture(32);
+            _assimParticleMat = new Material(ptSh) { enableInstancing = true };
+            _assimParticleMat.SetTexture("_BaseMap", _assimParticleTex);
+            _assimParticleMat.SetFloat("_Surface", 1f);
+            _assimParticleMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            _assimParticleMat.SetInt("_DstBlend", (int)BlendMode.One);
+            _assimParticleMat.SetInt("_ZWrite", 0);
+            _assimParticleMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _assimParticleMat.renderQueue = 3020;
+
+            _assimProceduralMeshes.Clear();
+            Mesh capMesh = CreateBioMushroomCapMesh(); _assimProceduralMeshes.Add(capMesh);
+            Mesh tendrilMesh = CreateCurvedTendrilMesh(); _assimProceduralMeshes.Add(tendrilMesh);
+            Mesh finMesh = CreateTectonicFinMesh(); _assimProceduralMeshes.Add(finMesh);
+            Mesh pauldronMesh = CreateArmoredPauldronMesh(); _assimProceduralMeshes.Add(pauldronMesh);
+            Mesh ribMesh = CreateCurvedExoskelRibMesh(); _assimProceduralMeshes.Add(ribMesh);
+
+            GameObject MakeMeshPart(Transform parent, Mesh mesh, string name, Vector3 lp, Vector3 le, Vector3 ls, Material mat)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = lp;
+                go.transform.localEulerAngles = le;
+                go.transform.localScale = ls;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = true;
+                return go;
+            }
+
+            GameObject MakePrim(Transform parent, PrimitiveType type, string name, Vector3 lp, Vector3 le, Vector3 ls, Material mat)
+            {
+                var p = GameObject.CreatePrimitive(type);
+                p.name = name;
+                Destroy(p.GetComponent<Collider>());
+                p.transform.SetParent(parent, false);
+                p.transform.localPosition = lp;
+                p.transform.localEulerAngles = le;
+                p.transform.localScale = ls;
+                var mr = p.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = true;
+                return p;
+            }
+
+            void AttachSubtleParticles(Transform parent, Color colA, Color colB, int maxPt, float rate, float speedY)
+            {
+                var psGo = new GameObject("AuraParticles");
+                psGo.transform.SetParent(parent, false);
+                psGo.transform.localPosition = new Vector3(0f, 0.08f, -0.05f);
+                var ps = psGo.AddComponent<ParticleSystem>();
+                var main = ps.main;
+                main.loop = true;
+                main.playOnAwake = true;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = maxPt;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.4f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(speedY * 0.6f, speedY);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.17f);
+                main.startColor = new ParticleSystem.MinMaxGradient(colA, colB);
+                var em = ps.emission;
+                em.enabled = true;
+                em.rateOverTime = rate;
+                var sh = ps.shape;
+                sh.enabled = true;
+                sh.shapeType = ParticleSystemShapeType.Sphere;
+                sh.radius = 0.42f;
+                var colLife = ps.colorOverLifetime;
+                colLife.enabled = true;
+                var g = new Gradient();
+                g.SetKeys(
+                    new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.75f, 0.25f), new GradientAlphaKey(0f, 1f) });
+                colLife.color = g;
+                var pr = psGo.GetComponent<ParticleSystemRenderer>();
+                if (pr != null) { pr.shadowCastingMode = ShadowCastingMode.Off; pr.receiveShadows = false; pr.sharedMaterial = _assimParticleMat; }
+            }
+
+            // 1. VÍA SIMBIÓTICA — Corona fungica baja ceñida al dorso medio/trasero (cabeza 100% limpia) + 5 zarcillos finos fluyendo hacia atras
+            _symbioticAttachRoot = new GameObject("Attach_Symbiotic");
+            _symbioticAttachRoot.transform.SetParent(_assimRigRoot, false);
+            Vector3[] capPos = {
+                new Vector3( 0.00f,  0.07f,  0.04f),
+                new Vector3(-0.14f,  0.03f, -0.02f),
+                new Vector3( 0.15f,  0.04f, -0.06f),
+                new Vector3(-0.11f,  0.00f, -0.20f),
+                new Vector3( 0.12f,  0.00f, -0.22f),
+                new Vector3( 0.00f,  0.05f, -0.14f)
+            };
+            float[] capScales = { 0.145f, 0.125f, 0.135f, 0.105f, 0.115f, 0.155f };
+            Vector3[] capRot = {
+                new Vector3(-6, 8, 0), new Vector3(-6, -18, 22), new Vector3(-8, 20, -24),
+                new Vector3(-12, -26, 18), new Vector3(-12, 24, -18), new Vector3(-8, -6, 4)
+            };
+            for (int i = 0; i < capPos.Length; i++)
+            {
+                float s = capScales[i];
+                MakeMeshPart(_symbioticAttachRoot.transform, capMesh, $"SymCap_{i}", capPos[i], capRot[i], new Vector3(s, s * 0.56f, s), _matSymbioticCapTop);
+                MakePrim(_symbioticAttachRoot.transform, PrimitiveType.Sphere, $"SymGill_{i}",
+                    capPos[i] + new Vector3(0f, -0.012f, 0f), capRot[i], new Vector3(s * 0.80f, s * 0.14f, s * 0.80f), _matSymbioticGlow);
+            }
+            _symbioticFilaments.Clear();
+            _symbioticBaseRots.Clear();
+            Vector3[] tPos = {
+                new Vector3(-0.08f, 0.02f, -0.18f),
+                new Vector3( 0.08f, 0.02f, -0.18f),
+                new Vector3(-0.14f, -0.01f, -0.26f),
+                new Vector3( 0.14f, -0.01f, -0.26f),
+                new Vector3( 0.00f, 0.03f, -0.24f)
+            };
+            Vector3[] tRot = {
+                new Vector3(-10f, -14f,  6f),
+                new Vector3(-10f,  14f, -6f),
+                new Vector3(-14f, -26f, 10f),
+                new Vector3(-14f,  26f,-10f),
+                new Vector3( -8f,   0f,  0f)
+            };
+            float[] tLen = { 0.50f, 0.50f, 0.62f, 0.62f, 0.56f };
+            for (int i = 0; i < tPos.Length; i++)
+            {
+                var tGo = MakeMeshPart(_symbioticAttachRoot.transform, tendrilMesh, $"SymTendril_{i}",
+                    tPos[i], tRot[i], new Vector3(0.024f, 0.024f, tLen[i]), _matSymbioticGlow);
+                _symbioticFilaments.Add(tGo.transform);
+                _symbioticBaseRots.Add(tGo.transform.localRotation);
+            }
+            AttachSubtleParticles(_symbioticAttachRoot.transform, symCol * new Color(1, 1, 1, 0.42f), symCol * new Color(0.6f, 0.9f, 0.8f, 0.28f), 10, 4.0f, 0.36f);
+
+            // 2. VÍA SÍSMICA — Coraza de obsidiana/basalto ceñida y alargada (cero anillos tipo boton) + grietas finas ambar + 6 crestas dorsales bajas
+            _seismicAttachRoot = new GameObject("Attach_Seismic");
+            _seismicAttachRoot.transform.SetParent(_assimRigRoot, false);
+            for (int s = 0; s < 2; s++)
+            {
+                float side = s == 0 ? -1f : 1f;
+                // Placas escapulares alargadas y angulares abrazando el torso
+                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisPauldronFront_{s}",
+                    new Vector3(side * 0.165f, -0.025f, 0.10f), new Vector3(82f, side * -14f, side * -28f), new Vector3(0.085f, 0.19f, 0.14f), _matSeismicObsidian);
+                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisSeamFront_{s}",
+                    new Vector3(side * 0.175f, 0.005f, 0.10f), new Vector3(82f, side * -14f, side * -28f), new Vector3(0.024f, 0.16f, 0.028f), _matSeismicChitin);
+                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisFlankPlate_{s}",
+                    new Vector3(side * 0.15f, -0.055f, -0.14f), new Vector3(92f, side * 12f, side * -28f), new Vector3(0.072f, 0.16f, 0.12f), _matSeismicObsidian);
+                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisSeamFlank_{s}",
+                    new Vector3(side * 0.16f, -0.028f, -0.14f), new Vector3(92f, side * 12f, side * -28f), new Vector3(0.022f, 0.13f, 0.026f), _matSeismicChitin);
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                float t = i / 5f;
+                float z = Mathf.Lerp(0.22f, -0.40f, t);
+                float y = Mathf.Lerp(0.03f, -0.09f, t);
+                float h = (i == 1 || i == 2) ? 0.17f : ((i == 0 || i == 3) ? 0.145f : 0.115f);
+                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Sphere, $"TectonicFin_{i}",
+                    new Vector3(0f, y, z), new Vector3(-46f, 0f, 0f), new Vector3(0.048f, h, 0.19f), _matSeismicObsidian);
+                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Sphere, $"TectonicRidge_{i}",
+                    new Vector3(0f, y + h * 0.14f, z - 0.02f), new Vector3(-46f, 0f, 0f), new Vector3(0.020f, h * 0.65f, 0.14f), _matSeismicChitin);
+            }
+            AttachSubtleParticles(_seismicAttachRoot.transform, seiCol * new Color(1, 1, 1, 0.42f), new Color(0.75f, 0.36f, 0.10f, 0.28f), 8, 3.2f, 0.28f);
+
+            // 3. VÍA BIOMECÁNICA — Exoesqueleto dorsal esbelto de acero oscuro + 2 capsulas verde-acido PARALELAS a la columna (cero ladrillos)
+            _biomechAttachRoot = new GameObject("Attach_Biomech");
+            _biomechAttachRoot.transform.SetParent(_assimRigRoot, false);
+            for (int i = 0; i < 3; i++)
+            {
+                float t = i / 2f;
+                float z = Mathf.Lerp(0.16f, -0.18f, t);
+                float y = Mathf.Lerp(-0.01f, -0.05f, t);
+                float sc = Mathf.Lerp(0.22f, 0.17f, t);
+                MakeMeshPart(_biomechAttachRoot.transform, ribMesh, $"BioRibArch_{i}",
+                    new Vector3(0f, y, z), new Vector3(-10f, 0f, 0f), new Vector3(sc, sc * 0.62f, 0.052f), _matMetalDark);
+            }
+            MakePrim(_biomechAttachRoot.transform, PrimitiveType.Capsule, "BioSpineRail",
+                new Vector3(0f, 0.055f, -0.01f), new Vector3(84f, 0f, 0f), new Vector3(0.058f, 0.24f, 0.058f), _matMetalDark);
+            for (int s = 0; s < 2; s++)
+            {
+                float side = s == 0 ? -1f : 1f;
+                // Capsulas esbeltas paralelas a la columna sobre el lomo (no sobresalen como ladrillos)
+                MakePrim(_biomechAttachRoot.transform, PrimitiveType.Capsule, $"BioConduitCore_{s}",
+                    new Vector3(side * 0.145f, 0.02f, -0.04f), new Vector3(88f, side * 3f, 0f), new Vector3(0.048f, 0.16f, 0.048f), _matAcidConduit);
+                MakePrim(_biomechAttachRoot.transform, PrimitiveType.Cylinder, $"BioCollarF_{s}",
+                    new Vector3(side * 0.14f, 0.02f, 0.08f), new Vector3(88f, side * 3f, 0f), new Vector3(0.068f, 0.022f, 0.068f), _matMetalDark);
+                MakePrim(_biomechAttachRoot.transform, PrimitiveType.Cylinder, $"BioCollarB_{s}",
+                    new Vector3(side * 0.15f, 0.015f, -0.16f), new Vector3(88f, side * 3f, 0f), new Vector3(0.068f, 0.022f, 0.068f), _matMetalDark);
+            }
+            AttachSubtleParticles(_biomechAttachRoot.transform, bioCol * new Color(1, 1, 1, 0.44f), new Color(0.24f, 0.85f, 0.16f, 0.24f), 8, 3.8f, 0.48f);
+
+            _biomechAttachRoot.SetActive(false);
+            _seismicAttachRoot.SetActive(false);
+            _symbioticAttachRoot.SetActive(false);
+        }
+
+        private static Mesh CreateBioMushroomCapMesh()
+        {
+            const int segs = 12;
+            var verts = new Vector3[segs + 2];
+            var tris = new int[segs * 6];
+            verts[0] = new Vector3(0f, 0.55f, 0f);
+            verts[segs + 1] = new Vector3(0f, 0.02f, 0f);
+            for (int i = 0; i < segs; i++)
+            {
+                float a = (i / (float)segs) * Mathf.PI * 2f;
+                float r = 1.0f + Mathf.Sin(a * 3f) * 0.08f;
+                verts[i + 1] = new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+            }
+            int ti = 0;
+            for (int i = 0; i < segs; i++)
+            {
+                int n = (i + 1) % segs;
+                tris[ti++] = 0; tris[ti++] = n + 1; tris[ti++] = i + 1;
+                tris[ti++] = segs + 1; tris[ti++] = i + 1; tris[ti++] = n + 1;
+            }
+            var m = new Mesh { name = "Mesh_BioMushroomCap" };
+            m.vertices = verts; m.triangles = tris; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        private static Mesh CreateCurvedTendrilMesh()
+        {
+            const int rings = 5, sides = 6;
+            var verts = new Vector3[rings * sides];
+            var tris = new int[(rings - 1) * sides * 6];
+            for (int r = 0; r < rings; r++)
+            {
+                float t = r / (float)(rings - 1);
+                float rad = Mathf.Lerp(1.0f, 0.14f, t);
+                Vector3 c = new Vector3(0f, Mathf.Sin(t * Mathf.PI) * 0.18f, -t);
+                for (int s = 0; s < sides; s++)
+                {
+                    float a = (s / (float)sides) * Mathf.PI * 2f;
+                    verts[r * sides + s] = c + new Vector3(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad, 0f);
+                }
+            }
+            int ti = 0;
+            for (int r = 0; r < rings - 1; r++)
+            {
+                for (int s = 0; s < sides; s++)
+                {
+                    int n = (s + 1) % sides;
+                    int i0 = r * sides + s, i1 = r * sides + n, i2 = (r + 1) * sides + s, i3 = (r + 1) * sides + n;
+                    tris[ti++] = i0; tris[ti++] = i1; tris[ti++] = i2;
+                    tris[ti++] = i1; tris[ti++] = i3; tris[ti++] = i2;
+                }
+            }
+            var m = new Mesh { name = "Mesh_BioTendril" };
+            m.vertices = verts; m.triangles = tris; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        private static Mesh CreateTectonicFinMesh()
+        {
+            var verts = new[]
+            {
+                new Vector3(-0.5f, 0f,  0.5f), new Vector3( 0.5f, 0f,  0.5f),
+                new Vector3( 0.5f, 0f, -0.5f), new Vector3(-0.5f, 0f, -0.5f),
+                new Vector3(-0.14f, 0.72f, 0.12f), new Vector3(0.14f, 0.72f, 0.12f),
+                new Vector3(0f, 1.0f, -0.58f)
+            };
+            var tris = new[]
+            {
+                0, 4, 5, 0, 5, 1,
+                1, 5, 6, 1, 6, 2,
+                0, 3, 6, 0, 6, 4,
+                4, 6, 5,
+                2, 6, 3
+            };
+            var m = new Mesh { name = "Mesh_TectonicFin" };
+            m.vertices = verts; m.triangles = tris; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        private static Mesh CreateArmoredPauldronMesh()
+        {
+            var verts = new[]
+            {
+                new Vector3(-0.5f, -0.2f,  0.5f), new Vector3( 0.55f,  0.15f,  0.42f),
+                new Vector3( 0.65f, -0.05f, -0.35f), new Vector3(-0.45f, -0.25f, -0.50f),
+                new Vector3(-0.20f,  0.55f,  0.22f), new Vector3( 0.32f,  0.48f, -0.18f),
+                new Vector3(-0.10f,  0.38f, -0.45f)
+            };
+            var tris = new[]
+            {
+                0, 4, 1, 1, 4, 5, 1, 5, 2,
+                2, 5, 6, 2, 6, 3, 3, 6, 4,
+                3, 4, 0, 4, 6, 5, 0, 1, 2, 0, 2, 3
+            };
+            var m = new Mesh { name = "Mesh_ArmoredPauldron" };
+            m.vertices = verts; m.triangles = tris; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        private static Mesh CreateCurvedExoskelRibMesh()
+        {
+            const int segs = 8, sides = 6;
+            var verts = new Vector3[(segs + 1) * sides];
+            var tris = new int[segs * sides * 6];
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                float a = Mathf.Lerp(-Mathf.PI * 0.12f, Mathf.PI * 1.12f, t);
+                Vector3 c = new Vector3(Mathf.Cos(a) * 1.0f, Mathf.Sin(a) * 0.85f - 0.15f, 0f);
+                Vector3 n = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                for (int s = 0; s < sides; s++)
+                {
+                    float sa = (s / (float)sides) * Mathf.PI * 2f;
+                    verts[i * sides + s] = c + n * (Mathf.Cos(sa) * 0.14f) + new Vector3(0f, 0f, Mathf.Sin(sa) * 0.50f);
+                }
+            }
+            int ti = 0;
+            for (int i = 0; i < segs; i++)
+            {
+                for (int s = 0; s < sides; s++)
+                {
+                    int n = (s + 1) % sides;
+                    int i0 = i * sides + s, i1 = i * sides + n, i2 = (i + 1) * sides + s, i3 = (i + 1) * sides + n;
+                    tris[ti++] = i0; tris[ti++] = i2; tris[ti++] = i1;
+                    tris[ti++] = i1; tris[ti++] = i2; tris[ti++] = i3;
+                }
+            }
+            var m = new Mesh { name = "Mesh_BioExoskelRib" };
+            m.vertices = verts; m.triangles = tris; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        private void RefreshVisualAssimilationAttachments(int stage)
+        {
+            if (_activeScale < 3)
+            {
+                if (_assimRigRoot != null) _assimRigRoot.gameObject.SetActive(false);
+                ActiveAssimilationVisualDebug = "None";
+                return;
+            }
+            EnsureVisualAssimilationRig();
+            if (_assimRigRoot == null) return;
+
+            EconomyManager eco = EconomyManager.Instance;
+            if (eco == null)
+            {
+                _assimRigRoot.gameObject.SetActive(false);
+                ActiveAssimilationVisualDebug = "None";
+                return;
+            }
+
+            EvolutionBranch effective = ResolveEffectiveVisualPathway(eco);
+
+            // 100% excluyentes para siluetas claras y conmutacion en tiempo real
+            bool showBio = effective == EvolutionBranch.TechRadioactive;
+            bool showSei = effective == EvolutionBranch.Seismic;
+            bool showSym = effective == EvolutionBranch.Symbiotic;
+
+            Vector3 anchorPos;
+            float formScale;
+            if (stage >= 3)      { anchorPos = new Vector3(-0.02f, 0.72f,  0.04f); formScale = 0.96f; }
+            else if (stage == 2) { anchorPos = new Vector3(-0.01f, 0.37f,  0.16f); formScale = 0.70f; }
+            else if (stage == 1) { anchorPos = new Vector3( 0.00f, 0.40f, -0.06f); formScale = 0.56f; }
+            else                 { anchorPos = new Vector3( 0.00f, 0.58f, -0.14f); formScale = 0.52f; }
+            _assimRigRoot.gameObject.SetActive(showBio || showSei || showSym);
+            _assimRigRoot.localPosition = anchorPos;
+            _assimRigRoot.localScale = Vector3.one * formScale;
+
+            if (_biomechAttachRoot != null) _biomechAttachRoot.SetActive(showBio);
+            if (_seismicAttachRoot != null) _seismicAttachRoot.SetActive(showSei);
+            if (_symbioticAttachRoot != null) _symbioticAttachRoot.SetActive(showSym);
+
+            if (showBio) ActiveAssimilationVisualDebug = "Biomech";
+            else if (showSei) ActiveAssimilationVisualDebug = "Seismic";
+            else if (showSym) ActiveAssimilationVisualDebug = "Symbiotic";
+            else ActiveAssimilationVisualDebug = "None";
         }
 
         public static void ResolveChildTint(int scale, int stage, string childName, int idx, out Color tint, out float boost)

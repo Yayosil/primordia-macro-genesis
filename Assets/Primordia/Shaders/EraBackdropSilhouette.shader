@@ -58,6 +58,7 @@ Shader "Primordia/EraBackdropSilhouette"
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS   : TEXCOORD1;
                 float2 uv         : TEXCOORD2;
+                float3 positionOS : TEXCOORD3;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -112,6 +113,7 @@ Shader "Primordia/EraBackdropSilhouette"
 
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 OUT.positionWS = posWS;
+                OUT.positionOS = IN.positionOS.xyz;
                 OUT.positionCS = TransformWorldToHClip(posWS);
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.uv = IN.uv;
@@ -125,11 +127,9 @@ Shader "Primordia/EraBackdropSilhouette"
                 if (_PanoramaMode > 0.5)
                 {
                     // Layer 2: 360-degree enclosing panorama dome framed for orbital camera pitch (36-55 deg)
-                    float angle01 = atan2(IN.positionWS.x, IN.positionWS.z) / (2.0 * PI) + 0.5;
+                    float angle01 = atan2(IN.positionOS.x, IN.positionOS.z) / (2.0 * PI) + 0.5;
                     float repU = angle01 * max(1.0, _PanoramaRepeats);
-                    float u = _UseMirrorU > 0.5 ? (1.0 - abs(frac(repU) * 2.0 - 1.0)) : frac(repU);
-                    float seamSoft = smoothstep(0.0, 0.04, u) * smoothstep(1.0, 0.96, u);
-                    float uBlended = lerp(0.03, u, seamSoft);
+                    float uRaw = frac(repU);
 
                     float texV = saturate((IN.positionWS.y + 6.0) / 72.0);
                     float3 skyGrad = lerp(_FogColor.rgb, _ZenithColor.rgb * 1.28, smoothstep(0.42, 0.92, texV));
@@ -137,7 +137,10 @@ Shader "Primordia/EraBackdropSilhouette"
                     float3 domeCol = skyGrad;
                     if (_HasPanoramaTex > 0.5)
                     {
-                        float3 panoSample = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, float2(uBlended, texV)).rgb;
+                        float3 panoA = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, float2(uRaw, texV)).rgb;
+                        float3 panoB = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, float2(frac(uRaw + 0.5), texV)).rgb;
+                        float seamW = smoothstep(0.08, 0.0, min(uRaw, 1.0 - uRaw));
+                        float3 panoSample = lerp(panoA, panoB, seamW * 0.75);
                         // Compensate ACES filmic curve so mist/horizon band reads clearly without crushing to black
                         float3 panoLifted = panoSample * 2.45 + _FogColor.rgb * 0.55;
                         float bandMask = smoothstep(0.06, 0.24, texV) * smoothstep(0.96, 0.72, texV);
