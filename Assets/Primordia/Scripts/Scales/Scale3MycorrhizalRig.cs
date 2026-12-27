@@ -239,6 +239,17 @@ namespace Primordia.Scales
         public int TotalFootstepDustEmittedDebug { get; private set; }
 
         public const float VeinSpeedBonusRatio = 0.22f;
+        public const float PurifiedSanctuaryRadius = 13.5f;
+        private readonly int[] _motherNodePulseAccum = new int[16];
+        public bool AreMotherNodesInteractiveForCurrentPathway
+        {
+            get
+            {
+                if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex < 3)
+                    return false;
+                return PlayerOrganismController.ResolveEra3Pathway(EconomyManager.Instance) == EvolutionBranch.Symbiotic;
+            }
+        }
         public IReadOnlyList<GiantMushroomCapData> MushroomCaps => mushroomCaps;
 
         public int TotalMotherNodes => motherNodes.Count;
@@ -380,6 +391,7 @@ namespace Primordia.Scales
         public bool TryGetNearbyDormantMotherNode(Vector3 playerPos, float maxDist, out float distMeters)
         {
             distMeters = float.MaxValue;
+            if (!AreMotherNodesInteractiveForCurrentPathway) return false;
             bool found = false;
             float maxSq = maxDist * maxDist;
             for (int i = 0; i < motherNodes.Count; i++)
@@ -1247,13 +1259,71 @@ namespace Primordia.Scales
         {
             for (int i = 0; i < motherNodes.Count; i++)
                 motherNodes[i].awake = false;
+            Array.Clear(_motherNodePulseAccum, 0, _motherNodePulseAccum.Length);
             _networkDiscovered = false;
             IsPlayerOnLitVeinNow = false;
             RefreshVeinVisuals();
         }
 
+        public bool IsPositionInPurifiedSanctuary(Vector3 worldPos, out Vector3 sanctuaryCenter, out float sanctuaryRadius)
+        {
+            sanctuaryCenter = Vector3.zero;
+            sanctuaryRadius = PurifiedSanctuaryRadius;
+            if (!AreMotherNodesInteractiveForCurrentPathway) return false;
+            float rSq = PurifiedSanctuaryRadius * PurifiedSanctuaryRadius;
+            for (int i = 0; i < motherNodes.Count; i++)
+            {
+                MotherNodeData node = motherNodes[i];
+                if (node == null || !node.awake) continue;
+                float dx = worldPos.x - node.position.x;
+                float dz = worldPos.z - node.position.z;
+                if (dx * dx + dz * dz <= rSq)
+                {
+                    sanctuaryCenter = node.position;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool AccelerateNearestMotherNodePurification(Vector3 fromPos)
+        {
+            if (!AreMotherNodesInteractiveForCurrentPathway) return false;
+            int bestIdx = -1;
+            float bestDist = 32f;
+            for (int i = 0; i < motherNodes.Count; i++)
+            {
+                MotherNodeData node = motherNodes[i];
+                if (node == null || node.awake) continue;
+                float d = Vector2.Distance(new Vector2(fromPos.x, fromPos.z), new Vector2(node.position.x, node.position.z));
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx < 0) return false;
+            Vector3 np = motherNodes[bestIdx].position;
+            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                np + Vector3.up * 0.8f, 3.2f,
+                PrimordiaPalette.Hex("#1FE0D4"), PrimordiaPalette.SovereignCrest, 10, 1.8f, 4.5f);
+            if (bestDist <= 16f)
+                return AwakenMotherNode(bestIdx);
+            if (bestIdx < _motherNodePulseAccum.Length)
+            {
+                _motherNodePulseAccum[bestIdx]++;
+                if (_motherNodePulseAccum[bestIdx] >= 2)
+                {
+                    _motherNodePulseAccum[bestIdx] = 0;
+                    return AwakenMotherNode(bestIdx);
+                }
+            }
+            return true;
+        }
+
         public int AwakenNodesInRadius(Vector3 worldPos, float radius)
         {
+            if (!AreMotherNodesInteractiveForCurrentPathway) return 0;
             int count = 0;
             float rSqr = radius * radius;
             for (int i = 0; i < motherNodes.Count; i++)
@@ -1273,6 +1343,7 @@ namespace Primordia.Scales
 
         public bool AwakenMotherNode(int index)
         {
+            if (!AreMotherNodesInteractiveForCurrentPathway) return false;
             if (index < 0 || index >= motherNodes.Count) return false;
             MotherNodeData node = motherNodes[index];
             if (node.awake) return false;
@@ -1285,6 +1356,7 @@ namespace Primordia.Scales
             }
 
             PrimordiaAudio.Instance?.PlayMotherNodeAwaken();
+            PrimordiaAudio.Instance?.PlaySanctuaryBloomChime();
             ShockwavePulseEffect.Instance?.SpawnPulse(node.position, 8.2f);
             ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
                 node.position + Vector3.up * 0.4f, 4.5f,
@@ -1351,6 +1423,7 @@ namespace Primordia.Scales
             // Pausar animaciones ambientales y consultas de proximidad cuando timeScale == 0 (Pausa/Bichopedia/Modales)
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+            bool nodesInteractive = AreMotherNodesInteractiveForCurrentPathway;
 
             // Actualizar vectores globales de vegetacion reactiva (_PrimordiaBendActor0..2) y chunks 7x7
             PlayerOrganismController player = PlayerOrganismController.Instance;
@@ -1385,8 +1458,8 @@ namespace Primordia.Scales
             float fernScale = Mathf.Lerp(0.42f, 1.35f, terra);
             UpdateInteractiveProps(dt, fernScale);
 
-            // Despertar nodos madre al pasar cerca en modo Jugando (radio holgado para el anillo colosal 6.6-7.2m)
-            if (player != null && !player.IsRespawning && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing))
+            // Despertar nodos madre al pasar cerca en modo Jugando (solo Via Simbiotica)
+            if (nodesInteractive && player != null && !player.IsRespawning && (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing))
             {
                 AwakenNodesInRadius(pPos, 6.8f);
                 IsPlayerOnLitVeinNow = !player.IsLeaping && IsPositionOnLitVein(pPos);
@@ -2002,13 +2075,17 @@ namespace Primordia.Scales
             float gy = groundBaseY + TerrainRelief.SampleHeight(followPos.x, followPos.z) + 1.05f;
             _neonSporeFireflies.transform.position = new Vector3(followPos.x, gy, followPos.z);
 
-            if (motherNodes.Count == 0 || _neonSporeFireflies.particleCount >= 48)
+            float netRatio = ActiveNodeRatio;
+            var fireflyEm = _neonSporeFireflies.emission;
+            fireflyEm.rateOverTime = Mathf.Lerp(7.5f, 18.5f, netRatio);
+
+            if (motherNodes.Count == 0 || _neonSporeFireflies.particleCount >= 52)
                 return;
 
             _neonNodeEmitTimer -= dt;
             if (_neonNodeEmitTimer > 0f)
                 return;
-            _neonNodeEmitTimer = 0.42f;
+            _neonNodeEmitTimer = Mathf.Lerp(0.42f, 0.16f, netRatio);
 
             int startIdx = UnityEngine.Random.Range(0, motherNodes.Count);
             for (int k = 0; k < motherNodes.Count; k++)
@@ -2023,13 +2100,13 @@ namespace Primordia.Scales
                 var ep = new ParticleSystem.EmitParams
                 {
                     position = emitPos,
-                    velocity = new Vector3(Mathf.Cos(ang + 1.2f) * 0.14f, UnityEngine.Random.Range(0.28f, 0.52f), Mathf.Sin(ang + 1.2f) * 0.14f),
-                    startSize = UnityEngine.Random.Range(0.14f, 0.25f),
+                    velocity = new Vector3(Mathf.Cos(ang + 1.2f) * 0.14f, UnityEngine.Random.Range(0.28f, 0.56f), Mathf.Sin(ang + 1.2f) * 0.14f),
+                    startSize = UnityEngine.Random.Range(0.15f, 0.27f),
                     startLifetime = UnityEngine.Random.Range(3.6f, 5.4f),
                     startColor = Color.Lerp(
-                        new Color(0.157f, 0.847f, 1.0f, 0.88f),
-                        new Color(0.094f, 0.596f, 1.0f, 0.78f),
-                        UnityEngine.Random.value)
+                        new Color(0.122f, 0.878f, 0.831f, 0.90f),
+                        new Color(0.204f, 0.961f, 0.698f, 0.82f),
+                        UnityEngine.Random.value * (0.4f + 0.6f * netRatio))
                 };
                 _neonSporeFireflies.Emit(ep, 1);
                 break;
@@ -2654,33 +2731,43 @@ namespace Primordia.Scales
         {
             if (_nodeMpb == null) return;
             float t = Time.time;
+            bool nodesInteractive = AreMotherNodesInteractiveForCurrentPathway;
             for (int i = 0; i < motherNodes.Count; i++)
             {
                 MotherNodeData node = motherNodes[i];
                 float pulse = 0.5f + 0.5f * Mathf.Sin(t * (node.awake ? 2.4f : 1.8f) + i * 1.1f);
 
-                // Anillo bioluminiscente organico pulsante y esporas del Santuario
+                // Anillo bioluminiscente organico pulsante y esporas del Santuario (solo interactivo en Via Simbiotica)
                 if (i < _motherNodeRingTransforms.Count && _motherNodeRingTransforms[i] != null)
                 {
-                    float rs = node.awake ? Mathf.Lerp(7.2f, 7.65f, pulse) : Mathf.Lerp(6.75f, 7.15f, pulse);
-                    _motherNodeRingTransforms[i].localScale = new Vector3(rs, 1f, rs);
-                    if (i < _motherNodeRingRenderers.Count && _motherNodeRingRenderers[i] != null && _ringMpb != null)
+                    if (_motherNodeRingTransforms[i].gameObject.activeSelf != nodesInteractive)
+                        _motherNodeRingTransforms[i].gameObject.SetActive(nodesInteractive);
+                    if (nodesInteractive)
                     {
-                        Color primary = node.awake
-                            ? new Color(0.28f, 1.00f, 0.72f, 0.94f)
-                            : new Color(0.14f, 0.96f, 0.88f, 0.90f);
-                        Color secondary = node.awake
-                            ? new Color(0.92f, 0.82f, 0.28f, 0.85f)
-                            : new Color(0.06f, 0.56f, 0.64f, 0.85f);
-                        _ringMpb.Clear();
-                        _ringMpb.SetColor("_BaseColor", primary);
-                        _ringMpb.SetColor("_SecondaryColor", secondary);
-                        _ringMpb.SetFloat("_Intensity", node.awake ? (1.58f + pulse * 0.28f) : (1.38f + pulse * 0.24f));
-                        _ringMpb.SetFloat("_PulseSpeed", node.awake ? 2.5f : 2.1f);
-                        _ringMpb.SetFloat("_AwakeFactor", node.awake ? 1.0f : 0.0f);
-                        _motherNodeRingRenderers[i].SetPropertyBlock(_ringMpb);
+                        float rs = node.awake ? Mathf.Lerp(10.8f, 11.4f, pulse) : Mathf.Lerp(6.75f, 7.15f, pulse);
+                        _motherNodeRingTransforms[i].localScale = new Vector3(rs, 1f, rs);
+                        if (i < _motherNodeRingRenderers.Count && _motherNodeRingRenderers[i] != null && _ringMpb != null)
+                        {
+                            Color primary = node.awake
+                                ? new Color(0.12f, 0.96f, 0.88f, 0.95f)
+                                : new Color(0.14f, 0.96f, 0.88f, 0.90f);
+                            Color secondary = node.awake
+                                ? new Color(0.28f, 1.00f, 0.72f, 0.85f)
+                                : new Color(0.06f, 0.56f, 0.64f, 0.85f);
+                            _ringMpb.Clear();
+                            _ringMpb.SetColor("_BaseColor", primary);
+                            _ringMpb.SetColor("_SecondaryColor", secondary);
+                            _ringMpb.SetFloat("_Intensity", node.awake ? (1.58f + pulse * 0.28f) : (1.38f + pulse * 0.24f));
+                            _ringMpb.SetFloat("_PulseSpeed", node.awake ? 2.5f : 2.1f);
+                            _ringMpb.SetFloat("_AwakeFactor", node.awake ? 1.0f : 0.0f);
+                            _motherNodeRingRenderers[i].SetPropertyBlock(_ringMpb);
+                        }
                     }
                 }
+                if (i < _motherNodeSporeSystems.Count && _motherNodeSporeSystems[i] != null && _motherNodeSporeSystems[i].gameObject.activeSelf != nodesInteractive)
+                    _motherNodeSporeSystems[i].gameObject.SetActive(nodesInteractive);
+                if (i < _motherNodeMistSystems.Count && _motherNodeMistSystems[i] != null && _motherNodeMistSystems[i].gameObject.activeSelf != nodesInteractive)
+                    _motherNodeMistSystems[i].gameObject.SetActive(nodesInteractive);
 
                 if (!node.awake && i < _dormantNodePainted.Length && _dormantNodePainted[i])
                     continue;

@@ -48,6 +48,31 @@ namespace Primordia.Economy
         public double scale3BaseCost = 1400.0;
         public double costGrowth = 1.58;
 
+        public static EvolutionBranch GetEvolutionPathway(UpgradeBranchId id)
+        {
+            return id switch
+            {
+                UpgradeBranchId.Fecundity => EvolutionBranch.Symbiotic,
+                UpgradeBranchId.SymbioticColony => EvolutionBranch.Symbiotic,
+                UpgradeBranchId.Motility => EvolutionBranch.Seismic,
+                UpgradeBranchId.Metabolism => EvolutionBranch.Seismic,
+                UpgradeBranchId.Resistance => EvolutionBranch.TechRadioactive,
+                UpgradeBranchId.Chemotaxis => EvolutionBranch.TechRadioactive,
+                _ => EvolutionBranch.Symbiotic
+            };
+        }
+
+        public static string GetEvolutionPathwayHex(UpgradeBranchId id)
+        {
+            return GetEvolutionPathway(id) switch
+            {
+                EvolutionBranch.Symbiotic => "#1FE0D4",
+                EvolutionBranch.Seismic => "#D9534F",
+                EvolutionBranch.TechRadioactive => "#6BFF38",
+                _ => "#1FE0D4"
+            };
+        }
+
         public static string GetBranchLocalizationKey(UpgradeBranchId id)
         {
             return id switch
@@ -94,10 +119,7 @@ namespace Primordia.Economy
 
         public Color GetAccentColor(int scaleIndex)
         {
-            string hex = (scaleIndex >= 3 && !string.IsNullOrEmpty(scale3AccentHex))
-                ? scale3AccentHex
-                : ((scaleIndex >= 2 && !string.IsNullOrEmpty(scale2AccentHex)) ? scale2AccentHex : scale1AccentHex);
-            return PrimordiaPalette.Hex(hex);
+            return EconomyManager.GetBranchAccentColor(GetEvolutionPathway(id));
         }
 
         public double GetCost(int scaleIndex, int currentLevel)

@@ -15,13 +15,13 @@ MonoBehaviour:
   id: 4
   scale1Name: Fecundidad del Sustrato
   scale1Description: "Multiplica la densidad y regeneraci\xF3n de nutrientes en la placa."
-  scale1AccentHex: '#56FF9F'
+  scale1AccentHex: '#1FE0D4'
   scale2Name: "Floraci\xF3n Algal"
   scale2Description: Aumenta de forma marcada el brote de nutrientes en el estanque.
-  scale2AccentHex: '#56FF9F'
+  scale2AccentHex: '#1FE0D4'
   scale3Name: "Esporulaci\xF3n del Mantillo"
   scale3Description: "Multiplica el brote de esporas, hifas y trufas por toda la red f\xFAngica."
-  scale3AccentHex: '#4ADE80'
+  scale3AccentHex: '#1FE0D4'
   maxLevel: 5
   scale1BaseCost: 60
   scale2BaseCost: 620

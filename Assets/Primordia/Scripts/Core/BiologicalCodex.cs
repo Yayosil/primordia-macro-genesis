@@ -30,6 +30,8 @@ namespace Primordia.Core
         public readonly string Title;
         public readonly string EraTag;
         public readonly int EraNumber;
+        public readonly int MinEra;
+        public readonly bool IsSecretEntry;
         public readonly BichopediaCategory CategoryEnum;
         public readonly string Category;
         public readonly EcologicalRole Role;
@@ -53,13 +55,17 @@ namespace Primordia.Core
             EcologicalRole role,
             string emblemHex,
             string fact,
-            string locked = "[??? — Organismo aún no avistado]",
-            bool isAlwaysUnlocked = false)
+            string locked = "[??? — Sin avistar]",
+            bool isAlwaysUnlocked = false,
+            int minEra = 0,
+            bool isSecretEntry = false)
         {
             Id = id;
             Title = title;
             EraTag = eraTag;
             EraNumber = eraNumber;
+            MinEra = minEra > 0 ? minEra : (eraNumber > 0 ? eraNumber : 1);
+            IsSecretEntry = isSecretEntry;
             CategoryEnum = catEnum;
             Category = category;
             Role = role;
@@ -94,23 +100,23 @@ namespace Primordia.Core
             new CodexEntry(
                 "s1_diatom", "Diatomea Cristalina", "ERA I", 1, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#52FFFF",
-                "Forma ápice de Era I: coraza geométrica de sílice nacarada capaz de cazar y devorar Bacteriófagos y Amebas."),
+                "Forma ápice de Era I: coraza geométrica de sílice nacarada que domina el caldo primordial."),
             new CodexEntry(
                 "s2_volvox", "Colonia Volvox", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#2CFF9E",
-                "Salto multicelular en el charco tras la Ascensión desde Era I: coordina sus flagelos y habilita el Vórtice [Espacio]."),
+                "Salto multicelular en el charco tras la Ascensión desde Era I: coordina sus flagelos y habilita la habilidad de vía [Espacio] (Succión Nutritiva, Descarga de Espinas o Pulso Electrolítico)."),
             new CodexEntry(
                 "s2_cnidarian", "Medusa Cnidaria", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#FF4AD8",
-                "Pionera del tejido nervioso en red; su campana pulsante y 8 tentáculos sincronizan potentes implosiones de Vórtice."),
+                "Pionera del tejido nervioso en red; su campana pulsante y 8 tentáculos amplifican el radio de tu habilidad de vía [Espacio]."),
             new CodexEntry(
                 "s2_nudibranch", "Nudibranquio Abisal", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#36D1FF",
-                "Molusco bioeléctrico con 10 cerata sensoriales que amplifican la atracción de nutrientes entre restos del charco."),
+                "Molusco bioeléctrico de forma avanzada: devora depredadores y, si sigues la Vía Depredadora, hiere al Coloso Eurípterido."),
             new CodexEntry(
                 "s2_anomalocaris", "Anomalocaris Primordial", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#9E4DFF",
-                "Superdepredador ápice de Era II con ojos compuestos y 10 lóbulos nadadores; devora directamente Quetognatos e Hidras."),
+                "Forma ápice de Era II con ojos compuestos y 10 lóbulos nadadores que domina la zona abisal junto a tu vía."),
             new CodexEntry(
                 "s3_amphipod", "Anfípodo Saltador", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#D97706",
@@ -118,15 +124,20 @@ namespace Primordia.Core
             new CodexEntry(
                 "s3_isopod", "Isópodo Acorazado", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#34D399",
-                "Conquistador terrestre blindado con quitina PBR sólida y antenas sensoriales; resiste golpes y despierta Nodos Fúngicos con sus aterrizajes sísmicos."),
+                "Conquistador terrestre blindado con quitina PBR sólida y antenas sensoriales; resiste golpes y despierta Nodos Fúngicos con Salto Anfibio [E]."),
             new CodexEntry(
                 "s3_salamander", "Salamandra Primordial", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#14B8A6",
-                "Tetrápodo anfibio ágil con branquias en penacho y cola balanceada; propaga rápido la Red Micorrízica y daña al Coloso Musgoso."),
+                "Tetrápodo anfibio ágil con branquias en penacho y cola balanceada; potencia tu vía evolutiva en tierra firme."),
             new CodexEntry(
                 "s3_sovereign", "Soberano Micorrízico", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#84CC16",
-                "Forma ápice simbiótica de Era III coronada por un penacho fúngico bioluminiscente; devora Escolopendras y Arácnidos y deja huellas luminosas en tierra viva."),
+                "Forma ápice de Era III coronada por un penacho bioluminiscente; expresa la cumbre de tu vía evolutiva."),
+            new CodexEntry(
+                "s3_winged_apex", "Ápice Alado", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
+                EcologicalRole.PlayerOrganism, "#FFD166",
+                "Forma secreta alada despertada al completar el Clímax de Era III con las tres mutaciones de tu vía. Permite desplegar alas con [E].",
+                isSecretEntry: true),
 
             // 2. COMIDA Y NUTRIENTES (11 recursos/eventos)
             new CodexEntry(
@@ -190,7 +201,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "a_manta", "Mantarrayas Abisales", "ERA II", 2, BichopediaCategory.Symbionts, "SIMBIONTES",
                 EcologicalRole.HarmlessAlly, "#4CFFFC",
-                "Simbiontes filtradores veloces propios de la madurez en Era II; barren amplios arcos recogiendo nutrientes y erosionando amenazas cercanas."),
+                "Simbiontes filtradores veloces propios de la madurez en Era II; barren amplios arcos recogiendo nutrientes para tu colonia."),
             new CodexEntry(
                 "a_plankton", "Micro-Plancton Ambiental", "ERA I–II", 0, BichopediaCategory.Symbionts, "SIMBIONTES",
                 EcologicalRole.HarmlessAlly, "#4DFF88",
@@ -202,25 +213,25 @@ namespace Primordia.Core
             new CodexEntry(
                 "a3_beetle", "Escarabajos Esporíferos", "ERA III", 3, BichopediaCategory.Symbionts, "SIMBIONTES",
                 EcologicalRole.HarmlessAlly, "#1E9E6F",
-                "Simbiontes acorazados de caparazón iridiscente que cosechan Trufas Bioluminiscentes y ayudan a erosionar al Coloso Musgoso."),
+                "Simbiontes acorazados de caparazón iridiscente que cosechan Trufas Bioluminiscentes y nutren el bosque."),
 
             // 4. DEPREDADORES (6 especies hostiles caza-presa)
             new CodexEntry(
                 "p1_phage", "Bacteriófago T-Primordial", "ERA I", 1, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF2B4D",
-                "Virus lítico de vaina contráctil y 6 patas articuladas: telegrafía con haz carmesí antes de embestir; comestible en fase Diatomea."),
+                "Virus lítico de vaina contráctil y 6 patas articuladas: telegrafía con haz carmesí antes de embestir; devorable desde Forma 3."),
             new CodexEntry(
                 "p1_amoeba", "Ameba Fagocítica", "ERA I", 1, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF5E2B",
-                "Célula depredadora ameboide que extiende pseudópodos para engullir biomasa al contacto; devorable al alcanzar la Diatomea."),
+                "Célula depredadora ameboide que extiende pseudópodos para engullir biomasa al contacto; devorable desde Forma 3."),
             new CodexEntry(
                 "p2_chaetognath", "Quetognato Depredador", "ERA II", 2, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF6A1A",
-                "Gusano flecha segmentado con mandíbulas retráctiles; vulnerable al Vórtice [Espacio] y presa directa de tu Anomalocaris."),
+                "Gusano flecha segmentado con mandíbulas retráctiles; vulnerable a Descarga de Espinas, aturdible con Pulso Electrolítico y devorable desde Forma 3."),
             new CodexEntry(
                 "p2_hydra", "Hidra Cazadora", "ERA II", 2, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF2E63",
-                "Cnidario agresivo de 7 tentáculos carmesí que se propulsa por chorro; el Vórtice la inmoviliza para ser devorada."),
+                "Cnidario agresivo de 7 tentáculos carmesí que se propulsa por chorro; vulnerable a Descarga de Espinas o aturdible con Pulso Electrolítico."),
             new CodexEntry(
                 "p3_scolopendra", "Escolopendra de Musgo", "ERA III", 3, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#B91C1C",
@@ -230,19 +241,19 @@ namespace Primordia.Core
                 EcologicalRole.PredatorThreat, "#9333EA",
                 "Cazador terrestre de 8 patas que despliega parches de telaraña pegajosa ralentizante; salta sobre ellas con [E] para destruirlas."),
 
-            // 5. LEVIATANES (3 colosos anticipo de siguiente Era)
+            // 5. LEVIATANES (3 colosos)
             new CodexEntry(
                 "l1_metazoan_colossus", "Coloso Metazoo", "ERA I", 1, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#FF4AD8",
-                "Anticipo vivo de la Era II: medusa monumental con costillas luminosas y descarga orgánica bioeléctrica de área. Patrulla sin perseguir, resta biomasa actual y acelera hacia Núcleos Mutagénicos; en Era I es invulnerable."),
+                "Medusa monumental con costillas luminosas y descarga orgánica bioeléctrica de área. Patrulla sin perseguir, resta biomasa actual y acelera hacia Núcleos Mutagénicos; en Era I es invulnerable."),
             new CodexEntry(
                 "l2_eurypterid_colossus", "Coloso Eurípterido", "ERA II", 2, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#8C3BFF",
-                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. Acelera hacia Núcleos Mutagénicos y puede ser herido desde tus formas avanzadas de Era II con Impulso Flagelar, Vórtice o simbiontes."),
+                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. En Era II solo la Vía Depredadora puede herirlo desde Forma 3."),
             new CodexEntry(
                 "l3_moss_colossus", "Coloso Musgoso", "ERA III", 3, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#65A30D",
-                "Titán cuadrúpedo de pizarra, corteza y musgo vivo anticipo de la Era IV Silvestre. Su lomo alberga Trufas Colosales alcanzables con Salto Anfibio [E], y al golpear el suelo desata un Terremoto Sísmico con lluvia radial de rocas."),
+                "Titán cuadrúpedo de pizarra, corteza y musgo vivo anticipo de la Era IV Silvestre. Su lomo alberga Trufas Colosales alcanzables con Salto Anfibio [E], y al golpear el suelo desata un Terremoto con lluvia radial de rocas."),
 
             // 6. GUÍA Y HABILIDADES (11 fichas desbloqueadas desde el inicio)
             new CodexEntry(
@@ -258,13 +269,13 @@ namespace Primordia.Core
             new CodexEntry(
                 "g_dash", "Impulso Flagelar [SHIFT]", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#4DFF88",
-                "El arco esmeralda alrededor de tu organismo indica su carga. Al lanzarte ganas velocidad frontal y, al evolucionar su potencia, generas proa capaz de aturdir, empujar depredadores y golpear Leviatanes en Era II.",
-                isAlwaysUnlocked: true),
+                "Acelera para esquivar amenazas. Requiere Resistencia 1/5 en zona tóxica.",
+                isAlwaysUnlocked: true, minEra: 1),
             new CodexEntry(
-                "g_vortex", "Vórtice de Absorción [ESPACIO]", "GUÍA · ERA II", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
-                EcologicalRole.GuideMechanic, "#FF4AD8",
-                "Desbloqueado al ascender a Era II. Desata una espiral bioluminiscente que absorbe nutrientes en masa, vuelve vulnerables a los depredadores atrapados y daña a los Leviatanes.",
-                isAlwaysUnlocked: true),
+                "g_vortex", "Poder de Vía [ESPACIO]", "GUÍA · ERA II", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#1FE0D4",
+                "En Era II [Espacio] se adapta a tu vía: Succión Nutritiva (Simbiótica), Descarga de Espinas (Depredadora, única que hiere Colosos en Era II) o Pulso Electrolítico (Biomecánica).",
+                isAlwaysUnlocked: true, minEra: 2),
             new CodexEntry(
                 "g_mutagenic", "Núcleos Mutagénicos vs. Leviatanes", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FFD166",
@@ -281,35 +292,40 @@ namespace Primordia.Core
                 "Cuando dos colosos comparten territorio pueden enfrentarse en un duelo salvaje. Durante el choque desprenden fragmentos jugosos de biomasa y, al caer uno, su cadáver ofrece un rico saqueo antes de disolverse.",
                 isAlwaysUnlocked: true),
             new CodexEntry(
-                "g_predators", "Depredadores y Fase Ápice", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                "g_predators", "Depredadores y Forma 3+", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FF5E2B",
-                "Esquiva las embestidas telegrafiadas o recupera rápido tus orbes dorados tras recibir un golpe. Al alcanzar tu 4ta evolución en la Era te vuelves Ápice y puedes devorarlos.",
+                "Esquiva las embestidas telegrafiadas o recupera rápido tus orbes dorados tras recibir un golpe. Al alcanzar la Forma 3 en la Era puedes devorar depredadores.",
                 isAlwaysUnlocked: true),
             new CodexEntry(
                 "g_lethal", "Zonas Letales Exteriores", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#F43F5E",
-                "Salir más allá de la periferia expone tu membrana a Desecación UV (Era I), Corrosión Anóxica (Era II) o Desierto de Ceniza Seca (Era III). Si tu integridad colapsa, reaparecerás a salvo en el centro.",
-                isAlwaysUnlocked: true),
+                "No salgas fuera del borde seguro del mapa o perderás vida rápido. Si caes, volverás a salvo al centro.",
+                isAlwaysUnlocked: true, minEra: 1),
             new CodexEntry(
                 "g_mycorrhizal_network", "Red Micorrízica Viva", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#84CC16",
                 "En Era III hay 7 Nodos Madre Fúngicos dormidos. Pasa cerca o aterriza con Salto Anfibio [E] para despertarlos: iluminan vetas de suelo que otorgan +22% velocidad, hacen brotar nutrientes extra y terraforman el desierto en vergel vivo.",
-                isAlwaysUnlocked: true),
+                isAlwaysUnlocked: true, minEra: 3),
             new CodexEntry(
-                "g_amphibious_leap", "Salto Anfibio [E] e Impacto Sísmico", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                "g_amphibious_leap", "Salto Anfibio [E]", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FBBF24",
-                "Habilidad exclusiva terrestre de Era III indicada por el 3er arco esmeralda-ámbar. Lanza una parábola aérea ajustable para posarte sobre sombreros de hongos gigantes, franquear telarañas y aturdir depredadores bajos al caer.",
-                isAlwaysUnlocked: true),
+                "Habilidad exclusiva terrestre de Era III indicada por el 3er arco esmeralda-ámbar. Lanza una parábola aérea ajustable para posarte sobre sombreros de hongos gigantes y franquear telarañas.",
+                isAlwaysUnlocked: true, minEra: 3),
             new CodexEntry(
                 "g_vertical_truffles", "Trufas de Dosel y Trufas Colosales", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#FDE047",
                 "Las Trufas de Dosel brillan en lo alto de los hongos gigantes y las Trufas Colosales crecen sobre la espalda del Coloso Musgoso. ¡No podrás alcanzarlas caminando: usa Salto Anfibio [E] para saltar hasta ellas o rebotar sobre el coloso!",
-                isAlwaysUnlocked: true),
+                isAlwaysUnlocked: true, minEra: 3),
             new CodexEntry(
-                "g_seismic_quake", "Terremoto Sísmico del Coloso", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                "g_seismic_quake", "Terremoto del Coloso", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#F97316",
                 "El Coloso Musgoso se yergue sobre sus patas traseras entre grietas telúricas antes de golpear el suelo, expulsando rocas en 360 grados. ¡Usa Salto Anfibio [E] para esquivar la onda cercana y apártate de las marcas de impacto!",
-                isAlwaysUnlocked: true)
+                isAlwaysUnlocked: true, minEra: 3),
+            new CodexEntry(
+                "g_secret_flight", "Vuelo Secreto [E]", "GUÍA · ERA III", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
+                EcologicalRole.GuideMechanic, "#FFD166",
+                "Forma secreta desbloqueada. Mantén [E] en Era III para desplegar alas y surcar el dosel mientras dure el impulso alar.",
+                isAlwaysUnlocked: true, minEra: 3, isSecretEntry: true)
         };
 
         private static readonly HashSet<string> DiscoveredIds = new HashSet<string> { "s1_coacervate" };
@@ -353,6 +369,61 @@ namespace Primordia.Core
                 }
                 return unseen;
             }
+        }
+
+        public static bool IsEntryVisibleForProgress(CodexEntry entry, int highestScaleReached, bool secretFormUnlocked)
+        {
+            if (entry == null) return false;
+            if (entry.IsSecretEntry && !secretFormUnlocked) return false;
+            return entry.MinEra <= Math.Max(1, highestScaleReached);
+        }
+
+        public static int GetTotalCountForProgress(int highestScaleReached, bool secretFormUnlocked)
+        {
+            int count = 0;
+            for (int i = 0; i < EntriesList.Count; i++)
+            {
+                CodexEntry e = EntriesList[i];
+                if (!e.IsAlwaysUnlocked && IsEntryVisibleForProgress(e, highestScaleReached, secretFormUnlocked))
+                    count++;
+            }
+            return count;
+        }
+
+        public static int GetDiscoveredCountForProgress(int highestScaleReached, bool secretFormUnlocked)
+        {
+            int count = 0;
+            foreach (string id in DiscoveredIds)
+            {
+                CodexEntry entry = GetEntry(id);
+                if (entry != null && !entry.IsAlwaysUnlocked && IsEntryVisibleForProgress(entry, highestScaleReached, secretFormUnlocked))
+                    count++;
+            }
+            return count;
+        }
+
+        public static int GetUnseenCountForProgress(int highestScaleReached, bool secretFormUnlocked)
+        {
+            int unseen = 0;
+            foreach (string id in DiscoveredIds)
+            {
+                if (SeenIds.Contains(id)) continue;
+                CodexEntry entry = GetEntry(id);
+                if (entry != null && !entry.IsAlwaysUnlocked && IsEntryVisibleForProgress(entry, highestScaleReached, secretFormUnlocked))
+                    unseen++;
+            }
+            return unseen;
+        }
+
+        public static string GetProgressiveEraTag(CodexEntry entry, int highestScaleReached)
+        {
+            if (entry == null) return string.Empty;
+            int hs = Math.Max(1, highestScaleReached);
+            if (entry.EraTag == "ERA I–II")
+                return LocalizationManager.Get(hs <= 1 ? "codex.era.e1" : "codex.era.e12");
+            if (entry.EraTag == "ERA I–III")
+                return LocalizationManager.Get(hs <= 1 ? "codex.era.e1" : (hs == 2 ? "codex.era.e12" : "codex.era.e123"));
+            return entry.LocalizedEraTag;
         }
 
         public static event Action CodexUpdated;

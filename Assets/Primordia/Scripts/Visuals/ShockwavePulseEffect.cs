@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using Primordia.Core;
+using Primordia.Economy;
 
 namespace Primordia.Visuals
 {
@@ -54,6 +55,21 @@ namespace Primordia.Visuals
             public Vector3 forward;
         }
 
+        private class ActivePathwayRing
+        {
+            public GameObject go;
+            public MeshRenderer mr;
+            public MaterialPropertyBlock mpb;
+            public float age;
+            public float delay;
+            public float duration;
+            public float startRadius;
+            public float endRadius;
+            public Color color;
+            public bool inwardEaseIn;
+            public bool active;
+        }
+
         [Header("Serialized VFX Assets (Build Safe)")]
         [SerializeField] private Mesh discMesh;
         [SerializeField] private Mesh cavitationMesh;
@@ -64,6 +80,8 @@ namespace Primordia.Visuals
         private readonly List<ActiveWave> _pool = new List<ActiveWave>();
         private readonly List<ActiveVortex> _vortexPool = new List<ActiveVortex>();
         private readonly List<ActiveCavitation> _cavitationPool = new List<ActiveCavitation>();
+        private readonly List<ActivePathwayRing> _pathwayRingPool = new List<ActivePathwayRing>();
+        private Material _pathwayRingSharedMat;
         private Mesh _discMesh;
         private Mesh _cavitationMesh;
         private Shader _pulseShader;
@@ -96,6 +114,8 @@ namespace Primordia.Visuals
 
         private void OnDestroy()
         {
+            if (_pathwayRingSharedMat != null)
+                Destroy(_pathwayRingSharedMat);
             if (Instance == this)
                 Instance = null;
         }
@@ -582,6 +602,128 @@ namespace Primordia.Visuals
             }
         }
 
+        /// <summary>
+        /// Anillo pooled 0-PointLights con 1 material compartido + MaterialPropertyBlock.
+        /// Soporta expansión ease-out o contracción ease-in (Succión Nutritiva Simbiótica).
+        /// </summary>
+        public void SpawnPathwayAbilityRing(Vector3 worldPos, float maxRadius, Color color, float duration = 0.48f, bool inwardEaseIn = false, float delay = 0f, float yOffset = 0.14f)
+        {
+            ActivePathwayRing ring = AcquirePathwayRing();
+            ring.age = 0f;
+            ring.delay = Mathf.Max(0f, delay);
+            ring.duration = Mathf.Max(0.18f, duration);
+            float rMax = Mathf.Max(1.6f, maxRadius);
+            ring.startRadius = inwardEaseIn ? rMax : 0.45f;
+            ring.endRadius = inwardEaseIn ? 0.45f : rMax;
+            ring.color = color;
+            ring.inwardEaseIn = inwardEaseIn;
+            ring.active = true;
+            ring.go.transform.position = worldPos + Vector3.up * yOffset;
+            ring.go.transform.localScale = new Vector3(ring.startRadius, 1f, ring.startRadius);
+            ring.go.SetActive(ring.delay <= 0.001f);
+            ApplyPathwayRingMpb(ring, ring.delay <= 0.001f ? (inwardEaseIn ? 0f : 0.92f) : 0f);
+        }
+
+        /// <summary>
+        /// Onda de aterrizaje diferenciada por vía al caer con [E] en Era III (0 PointLights, 100% pooled).
+        /// </summary>
+        public void SpawnPathwayLandingWave(Vector3 worldPos, float maxRadius, EvolutionBranch pathway)
+        {
+            float r = Mathf.Max(2.8f, maxRadius);
+            if (pathway == EvolutionBranch.Seismic)
+            {
+                Color crimson = PrimordiaPalette.Hex("#D9534F");
+                Color ember = PrimordiaPalette.Hex("#FF8A65");
+                SpawnPathwayAbilityRing(worldPos, r * 1.08f, crimson, 0.54f, inwardEaseIn: false, delay: 0f, yOffset: 0.13f);
+                SpawnPathwayAbilityRing(worldPos, r * 0.72f, ember, 0.36f, inwardEaseIn: false, delay: 0.04f, yOffset: 0.18f);
+                EmitOrganicAreaSpores(worldPos + Vector3.up * 0.15f, 0.8f, crimson, ember, 18, 2.2f, 5.8f);
+            }
+            else if (pathway == EvolutionBranch.TechRadioactive)
+            {
+                Color acid = PrimordiaPalette.Hex("#6BFF38");
+                Color neon = PrimordiaPalette.Hex("#38E8FF");
+                SpawnPathwayAbilityRing(worldPos, r, acid, 0.44f, inwardEaseIn: false, delay: 0f, yOffset: 0.14f);
+                SpawnPathwayAbilityRing(worldPos, r * 0.76f, neon, 0.34f, inwardEaseIn: false, delay: 0.05f, yOffset: 0.20f);
+                EmitOrganicAreaSpores(worldPos + Vector3.up * 0.18f, 0.7f, neon, acid, 16, 2.6f, 6.2f);
+            }
+            else
+            {
+                Color cyan = PrimordiaPalette.Hex("#1FE0D4");
+                Color softMint = PrimordiaPalette.Hex("#A7F3D0");
+                SpawnPathwayAbilityRing(worldPos, r * 0.96f, cyan, 0.58f, inwardEaseIn: false, delay: 0f, yOffset: 0.14f);
+                EmitOrganicAreaSpores(worldPos + Vector3.up * 0.20f, 0.9f, cyan, softMint, 18, 1.4f, 4.2f);
+            }
+        }
+
+        private ActivePathwayRing AcquirePathwayRing()
+        {
+            for (int i = 0; i < _pathwayRingPool.Count; i++)
+            {
+                if (!_pathwayRingPool[i].active)
+                    return _pathwayRingPool[i];
+            }
+
+            if (_pathwayRingSharedMat == null)
+            {
+                if (pulseMaterial != null)
+                {
+                    _pathwayRingSharedMat = new Material(pulseMaterial) { enableInstancing = true };
+                    if (_pathwayRingSharedMat.HasProperty("_MaxHdr"))
+                        _pathwayRingSharedMat.SetFloat("_MaxHdr", 1.45f);
+                }
+                else if (_pulseShader != null)
+                {
+                    _pathwayRingSharedMat = new Material(_pulseShader) { enableInstancing = true };
+                    _pathwayRingSharedMat.SetFloat("_MaxHdr", 1.45f);
+                }
+                else
+                {
+                    _pathwayRingSharedMat = _fallbackShader != null ? new Material(_fallbackShader) : new Material(Shader.Find("Sprites/Default"));
+                    _pathwayRingSharedMat.SetFloat("_Surface", 1f);
+                    _pathwayRingSharedMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    _pathwayRingSharedMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    _pathwayRingSharedMat.SetInt("_ZWrite", 0);
+                    _pathwayRingSharedMat.renderQueue = 3006;
+                }
+            }
+
+            var go = new GameObject($"PathwayRing_{_pathwayRingPool.Count}");
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = _discMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.sharedMaterial = _pathwayRingSharedMat;
+            go.SetActive(false);
+
+            var entry = new ActivePathwayRing
+            {
+                go = go,
+                mr = mr,
+                mpb = new MaterialPropertyBlock()
+            };
+            _pathwayRingPool.Add(entry);
+            return entry;
+        }
+
+        private void ApplyPathwayRingMpb(ActivePathwayRing ring, float alpha)
+        {
+            if (ring == null || ring.mr == null || ring.mpb == null) return;
+            ring.mr.GetPropertyBlock(ring.mpb);
+            if (_pulseShader != null && _pathwayRingSharedMat != null && _pathwayRingSharedMat.shader == _pulseShader)
+            {
+                ring.mpb.SetColor("_Color", ring.color);
+                ring.mpb.SetFloat("_Alpha", alpha);
+            }
+            else
+            {
+                Color c = ring.color;
+                c.a = alpha * 0.68f;
+                ring.mpb.SetColor("_BaseColor", c);
+            }
+            ring.mr.SetPropertyBlock(ring.mpb);
+        }
+
         private void SpawnEtherealWave(Vector3 worldPos, float maxRadius, float duration, Color color, float lightIntensity)
         {
             ActiveWave wave = AcquireWave();
@@ -719,6 +861,31 @@ namespace Primordia.Visuals
                         c.mat.SetColor("_BaseColor", col);
                     }
                 }
+            }
+
+            for (int i = 0; i < _pathwayRingPool.Count; i++)
+            {
+                ActivePathwayRing pr = _pathwayRingPool[i];
+                if (!pr.active) continue;
+
+                pr.age += Time.deltaTime;
+                if (pr.age < pr.delay)
+                    continue;
+
+                if (!pr.go.activeSelf) pr.go.SetActive(true);
+                float u = Mathf.Clamp01((pr.age - pr.delay) / Mathf.Max(0.05f, pr.duration));
+                if (u >= 1f)
+                {
+                    pr.active = false;
+                    pr.go.SetActive(false);
+                    continue;
+                }
+
+                float eased = pr.inwardEaseIn ? (u * u) : (1f - Mathf.Pow(1f - u, 3.0f));
+                float radius = Mathf.Lerp(pr.startRadius, pr.endRadius, eased);
+                pr.go.transform.localScale = new Vector3(radius, 1f, radius);
+                float alpha = pr.inwardEaseIn ? Mathf.Sin(u * Mathf.PI) * 0.88f : Mathf.Pow(1f - u, 1.55f) * 0.94f;
+                ApplyPathwayRingMpb(pr, alpha);
             }
         }
 

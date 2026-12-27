@@ -34,6 +34,7 @@ namespace Primordia.Visuals
         private float _blend = 1f;
         private float _transitionFogSurge;
         private float _tutorialIsolation01;
+        private float _predatorTensionBlend;
         private bool _bloomUserEnabled = true;
         private float _bloomIntensityScale = 1f;
 
@@ -180,6 +181,35 @@ namespace Primordia.Visuals
                     Primordia.Player.PlayerOrganismController.Instance.transform.position) * t3;
             float borderFogMult = Mathf.Lerp(1.0f, 3.6f, borderFog);
             Color finalFogCol = Color.Lerp(fogCol, new Color(0.44f, 0.56f, 0.54f, 1f), borderFog * 0.65f);
+            float targetPredTension = 0f;
+            if (t3 > 0.01f && EconomyManager.Instance != null)
+            {
+                var e3Path = Primordia.Player.PlayerOrganismController.ResolveEra3Pathway(EconomyManager.Instance);
+                if (e3Path == EvolutionBranch.Symbiotic && Primordia.Scales.Scale3MycorrhizalRig.Instance != null)
+                {
+                    float nodeRatio = Primordia.Scales.Scale3MycorrhizalRig.Instance.ActiveNodeRatio;
+                    Color vitalCyanEmerald = new Color(0.12f, 0.34f, 0.33f, 1f);
+                    finalFogCol = Color.Lerp(finalFogCol, vitalCyanEmerald, nodeRatio * t3 * 0.55f);
+                }
+                else if (e3Path == EvolutionBranch.Seismic && Primordia.Player.PlayerOrganismController.Instance != null)
+                {
+                    var pl = Primordia.Player.PlayerOrganismController.Instance;
+                    if (pl.IsBloodFrenzyActiveDebug)
+                        targetPredTension = 1.0f;
+                    if (Primordia.Gameplay.PredatorManager.Instance != null
+                        && Primordia.Gameplay.PredatorManager.Instance.TryGetNearestActiveLeviathanDistance(pl.transform.position, out float levDist, out _))
+                    {
+                        float prox = Mathf.Clamp01(Mathf.InverseLerp(44f, 14f, levDist));
+                        targetPredTension = Mathf.Max(targetPredTension, prox * 0.85f);
+                    }
+                }
+            }
+            _predatorTensionBlend = Mathf.Lerp(_predatorTensionBlend, targetPredTension, 1f - Mathf.Exp(-3.5f * Time.unscaledDeltaTime));
+            if (_predatorTensionBlend > 0.01f && t3 > 0.01f)
+            {
+                float tensionPulse = 0.84f + 0.16f * Mathf.Sin(Time.unscaledTime * 4.2f);
+                finalFogCol = Color.Lerp(finalFogCol, new Color(0.28f, 0.12f, 0.13f, 1f), _predatorTensionBlend * tensionPulse * 0.22f * t3);
+            }
             RenderSettings.fogColor = finalFogCol;
             RenderSettings.fogDensity = baseFogDensity * restorationMult * borderFogMult + _transitionFogSurge + tutorialFog;
 
@@ -259,7 +289,10 @@ namespace Primordia.Visuals
             if (_vignette != null)
             {
                 _vignette.active = true;
-                _vignette.intensity.Override(0.28f + _transitionFogSurge * 0.4f + _tutorialIsolation01 * 0.18f);
+                float tensionPulse = 0.84f + 0.16f * Mathf.Sin(Time.unscaledTime * 4.2f);
+                float tensionVig = _predatorTensionBlend * tensionPulse * 0.11f * t3;
+                _vignette.color.Override(Color.Lerp(Color.black, new Color(0.36f, 0.07f, 0.08f, 1f), _predatorTensionBlend * 0.72f * t3));
+                _vignette.intensity.Override(0.28f + _transitionFogSurge * 0.4f + _tutorialIsolation01 * 0.18f + tensionVig);
             }
 
             if (_colorAdj != null)

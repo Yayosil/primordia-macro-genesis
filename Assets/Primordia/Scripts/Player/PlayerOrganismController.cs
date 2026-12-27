@@ -1,3 +1,4 @@
+#pragma warning disable UAC0009
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -293,15 +294,234 @@ namespace Primordia.Player
             return dom;
         }
 
+        public static EvolutionBranch ResolveEra2SpacePathway(EconomyManager eco)
+        {
+            if (eco == null) return EvolutionBranch.Symbiotic;
+            EvolutionBranch b = eco.LockedEvolutionBranch != EvolutionBranch.None
+                ? eco.LockedEvolutionBranch
+                : eco.DominantBranch;
+            if (b == EvolutionBranch.Seismic || b == EvolutionBranch.TechRadioactive || b == EvolutionBranch.Symbiotic)
+                return b;
+            return EvolutionBranch.Symbiotic;
+        }
+
+        public static EvolutionBranch ResolveEra3Pathway(EconomyManager eco)
+        {
+            if (eco == null) return EvolutionBranch.Symbiotic;
+            if (eco.LockedEvolutionBranch != EvolutionBranch.None)
+                return eco.LockedEvolutionBranch;
+            EvolutionBranch dom = eco.DominantBranch;
+            if (dom == EvolutionBranch.Seismic || dom == EvolutionBranch.TechRadioactive || dom == EvolutionBranch.Symbiotic)
+                return dom;
+            return EvolutionBranch.Symbiotic;
+        }
+
+        public static bool IsSymbioticPacifistNow(EconomyManager eco, int scaleIndex)
+        {
+            if (scaleIndex < 2) return false;
+            EvolutionBranch br = scaleIndex == 2 ? ResolveEra2SpacePathway(eco) : ResolveEra3Pathway(eco);
+            return br == EvolutionBranch.Symbiotic;
+        }
+
+        private float _smoothedEra3FormGrowth = 1.0f;
+        private float _radIncompatibleBannerCooldown;
+        private float _biomechAuraTickTimer;
+        private float _biomechAuraSmokeTimer;
+        private float _biomechOverloadTimer;
+        private float _biomechOverloadRadius = 9.5f;
+        public float CurrentEra3FormGrowthDebug => _smoothedEra3FormGrowth;
+        public float CurrentFlightBankRollDebug => _flightBankRoll;
+        public Vector3 CurrentVisualLocalScaleDebug => visualRoot != null ? visualRoot.localScale : Vector3.one;
+        public bool IsBloodFrenzyActiveDebug { get; private set; }
+        public bool IsBiomechOverloadActiveDebug => _biomechOverloadTimer > 0f;
+        public bool IsBiomechPassiveAuraActiveDebug =>
+            _activeScale >= 3 && ResolveEra3Pathway(EconomyManager.Instance) == EvolutionBranch.TechRadioactive && !IsRespawning;
+        public float CurrentBiomechAuraRadiusDebug =>
+            _biomechOverloadTimer > 0f ? _biomechOverloadRadius : 5.4f;
+
+        // Estados procedurales de 3 tiempos (Anticipacion -> Descarga -> Recuperacion elastica)
+        private float _spineWindupTimer;
+        private bool _spineWindupPending;
+        private bool _spineWindupIsEra3;
+        private int _spineWindupLevel;
+        private float _spineWindupRadius;
+        private float _abilityRecoilTimer;
+        private float _suctionPulseTimer;
+        private float _suctionSecondRingPendingTimer;
+        private bool _suctionSecondRingPending;
+        private Vector3 _suctionSecondRingOrigin;
+        private float _suctionSecondRingRadius;
+        private float _broodDilateTimer;
+        private float _electroContractTimer;
+        private float _voltaicVibeTimer;
+        private float _leapTakeoffSquashTimer;
+        private float _leapLandSquashTimer;
+        private float _dashBankRoll;
+        private float _dashMistTrailTimer;
+        private Mesh _era3ContactShadowMesh;
+        private Texture2D _corrosivePocketTex;
+        private Texture2D _venomGlowTex;
+
+        public void TriggerDashImpactRecoil(Vector3 awayDir)
+        {
+            _squashTimer = Mathf.Max(_squashTimer, 0.14f);
+            _abilityRecoilTimer = Mathf.Max(_abilityRecoilTimer, 0.14f);
+            OrbitalCameraRig.Instance?.AddCameraShake(0.18f, 0.14f);
+        }
+
+        public bool TryGetActiveEra3BoundsMinYDebug(out float minY, out float groundY)
+        {
+            minY = 0f;
+            groundY = GroundYAt(transform.position);
+            int stage = _showcaseStageOverride >= 0
+                ? _showcaseStageOverride
+                : (EconomyManager.Instance != null ? EconomyManager.Instance.CurrentTaxonomicStage : 0);
+            if (_activeScale < 3 || era3Forms == null || stage < 0 || stage >= era3Forms.Length || era3Forms[stage] == null)
+                return false;
+            Renderer[] rends = era3Forms[stage].GetComponentsInChildren<Renderer>(true);
+            bool has = false;
+            float best = float.MaxValue;
+            for (int i = 0; i < rends.Length; i++)
+            {
+                Renderer r = rends[i];
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+                if (r is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    Mesh baked = new Mesh();
+                    smr.BakeMesh(baked, true);
+                    Vector3[] verts = baked.vertices;
+                    Matrix4x4 mat = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                    for (int v = 0; v < verts.Length; v++)
+                    {
+                        float wy = mat.MultiplyPoint3x4(verts[v]).y;
+                        if (wy < best) { best = wy; has = true; }
+                    }
+                    DestroyImmediate(baked);
+                }
+                else
+                {
+                    float wy = r.bounds.min.y;
+                    if (wy < best) { best = wy; has = true; }
+                }
+            }
+            if (!has) return false;
+            minY = best;
+            return true;
+        }
+
+        public float GetEra3FormGrowthMultiplier(int stage, bool apexVisual)
+        {
+            if (_activeScale < 3) return 1.0f;
+            if (apexVisual) return 1.38f;
+            return stage switch
+            {
+                0 => 1.00f,
+                1 => 1.10f,
+                2 => 1.22f,
+                _ => 1.35f
+            };
+        }
+
+        public void SnapEra3FormGrowthForQA(int stage)
+        {
+            _smoothedEra3FormGrowth = GetEra3FormGrowthMultiplier(stage, IsApexVisualActive);
+            ApplyProgressiveMorphology(0.016f);
+        }
+
         public static Color GetUnifiedPathwayColor(EvolutionBranch effectiveBranch)
         {
             return effectiveBranch switch
             {
                 EvolutionBranch.Symbiotic => new Color(0.12f, 0.96f, 0.78f, 1f),
-                EvolutionBranch.Seismic => new Color(1.00f, 0.56f, 0.10f, 1f),
+                EvolutionBranch.Seismic => new Color(0.788f, 0.290f, 0.282f, 1f),
                 EvolutionBranch.TechRadioactive => new Color(0.48f, 1.00f, 0.12f, 1f),
                 _ => new Color(0.18f, 0.90f, 0.82f, 1f)
             };
+        }
+
+        public static readonly Color ApexGoldColor = new Color(1.00f, 0.78f, 0.24f, 1f);
+        private static readonly Color ApexChampagneColor = new Color(1.00f, 0.93f, 0.72f, 1f);
+
+        private bool? _devApexVisualOverride;
+        private bool _lastAppliedApexVisual;
+        private readonly Vector3[][] _era3DorsalSpinePoints = new Vector3[4][];
+        private readonly Vector3[][] _era3LeftFlankPoints = new Vector3[4][];
+        private readonly Vector3[][] _era3RightFlankPoints = new Vector3[4][];
+        private readonly bool[] _era3DorsalSpineValid = new bool[4];
+
+        public bool IsApexVisualActive
+        {
+            get
+            {
+                if (_activeScale < 3) return false;
+                if (_devApexVisualOverride.HasValue) return _devApexVisualOverride.Value;
+                EconomyManager eco = EconomyManager.Instance;
+                return eco != null && eco.SecretFlightUnlocked && (ActiveEra3StageDebug >= 3 || IsAirborneFlight);
+            }
+        }
+
+        public bool IsVolcanicSeismicActiveDebug =>
+            _activeScale >= 3 && !IsApexVisualActive && ResolveEffectiveVisualPathway(EconomyManager.Instance) == EvolutionBranch.Seismic;
+
+        public void SetDevApexVisualOverride(bool? overrideState)
+        {
+            _devApexVisualOverride = overrideState;
+            ForceRefreshAssimilationVisuals();
+        }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public void ForceRefreshDevFormVisuals(int stage, bool snapGroundAndScale = true)
+        {
+            int clamped = Mathf.Clamp(stage, 0, 3);
+            _showcaseStageOverride = -1;
+            _lastActiveStage = -1;
+            if (_activeScale >= 3)
+                EnsureEra3PbrFormsInstalled();
+            if (snapGroundAndScale)
+            {
+                _smoothedEra3FormGrowth = _activeScale >= 3
+                    ? GetEra3FormGrowthMultiplier(clamped, IsApexVisualActive)
+                    : 1.0f;
+                // Re-alinear suavemente la altura al suelo en Era III (incluyendo Salamandra Forma 3)
+                if (_activeScale >= 3 && !IsAirborneFlight && !IsLeaping)
+                {
+                    Vector3 pos = transform.position;
+                    pos.y = GroundYAt(pos);
+                    transform.position = pos;
+                }
+            }
+            ApplyProgressiveMorphology(0.016f);
+            ForceRefreshAssimilationVisuals();
+            UpdateAbsorptionAuraVisual();
+        }
+#endif
+
+        public Vector3[] GetEra3DorsalSpinePointsDebug(int stage)
+        {
+            if (stage < 0 || stage >= _era3DorsalSpinePoints.Length) return null;
+            return _era3DorsalSpinePoints[stage];
+        }
+
+        public void GetSeismicSpikeUpDotsDebug(out float minDot, out float avgDot, out int activeCount)
+        {
+            minDot = 1f;
+            float sum = 0f;
+            activeCount = 0;
+            Vector3 playerUp = transform.up.normalized;
+            Vector3 localTipDir = new Vector3(0f, 1f, -0.03f).normalized;
+            for (int i = 0; i < _seismicSpikes.Length; i++)
+            {
+                Transform sp = _seismicSpikes[i];
+                if (sp == null || !sp.gameObject.activeInHierarchy) continue;
+                Vector3 tipDirWS = sp.TransformDirection(localTipDir).normalized;
+                float d = Vector3.Dot(tipDirWS, playerUp);
+                if (d < minDot) minDot = d;
+                sum += d;
+                activeCount++;
+            }
+            avgDot = activeCount > 0 ? sum / activeCount : 0f;
+            if (activeCount == 0) minDot = 0f;
         }
 
         // Bloque 3: Acoples visuales de Asimilacion Biomecanica / Sismica / Simbiotica (siluetas cenitales inconfundibles)
@@ -309,6 +529,9 @@ namespace Primordia.Player
         private GameObject _biomechAttachRoot;
         private GameObject _seismicAttachRoot;
         private GameObject _symbioticAttachRoot;
+        private readonly Transform[] _seismicSpikes = new Transform[14];
+        private Transform _seismicEmberPsTf;
+        private ParticleSystem _apexGoldParticles;
         private readonly List<Transform> _symbioticFilaments = new List<Transform>(8);
         private readonly List<Quaternion> _symbioticBaseRots = new List<Quaternion>(8);
         private readonly List<Mesh> _assimProceduralMeshes = new List<Mesh>(6);
@@ -511,9 +734,79 @@ namespace Primordia.Player
             }
         }
 
+        public bool IsDashBlockedByToxicZone =>
+            IsInToxicZone && (EconomyManager.Instance == null || EconomyManager.Instance.ResistanceLevel < 1);
+
         public event System.Action VortexLockedAttempted;
+        public event System.Action DashBlockedByToxicAttempted;
+        public event System.Action RadiationIncompatibleAttempted;
         public event System.Action PlayerLethalDeathStarted;
         public event System.Action PlayerRespawnedAtCenter;
+
+        // Pools ligeros de VFX: Descarga de Espinas (#C94A48) y Rayos azul neon (#38E8FF) de Pulso Electrolitico / Era III Biomecanica (0 PointLights)
+        private sealed class SpineProjectile
+        {
+            public GameObject go;
+            public Transform tf;
+            public TrailRenderer trail;
+            public Vector3 origin;
+            public Vector3 dir;
+            public float speed;
+            public float elapsed;
+            public float duration;
+            public float launchDelay;
+            public bool launched;
+            public float baseScale;
+            public float sizeMult = 1f;
+            public bool active;
+        }
+        private readonly List<SpineProjectile> _spinePool = new List<SpineProjectile>(18);
+        private Transform _spinePoolRoot;
+        private Material _spineMat;
+        private Material _spineTrailMat;
+        private Texture2D _spineGradTex;
+        private Mesh _spineMesh;
+        private const int BiomechBoltCount = 8;
+        private const int BiomechForkBoltCount = 6;
+        private const int BiomechAuraBoltCount = 5;
+        private const int BiomechTargetArcCount = 6;
+        private readonly LineRenderer[] _biomechBolts = new LineRenderer[BiomechBoltCount];
+        private readonly LineRenderer[] _biomechForkBolts = new LineRenderer[BiomechForkBoltCount];
+        private readonly LineRenderer[] _biomechAuraBolts = new LineRenderer[BiomechAuraBoltCount];
+        private readonly float[] _biomechAuraBoltTimers = new float[BiomechAuraBoltCount];
+        private readonly bool[] _biomechAuraBoltVisible = new bool[BiomechAuraBoltCount];
+        private readonly LineRenderer[] _biomechTargetArcs = new LineRenderer[BiomechTargetArcCount];
+        private readonly List<Vector3> _arcTargetBuffer = new List<Vector3>(16);
+        private float _biomechTargetArcTimer;
+        private Transform _biomechBoltRoot;
+        private Material _biomechBoltMat;
+        private Gradient _biomechBoltGrad;
+        private float _electrolyticVfxRemaining;
+        private Vector3 _electrolyticVfxCenter;
+        private float _electrolyticVfxRadius;
+        private float _biomechBoltJitterTimer;
+        public int ActiveSpineVolleyCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _spinePool.Count; i++)
+                    if (_spinePool[i].active) c++;
+                return c;
+            }
+        }
+        public int ActiveBiomechLightningBoltsDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _biomechBolts.Length; i++)
+                    if (_biomechBolts[i] != null && _biomechBolts[i].gameObject.activeSelf) c++;
+                for (int i = 0; i < _biomechAuraBolts.Length; i++)
+                    if (_biomechAuraBolts[i] != null && _biomechAuraBolts[i].gameObject.activeSelf) c++;
+                return c;
+            }
+        }
 
         private bool HasOsmosisBuff => EconomyManager.Instance != null && EconomyManager.Instance.HasMilestoneOsmosis;
         private int DashLevel => EconomyManager.Instance != null ? EconomyManager.Instance.DashAbilityLevel : 1;
@@ -740,6 +1033,11 @@ namespace Primordia.Player
                 EconomyManager.Instance.TaxonomicFormUnlocked -= OnTaxonomicFormUnlocked;
                 EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForVisuals;
             }
+            for (int i = 0; i < _era3PbrLocomotions.Length; i++)
+            {
+                if (_era3PbrLocomotions[i] != null)
+                    _era3PbrLocomotions[i].OnFootPlant -= OnEra3PlayerFootPlant;
+            }
         }
 
         private void OnGenomeUpdatedForVisuals()
@@ -772,6 +1070,26 @@ namespace Primordia.Player
             if (_venomSmokeTex != null) Destroy(_venomSmokeTex);
             if (_era3ContactShadowMat != null) Destroy(_era3ContactShadowMat);
             if (_era3ContactShadowTex != null) Destroy(_era3ContactShadowTex);
+            if (_era3ContactShadowMesh != null) Destroy(_era3ContactShadowMesh);
+            if (_era3ContactShadowTf != null) Destroy(_era3ContactShadowTf.gameObject);
+            if (_spinePoolRoot != null) Destroy(_spinePoolRoot.gameObject);
+            if (_spineMat != null) Destroy(_spineMat);
+            if (_spineTrailMat != null) Destroy(_spineTrailMat);
+            if (_spineMesh != null) Destroy(_spineMesh);
+            if (_spineGradTex != null) Destroy(_spineGradTex);
+            if (_biomechBoltRoot != null) Destroy(_biomechBoltRoot.gameObject);
+            if (_biomechBoltMat != null) Destroy(_biomechBoltMat);
+            if (_venomCloudRoot != null) Destroy(_venomCloudRoot.gameObject);
+            if (_venomGlowTex != null) Destroy(_venomGlowTex);
+            if (_e3MotionLineMat != null) Destroy(_e3MotionLineMat);
+            if (_corrosivePocketRoot != null) Destroy(_corrosivePocketRoot.gameObject);
+            if (_corrosivePocketTex != null) Destroy(_corrosivePocketTex);
+            if (_mossFootprintRoot != null) Destroy(_mossFootprintRoot.gameObject);
+            for (int i = 0; i < _era3PbrLocomotions.Length; i++)
+            {
+                if (_era3PbrLocomotions[i] != null)
+                    _era3PbrLocomotions[i].OnFootPlant -= OnEra3PlayerFootPlant;
+            }
             if (_matMetalDark != null) Destroy(_matMetalDark);
             if (_matAcidConduit != null) Destroy(_matAcidConduit);
             if (_matSeismicChitin != null) Destroy(_matSeismicChitin);
@@ -888,6 +1206,12 @@ namespace Primordia.Player
             CurrentFlightAltitude = 0f;
             DebugHoldFlightKey = false;
             if (_wingsRoot != null) _wingsRoot.SetActive(false);
+            if (_apexGoldParticles != null)
+            {
+                var emApex = _apexGoldParticles.emission;
+                emApex.enabled = false;
+                _apexGoldParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
             if (leapGroundShadowTf != null) leapGroundShadowTf.gameObject.SetActive(false);
             if (_era3ContactShadowTf != null) _era3ContactShadowTf.gameObject.SetActive(_activeScale >= 3);
             for (int f = 0; f < _mossFootprints.Count; f++)
@@ -910,7 +1234,28 @@ namespace Primordia.Player
             IsInLethalZone = false;
             LethalZoneProgress01 = 0f;
             IsRespawning = false;
+            StopAllCoroutines();
             _lethalExposureTimer = 0f;
+            _spineWindupPending = false;
+            _spineWindupTimer = 0f;
+            if (_seismicAttachRoot != null) _seismicAttachRoot.transform.localScale = Vector3.one;
+            ApplySpineWindupMpb(0f, clear: true);
+            _abilityRecoilTimer = 0f;
+            _suctionPulseTimer = 0f;
+            _suctionSecondRingPending = false;
+            _broodDilateTimer = 0f;
+            _electroContractTimer = 0f;
+            _voltaicVibeTimer = 0f;
+            _leapTakeoffSquashTimer = 0f;
+            _leapLandSquashTimer = 0f;
+            _dashBankRoll = 0f;
+            _biomechTargetArcTimer = 0f;
+            for (int i = 0; i < _spinePool.Count; i++)
+            {
+                _spinePool[i].active = false;
+                if (_spinePool[i].go != null) _spinePool[i].go.SetActive(false);
+            }
+            if (_venomSmokeParticles != null) _venomSmokeParticles.Clear();
             _dashHintTimer = _activeScale == 1 ? 5.5f : 0f;
             _vortexHintTimer = _activeScale == 2 ? 6.0f : 0f;
             _leapHintTimer = _activeScale >= 3 ? 6.5f : 0f;
@@ -932,6 +1277,7 @@ namespace Primordia.Player
                 EconomyManager.Instance.GenomeUpdated += OnGenomeUpdatedForVisuals;
             }
             _lastAppliedBranch = (EvolutionBranch)(-1);
+            DeactivateEra2BranchVfx();
 
             if (_activeScale >= 3)
                 EnsureEra3PbrFormsInstalled();
@@ -986,9 +1332,27 @@ namespace Primordia.Player
             float calibratedScale = targetLengthZ / Mathf.Max(0.25f, lengthZ);
             pbrGo.transform.localScale = Vector3.one * calibratedScale;
 
+            // Alinear bounds.min.y sobre GroundYAt especialmente para Salamandra Primordial (Forma 3 / stage 2)
+            float minYLocal = MeasurePrefabMinYInRoot(pbrGo, formRoot);
+            if (!float.IsNaN(minYLocal) && !float.IsInfinity(minYLocal) && Mathf.Abs(minYLocal) < 5f)
+            {
+                float clearance = stage == 2 ? 0.055f : 0.015f;
+                if (stage == 2 || minYLocal < 0.02f)
+                    pbrGo.transform.localPosition = new Vector3(0f, -minYLocal + clearance, 0f);
+            }
+
             Shader pathwaySh = Shader.Find("Primordia/BioCreaturePathway");
             Material pathwayMat = null;
+            float creatureRefDiag = 2.0f;
             Renderer[] rends = pbrGo.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                if (rends[i] is SkinnedMeshRenderer smrDiag && smrDiag.localBounds.size.magnitude > 0.1f)
+                    creatureRefDiag = Mathf.Max(0.15f, smrDiag.localBounds.size.magnitude);
+                else if (rends[i].TryGetComponent<MeshFilter>(out var mfDiag) && mfDiag.sharedMesh != null)
+                    creatureRefDiag = Mathf.Max(0.15f, mfDiag.sharedMesh.bounds.size.magnitude);
+            }
             for (int i = 0; i < rends.Length; i++)
             {
                 if (rends[i] == null) continue;
@@ -1006,6 +1370,7 @@ namespace Primordia.Player
                         if (src.HasProperty("_EmissionMap")) pathwayMat.SetTexture("_EmissionMap", src.GetTexture("_EmissionMap"));
                         pathwayMat.SetColor("_PathwayGlowColor", GetUnifiedPathwayColor(EvolutionBranch.None));
                         pathwayMat.SetFloat("_PathwayGlowGain", 1.95f);
+                        pathwayMat.SetFloat("_CreatureScale", 2.0f / creatureRefDiag);
                         if (_era3PathwayMats[stage] != null) Destroy(_era3PathwayMats[stage]);
                         _era3PathwayMats[stage] = pathwayMat;
                     }
@@ -1019,6 +1384,8 @@ namespace Primordia.Player
                     smr.updateWhenOffscreen = false;
                 }
             }
+
+            SampleEra3DorsalProfile(stage, pbrGo, formRoot, targetLengthZ);
 
             ProceduralRigLocomotion loco = pbrGo.GetComponent<ProceduralRigLocomotion>();
             if (loco == null) loco = pbrGo.AddComponent<ProceduralRigLocomotion>();
@@ -1049,6 +1416,37 @@ namespace Primordia.Player
             if (stage >= 0 && stage < _era3PbrLocomotions.Length && _era3FormIsPbr[stage])
                 return _era3PbrLocomotions[stage];
             return null;
+        }
+
+        private static float MeasurePrefabMinYInRoot(GameObject modelGo, Transform referenceRoot)
+        {
+            Renderer[] rends = modelGo.GetComponentsInChildren<Renderer>(true);
+            if (rends == null || rends.Length == 0) return 0f;
+            float minY = float.MaxValue;
+            bool has = false;
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                if (rends[i] is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    Mesh baked = new Mesh();
+                    smr.BakeMesh(baked, true);
+                    Vector3[] verts = baked.vertices;
+                    Matrix4x4 trs = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                    for (int v = 0; v < verts.Length; v++)
+                    {
+                        Vector3 localP = referenceRoot.InverseTransformPoint(trs.MultiplyPoint3x4(verts[v]));
+                        if (localP.y < minY) { minY = localP.y; has = true; }
+                    }
+                    DestroyImmediate(baked);
+                }
+                else
+                {
+                    Vector3 localMin = referenceRoot.InverseTransformPoint(rends[i].bounds.min);
+                    if (localMin.y < minY) { minY = localMin.y; has = true; }
+                }
+            }
+            return has ? minY : 0f;
         }
 
         private static float MeasurePrefabLengthZ(GameObject root)
@@ -1108,6 +1506,9 @@ namespace Primordia.Player
         {
             if (_cam == null) _cam = Camera.main;
 
+            if (IsRespawning)
+                return;
+
             if (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode != PrimordiaMode.Playing)
             {
                 float uDt = Time.unscaledDeltaTime;
@@ -1120,11 +1521,44 @@ namespace Primordia.Player
                 return;
             }
 
-            if (IsRespawning)
-                return;
-
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+
+            if (_spineWindupPending)
+            {
+                _spineWindupTimer -= dt;
+                float wu = 1f - Mathf.Clamp01(_spineWindupTimer / 0.07f);
+                if (_activeScale >= 3 && _seismicAttachRoot != null && _seismicAttachRoot.activeInHierarchy)
+                {
+                    float bristle = 1f + wu * 0.28f;
+                    _seismicAttachRoot.transform.localScale = Vector3.one * bristle;
+                    ApplySpineWindupMpb(wu, clear: false);
+                }
+                if (_spineWindupTimer <= 0f)
+                {
+                    _spineWindupPending = false;
+                    if (_seismicAttachRoot != null) _seismicAttachRoot.transform.localScale = Vector3.one;
+                    ApplySpineWindupMpb(0f, clear: true);
+                    ExecutePendingSpineDischarge();
+                }
+            }
+            if (_abilityRecoilTimer > 0f) _abilityRecoilTimer = Mathf.Max(0f, _abilityRecoilTimer - dt);
+            if (_suctionPulseTimer > 0f) _suctionPulseTimer = Mathf.Max(0f, _suctionPulseTimer - dt);
+            if (_suctionSecondRingPending)
+            {
+                _suctionSecondRingPendingTimer -= dt;
+                if (_suctionSecondRingPendingTimer <= 0f)
+                {
+                    _suctionSecondRingPending = false;
+                    ShockwavePulseEffect.Instance?.SpawnPathwayAbilityRing(_suctionSecondRingOrigin, _suctionSecondRingRadius, PrimordiaPalette.Hex("#1FE0D4"), 0.56f, inwardEaseIn: true, delay: 0f);
+                }
+            }
+            if (_broodDilateTimer > 0f) _broodDilateTimer = Mathf.Max(0f, _broodDilateTimer - dt);
+            if (_electroContractTimer > 0f) _electroContractTimer = Mathf.Max(0f, _electroContractTimer - dt);
+            if (_voltaicVibeTimer > 0f) _voltaicVibeTimer = Mathf.Max(0f, _voltaicVibeTimer - dt);
+            if (_leapTakeoffSquashTimer > 0f) _leapTakeoffSquashTimer = Mathf.Max(0f, _leapTakeoffSquashTimer - dt);
+            if (_leapLandSquashTimer > 0f) _leapLandSquashTimer = Mathf.Max(0f, _leapLandSquashTimer - dt);
+            if (_biomechTargetArcTimer > 0f) _biomechTargetArcTimer = Mathf.Max(0f, _biomechTargetArcTimer - dt);
 
             if (_pulseCooldownRemaining > 0f)
                 _pulseCooldownRemaining = Mathf.Max(0f, _pulseCooldownRemaining - dt);
@@ -1144,7 +1578,7 @@ namespace Primordia.Player
                 EmitDashBowSparks(dt);
                 if (_dashActiveTimer <= 0f)
                 {
-                    _dashReboundTimer = 0.18f;
+                    _dashReboundTimer = 0.22f;
                     _dashKnockbackGraceTimer = 0.10f;
                 }
             }
@@ -1166,6 +1600,10 @@ namespace Primordia.Player
                 _silentProtectionTimer = Mathf.Max(0f, _silentProtectionTimer - dt);
             if (_skidCooldown > 0f)
                 _skidCooldown = Mathf.Max(0f, _skidCooldown - dt);
+            if (_radIncompatibleBannerCooldown > 0f)
+                _radIncompatibleBannerCooldown = Mathf.Max(0f, _radIncompatibleBannerCooldown - dt);
+            if (_biomechOverloadTimer > 0f)
+                _biomechOverloadTimer = Mathf.Max(0f, _biomechOverloadTimer - dt);
             if (_dashGlintTimer > 0f)
                 _dashGlintTimer = Mathf.Max(0f, _dashGlintTimer - dt);
             if (_vortexGlintTimer > 0f)
@@ -1180,6 +1618,9 @@ namespace Primordia.Player
                 UpdateLethalOuterZone(dt);
             UpdateSovereignMossFootprints(dt);
             UpdateVenomClouds(dt);
+            UpdateSpineVolleyPool(dt);
+            UpdateBiomechEra3PassiveAura(dt);
+            UpdateElectrolyticAndBiomechLightning(dt);
             UpdateCorrosivePockets(dt);
             if (_dnaEchoTimer > 0f)
             {
@@ -1272,39 +1713,81 @@ namespace Primordia.Player
             float zone2R = _activeConfig != null ? _activeConfig.zone2Radius : 18.5f;
             float lethalRadius = _activeConfig != null ? _activeConfig.playableRadius : 26f;
 
-            // Bono de Red Micorrizica (+22%), penalizacion de telarana pegajosa (-45%) y radiacion ambiental suave en Ruinas Post-Humanas
+            // Bono de Red Micorrizica (+22%), inmunidad/penalizacion de telarana y asimetria de radiacion en Era III
             float extMult = 1.0f;
             bool useChunkWorld = _activeScale >= 3 && Scale3ChunkManager.Instance != null;
+            EvolutionBranch e3Path = _activeScale >= 3 ? ResolveEra3Pathway(eco) : EvolutionBranch.None;
+            IsBloodFrenzyActiveDebug = false;
             if (_activeScale >= 3 && !IsLeaping)
             {
-                if (Scale3MycorrhizalRig.Instance != null && Scale3MycorrhizalRig.Instance.IsPlayerOnLitVeinNow)
+                if (e3Path == EvolutionBranch.Symbiotic && Scale3MycorrhizalRig.Instance != null && Scale3MycorrhizalRig.Instance.IsPlayerOnLitVeinNow)
                     extMult *= (1.0f + Scale3MycorrhizalRig.VeinSpeedBonusRatio);
-                if (PredatorManager.Instance != null && PredatorManager.Instance.IsPlayerInStickyWeb(transform.position))
-                    extMult *= 0.55f;
-                if (useChunkWorld && Scale3ChunkManager.Instance.IsInRadioactiveCore(transform.position, out float rad01))
+
+                if (e3Path == EvolutionBranch.Seismic && PredatorManager.Instance != null && desiredDir.sqrMagnitude > 0.04f
+                    && PredatorManager.Instance.IsMovingTowardBleedingPrey(transform.position, desiredDir))
+                {
+                    IsBloodFrenzyActiveDebug = true;
+                    extMult *= 1.15f;
+                }
+
+                if (PredatorManager.Instance != null)
+                {
+                    if (e3Path == EvolutionBranch.TechRadioactive)
+                        PredatorManager.Instance.DissolveStickyWebsAt(transform.position, 2.2f);
+                    else if (PredatorManager.Instance.IsPlayerInStickyWeb(transform.position))
+                        extMult *= 0.55f;
+                }
+
+                if (useChunkWorld && Scale3ChunkManager.Instance.IsInRadioactiveCore(transform.position, out float rad01, out Vector3 ruinCenter, out _))
                 {
                     IsInRadioactiveZone = true;
-                    float mitigation = eco != null ? eco.RadiationMitigationFactor : 0f;
-                    LastRadiationMitigationDebug = mitigation;
-                    extMult *= Mathf.Lerp(1.0f, 0.84f, rad01 * (1f - mitigation));
-                    _radDrainTimer -= dt;
-                    if (_radDrainTimer <= 0f)
+                    if (e3Path == EvolutionBranch.TechRadioactive)
                     {
-                        _radDrainTimer = 1.25f;
-                        double drain = (!DevGodMode && eco != null) ? System.Math.Max(1.0, eco.Biomass * 0.008 * (1f - mitigation)) : 0.0;
-                        LastRadiationDrainDebug = drain;
-                        if (drain > 0.0) eco.ApplyRadiationBiomassDrain(drain);
+                        LastRadiationMitigationDebug = 1f;
+                        LastRadiationDrainDebug = 0.0;
+                        extMult *= 1.15f;
+                        eco?.SetBiomechRadiationHomeBonus(true);
+                    }
+                    else
+                    {
+                        eco?.SetBiomechRadiationHomeBonus(false);
+                        // Radiacion prohibida para Depredadora y Simbiotica: rechazo suave hacia afuera + drenaje acelerado
+                        Vector3 outward = transform.position - ruinCenter;
+                        outward.y = 0f;
+                        if (outward.sqrMagnitude < 0.001f) outward = Vector3.forward;
+                        outward.Normalize();
+                        float pushMag = Mathf.Lerp(10f, 22f, rad01);
+                        _knockbackVelocity = Vector3.Lerp(_knockbackVelocity, outward * pushMag, 1f - Mathf.Exp(-12f * dt));
+                        float inDot = Vector3.Dot(desiredDir, -outward);
+                        if (inDot > 0f)
+                            desiredDir = (desiredDir + outward * inDot).normalized;
+                        LastRadiationMitigationDebug = 0f;
+                        _radDrainTimer -= dt;
+                        if (_radDrainTimer <= 0f)
+                        {
+                            _radDrainTimer = 0.65f;
+                            double drain = (!DevGodMode && eco != null) ? System.Math.Max(3.0, eco.Biomass * 0.024) : 0.0;
+                            LastRadiationDrainDebug = drain;
+                            if (drain > 0.0) eco.ApplyRadiationBiomassDrain(drain);
+                        }
+                        if (_radIncompatibleBannerCooldown <= 0f)
+                        {
+                            _radIncompatibleBannerCooldown = 2.2f;
+                            RadiationIncompatibleAttempted?.Invoke();
+                        }
                     }
                 }
                 else
                 {
                     IsInRadioactiveZone = false;
-                    _radDrainTimer = 0.5f;
+                    eco?.SetBiomechRadiationHomeBonus(false);
+                    _radDrainTimer = 0.45f;
                 }
             }
             else
             {
                 IsInRadioactiveZone = false;
+                eco?.SetBiomechRadiationHomeBonus(false);
             }
             if (eco != null)
                 eco.SetExternalSpeedMultiplier(extMult);
@@ -1357,7 +1840,8 @@ namespace Primordia.Player
 
                 float dCenter = useChunkWorld ? Mathf.Max(Mathf.Abs(pos.x), Mathf.Abs(pos.z)) : new Vector2(pos.x, pos.z).magnitude;
                 float activeBorder = useChunkWorld ? Scale3ChunkManager.PlayableHalfExtent : lethalRadius;
-                IsInToxicZone = useChunkWorld ? IsInRadioactiveZone : (dCenter > zone2R);
+                bool isBiomechLeapE3 = _activeScale >= 3 && ResolveEra3Pathway(eco) == EvolutionBranch.TechRadioactive;
+                IsInToxicZone = useChunkWorld ? (IsInRadioactiveZone && !isBiomechLeapE3) : (dCenter > zone2R);
                 IsInLethalZone = !useChunkWorld && dCenter > activeBorder;
                 Era3BorderFactor01 = useChunkWorld ? Scale3MycorrhizalRig.ComputeBorderFogFactor01(pos) : 0f;
                 CurrentSpeed = Vector3.Distance(_leapStartXZ, _leapEndXZ) / leapDur;
@@ -1391,7 +1875,8 @@ namespace Primordia.Player
 
                 transform.position = pos;
                 bool isPbrNow = IsEra3FormPbr(_showcaseStageOverride >= 0 ? _showcaseStageOverride : (eco != null ? eco.CurrentTaxonomicStage : 0));
-                _currentPitch = isPbrNow ? 0f : Mathf.Lerp(-26f, 20f, u);
+                float leapPitch = Mathf.Clamp(-vy * 1.85f, -18f, 16f);
+                _currentPitch = Mathf.Lerp(_currentPitch, isPbrNow ? leapPitch * 0.65f : Mathf.Lerp(-26f, 20f, u), 1f - Mathf.Exp(-10f * dt));
                 _currentBankRoll = 0f;
                 if (visualRoot != null)
                     visualRoot.localRotation = Quaternion.Euler(_currentPitch, 0f, 0f);
@@ -1412,7 +1897,8 @@ namespace Primordia.Player
             float baseSpeed = eco != null ? eco.MoveSpeed : 6.0f;
             float distFromCenter = useChunkWorld ? Mathf.Max(Mathf.Abs(transform.position.x), Mathf.Abs(transform.position.z)) : new Vector2(transform.position.x, transform.position.z).magnitude;
             float effBorder = useChunkWorld ? Scale3ChunkManager.PlayableHalfExtent : lethalRadius;
-            IsInToxicZone = useChunkWorld ? IsInRadioactiveZone : (distFromCenter > zone2R);
+            bool isBiomechE3 = _activeScale >= 3 && e3Path == EvolutionBranch.TechRadioactive;
+            IsInToxicZone = useChunkWorld ? (IsInRadioactiveZone && !isBiomechE3) : (distFromCenter > zone2R);
             IsInLethalZone = !useChunkWorld && distFromCenter > effBorder;
             Era3BorderFactor01 = useChunkWorld ? Scale3MycorrhizalRig.ComputeBorderFogFactor01(transform.position) : 0f;
 
@@ -1461,7 +1947,7 @@ namespace Primordia.Player
             _knockbackVelocity *= Mathf.Exp(-7.5f * dt);
             if (_knockbackVelocity.sqrMagnitude < 0.01f) _knockbackVelocity = Vector3.zero;
 
-            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.72f);
+            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : (0.72f * Mathf.Lerp(1.0f, 1.18f, Mathf.Clamp01((_smoothedEra3FormGrowth - 1.0f) / 0.38f))));
             if (_activeScale >= 3 && _isPerchedOnCap)
             {
                 bool elevated = transform.position.y > GroundYAt(nextPos) + 0.85f;
@@ -1587,7 +2073,9 @@ namespace Primordia.Player
             float curveBank = isEra3Pbr
                 ? Mathf.Clamp(-_smoothedAngularVel * 0.065f * (0.2f + 0.8f * speedNorm), -10f, 10f)
                 : Mathf.Clamp(-_smoothedAngularVel * 0.11f * (0.25f + 0.75f * speedNorm), -22f, 22f);
-            float targetRoll = curveBank + (isEra3Pbr ? 0f : idleRoll) + stepRock + slopeRoll;
+            float dashTargetBank = IsDashing ? Mathf.Clamp(-_smoothedAngularVel * 0.14f, -16f, 16f) : 0f;
+            _dashBankRoll = Mathf.Lerp(_dashBankRoll, dashTargetBank, 1f - Mathf.Exp(-12f * dt));
+            float targetRoll = curveBank + _dashBankRoll + (isEra3Pbr ? 0f : idleRoll) + stepRock + slopeRoll;
             float targetPitch = (isEra3Pbr ? 0f : (IsDashing ? 7.5f : Mathf.Clamp(speedNorm * 4.5f, 0f, 5.5f)) + idlePitch) + slopePitch;
             _currentBankRoll = Mathf.Lerp(_currentBankRoll, targetRoll, 1f - Mathf.Exp(-9.5f * dt));
             _currentPitch = Mathf.Lerp(_currentPitch, targetPitch, 1f - Mathf.Exp(-9.5f * dt));
@@ -1606,8 +2094,8 @@ namespace Primordia.Player
             {
                 var go = new GameObject("Era3PlayerContactShadow");
                 go.transform.SetParent(transform.parent, false);
-                Mesh disc = CreateSoftDiscMesh(24);
-                go.AddComponent<MeshFilter>().sharedMesh = disc;
+                _era3ContactShadowMesh = CreateSoftDiscMesh(24);
+                go.AddComponent<MeshFilter>().sharedMesh = _era3ContactShadowMesh;
                 _era3ContactShadowMr = go.AddComponent<MeshRenderer>();
                 _era3ContactShadowMr.shadowCastingMode = ShadowCastingMode.Off;
                 _era3ContactShadowMr.receiveShadows = false;
@@ -2031,7 +2519,13 @@ namespace Primordia.Player
             if (absorptionAuraTransform != null) absorptionAuraTransform.gameObject.SetActive(false);
             if (playerBaseHaloRenderer != null) playerBaseHaloRenderer.gameObject.SetActive(false);
 
-            yield return new WaitForSeconds(0.16f);
+            float waitDelay = 0f;
+            while (waitDelay < 0.16f)
+            {
+                if (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing)
+                    waitDelay += Time.deltaTime;
+                yield return null;
+            }
 
             float planeY = _activeConfig != null ? _activeConfig.playPlaneHeight : 0.35f;
             Vector3 fromPos = transform.position;
@@ -2040,11 +2534,14 @@ namespace Primordia.Player
             float elapsed = 0f;
             while (elapsed < returnDur)
             {
-                elapsed += Time.deltaTime;
-                float u = Mathf.Clamp01(elapsed / returnDur);
-                float smooth = u * u * (3f - 2f * u);
-                transform.position = Vector3.Lerp(fromPos, centerPos, smooth);
-                LethalZoneProgress01 = 1f - smooth;
+                if (PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing)
+                {
+                    elapsed += Time.deltaTime;
+                    float u = Mathf.Clamp01(elapsed / returnDur);
+                    float smooth = u * u * (3f - 2f * u);
+                    transform.position = Vector3.Lerp(fromPos, centerPos, smooth);
+                    LethalZoneProgress01 = 1f - smooth;
+                }
                 yield return null;
             }
 
@@ -2139,6 +2636,8 @@ namespace Primordia.Player
                 smPr.enabled = !hidden;
             if (_venomSprayParticles != null && _venomSprayParticles.TryGetComponent<ParticleSystemRenderer>(out var spPr))
                 spPr.enabled = !hidden;
+            if (hidden)
+                DeactivateBiomechLightningBolts();
         }
 
         private void HandleDashInput()
@@ -2151,14 +2650,22 @@ namespace Primordia.Player
 
         public bool TriggerDash()
         {
+            if (IsDashBlockedByToxicZone)
+            {
+                _squashTimer = 0.08f;
+                DashBlockedByToxicAttempted?.Invoke();
+                return false;
+            }
+
             if (_dashCooldownRemaining > 0.01f)
                 return false;
 
             _dashCooldownRemaining = DashCooldownDuration;
-            _dashChargeTimer = _activeScale >= 3 ? 0.07f : 0.06f;
+            _dashChargeTimer = 0.05f;
             float activeDur = EffectiveDashDuration;
             _dashActiveTimer = activeDur + _dashChargeTimer;
             _dashReboundTimer = 0f;
+            _dashMistTrailTimer = 0f;
             _slipstreamTimer = _dashActiveTimer + EffectiveSlipstreamDuration;
 
             Vector3 dir = SampleDesiredDirection();
@@ -2172,6 +2679,28 @@ namespace Primordia.Player
                 EmitTerrestrialDustPuff(transform.position - _dashDirection * 0.35f, -_dashDirection, 14, 0.32f);
                 OrbitalCameraRig.Instance?.TriggerDashFovKick(4.2f, 0.34f);
                 PrimordiaAudio.Instance?.PlayTerrestrialDash(dashLvl);
+                if (ResolveEra3Pathway(EconomyManager.Instance) == EvolutionBranch.Symbiotic)
+                {
+                    EnsureVenomSystemInitialized();
+                    if (_venomSmokeParticles != null)
+                    {
+                        Color mistCol = PrimordiaPalette.Hex("#1FE0D4");
+                        mistCol.a = 0.58f;
+                        for (int m = 0; m < 10; m++)
+                        {
+                            Vector2 r2 = Random.insideUnitCircle * 2.1f;
+                            _venomSmokeParticles.Emit(new ParticleSystem.EmitParams
+                            {
+                                position = transform.position + new Vector3(r2.x, Random.Range(0.25f, 0.85f), r2.y),
+                                velocity = new Vector3(r2.x * 0.35f, Random.Range(0.15f, 0.45f), r2.y * 0.35f),
+                                startSize = Random.Range(1.8f, 3.0f),
+                                startLifetime = Random.Range(0.95f, 1.45f),
+                                startColor = mistCol
+                            }, 1);
+                        }
+                    }
+                    PredatorManager.Instance?.ApplyCalmingMistSlow(transform.position, 5.4f, 1.5f);
+                }
             }
             else
             {
@@ -2247,28 +2776,807 @@ namespace Primordia.Player
             if (_activeScale >= 3)
             {
                 float lvlT = (Mathf.Clamp(vortexLvl, 1, EconomyManager.MaxAbilityLevel) - 1) / (float)(EconomyManager.MaxAbilityLevel - 1);
-                float cloudRadius = Mathf.Lerp(6.0f, 12.5f, lvlT);
-                float cloudDuration = Mathf.Lerp(3.8f, 4.8f, lvlT);
-                SpawnVenomCloud(transform.position, cloudRadius, cloudDuration);
-                PrimordiaAudio.Instance?.PlayVenomSpray();
+                EvolutionBranch e3Br = ResolveEra3Pathway(eco);
+                if (e3Br == EvolutionBranch.Seismic)
+                {
+                    // Anticipacion rapida (0.07s): erizar puas dorsales + destello carmesi antes de disparar
+                    _spineWindupPending = true;
+                    _spineWindupTimer = 0.07f;
+                    _spineWindupIsEra3 = true;
+                    _spineWindupLevel = vortexLvl;
+                    _spineWindupRadius = Mathf.Lerp(8.5f, 13.5f, lvlT);
+                    return true;
+                }
+                if (e3Br == EvolutionBranch.Symbiotic)
+                {
+                    int broodCount = ResourceNodeManager.Instance != null
+                        ? ResourceNodeManager.Instance.SpawnSymbioticBroodlings(transform.position, vortexLvl)
+                        : 0;
+                    _broodDilateTimer = 0.24f;
+                    ShockwavePulseEffect.Instance?.SpawnPathwayAbilityRing(transform.position, 5.8f, PrimordiaPalette.Hex("#1FE0D4"), 0.56f, inwardEaseIn: false);
+                    ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                        transform.position + Vector3.up * 0.45f, 2.2f,
+                        PrimordiaPalette.Hex("#1FE0D4"), PrimordiaPalette.SovereignCrest, 18, 2.0f, 5.5f);
+                    if (broodCount > 0 && eco != null && eco.HasKeystone("ks_sym_venom_swarm"))
+                        PredatorManager.Instance?.ApplyPacifistRepelPulse(transform.position, 6.2f, 8.0f);
+                    PrimordiaAudio.Instance?.PlayBroodDispatchChime();
+                    GetActiveEra3PbrLocomotion()?.TriggerVenomPulse();
+                    _squashTimer = 0.22f;
+                    return true;
+                }
+
+                // Via Biomecanica -> Aura Electrolitica (Pasiva permanente) + Sobrecarga Voltaica [ESPACIO]
+                float overloadRadius = Mathf.Lerp(9.5f, 12.5f, lvlT);
+                _biomechOverloadRadius = overloadRadius;
+                _biomechOverloadTimer = 2.0f;
+                _electroContractTimer = 0.16f;
+                _voltaicVibeTimer = 0.22f;
+                _biomechTargetArcTimer = 0.22f;
+                SpawnElectrolyticPulseVfx(transform.position, overloadRadius, 1.35f);
+                PredatorManager.Instance?.TriggerBiomechVoltaicOverload(transform.position, overloadRadius, vortexLvl);
+                ResourceNodeManager.Instance?.TriggerRadioactiveShardMagnetPulse(transform.position, overloadRadius * 1.45f);
+                ResourceNodeManager.Instance?.TriggerVortexPulse(transform.position, overloadRadius * 1.15f, 1.35f, includeMicroplastics: false);
+                PrimordiaAudio.Instance?.PlayElectrolyticZap(isOverload: true);
                 GetActiveEra3PbrLocomotion()?.TriggerVenomPulse();
-                _squashTimer = 0.24f;
+                _squashTimer = 0.20f;
                 return true;
             }
 
             float vortexRadius = eco != null ? eco.VortexRadius : 6.0f;
             float pullPower = eco != null ? eco.VortexPullPower : 1.0f;
+            EvolutionBranch e2Branch = ResolveEra2SpacePathway(eco);
 
-            int stage = eco != null ? eco.CurrentTaxonomicStage : 0;
-            Color primary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
-            Color secondary = PrimordiaPalette.GetSpeciesAccent(_activeScale, stage);
+            if (e2Branch == EvolutionBranch.Seismic)
+            {
+                // Anticipacion rapida (0.07s) -> Descarga de Espinas Era II
+                _spineWindupPending = true;
+                _spineWindupTimer = 0.07f;
+                _spineWindupIsEra3 = false;
+                _spineWindupLevel = vortexLvl;
+                _spineWindupRadius = vortexRadius;
+                return true;
+            }
 
-            ShockwavePulseEffect.Instance?.SpawnVortexImplosion(transform, transform.position, vortexRadius, primary, secondary, vortexLvl);
-            ResourceNodeManager.Instance?.TriggerVortexPulse(transform.position, vortexRadius, pullPower);
-            PredatorManager.Instance?.TriggerVortexVulnerability(transform.position, vortexRadius);
+            if (e2Branch == EvolutionBranch.TechRadioactive)
+            {
+                // Via Biomecanica -> Pulso Electrolitico: contraccion rapida + nube verde suavizada + rayos azul neon ramificados
+                _electroContractTimer = 0.16f;
+                SpawnElectrolyticPulseVfx(transform.position, vortexRadius, 1.35f);
+                ShockwavePulseEffect.Instance?.SpawnPathwayAbilityRing(transform.position, vortexRadius * 1.08f, PrimordiaPalette.Hex("#6BFF38"), 0.48f, inwardEaseIn: false);
+                ShockwavePulseEffect.Instance?.SpawnPathwayAbilityRing(transform.position, vortexRadius * 0.85f, PrimordiaPalette.Hex("#38E8FF"), 0.38f, inwardEaseIn: false, delay: 0.05f);
+                PredatorManager.Instance?.TriggerElectrolyticPulse(transform.position, vortexRadius);
+                ResourceNodeManager.Instance?.TriggerMicroplasticMagnetPulse(transform.position, vortexRadius * 1.65f);
+                PrimordiaAudio.Instance?.PlayElectrolyticZap(isOverload: false);
+                return true;
+            }
+
+            // Via Simbiotica -> Succion Nutritiva: latido organico + anillos cian ease-in + espiral suave
+            _suctionPulseTimer = 1.10f;
+            _suctionSecondRingPending = true;
+            _suctionSecondRingPendingTimer = 0.22f;
+            _suctionSecondRingOrigin = transform.position;
+            _suctionSecondRingRadius = vortexRadius * 1.14f;
+            ShockwavePulseEffect.Instance?.SpawnPathwayAbilityRing(transform.position, vortexRadius * 1.18f, PrimordiaPalette.Hex("#1FE0D4"), 0.56f, inwardEaseIn: true, delay: 0f);
+            ShockwavePulseEffect.Instance?.SpawnVortexImplosion(transform, transform.position, vortexRadius * 1.18f, PrimordiaPalette.Hex("#1FE0D4"), PrimordiaPalette.Hex("#34F5B2"), vortexLvl);
+            ResourceNodeManager.Instance?.TriggerVortexPulse(transform.position, vortexRadius * 1.18f, pullPower * 1.15f, includeMicroplastics: false);
+            if (eco != null && eco.HasKeystone("ks_sym_venom_swarm"))
+                PredatorManager.Instance?.TriggerSymbioticSwarmFrenzy(transform.position, vortexRadius * 1.35f, 5.0f);
             PrimordiaAudio.Instance?.PlayVortexImplosion();
             _squashTimer = 0.24f;
             return true;
+        }
+
+        private void ApplySpineWindupMpb(float wu, bool clear)
+        {
+            if (_seismicSpikes == null) return;
+            if (clear)
+            {
+                for (int i = 0; i < _seismicSpikes.Length; i++)
+                {
+                    Transform sp = _seismicSpikes[i];
+                    if (sp == null) continue;
+                    Renderer[] rs = sp.GetComponentsInChildren<Renderer>(true);
+                    for (int r = 0; r < rs.Length; r++)
+                        if (rs[r] != null) rs[r].SetPropertyBlock(null);
+                }
+                return;
+            }
+            if (_assimMpb == null) _assimMpb = new MaterialPropertyBlock();
+            Color crimson = PrimordiaPalette.Hex("#D9534F") * Mathf.Lerp(0.8f, 3.2f, Mathf.Clamp01(wu));
+            _assimMpb.Clear();
+            _assimMpb.SetColor("_EmissionColor", crimson);
+            for (int i = 0; i < _seismicSpikes.Length; i++)
+            {
+                Transform sp = _seismicSpikes[i];
+                if (sp == null) continue;
+                Renderer[] rs = sp.GetComponentsInChildren<Renderer>(true);
+                for (int r = 0; r < rs.Length; r++)
+                    if (rs[r] != null) rs[r].SetPropertyBlock(_assimMpb);
+            }
+        }
+
+        private void ExecutePendingSpineDischarge()
+        {
+            _abilityRecoilTimer = 0.20f;
+            _squashTimer = 0.22f;
+            if (_spineWindupIsEra3)
+            {
+                SpawnFrontalSpineBarrageVfx(transform.position, transform.forward, _spineWindupRadius, 27.5f, _spineWindupLevel);
+                PredatorManager.Instance?.TriggerEra3SpineBarrage(transform.position, transform.forward, _spineWindupRadius, 30f, _spineWindupLevel);
+                PrimordiaAudio.Instance?.PlaySpineVolleyCrack();
+                GetActiveEra3PbrLocomotion()?.TriggerVenomPulse();
+            }
+            else
+            {
+                SpawnSpineVolleyVfx(transform.position, _spineWindupRadius, _spineWindupLevel);
+                ShockwavePulseEffect.Instance?.SpawnPathwayAbilityRing(transform.position, _spineWindupRadius * 1.08f, PrimordiaPalette.Hex("#D9534F"), 0.40f, inwardEaseIn: false);
+                PredatorManager.Instance?.TriggerSpineVolley(transform.position, _spineWindupRadius);
+                PrimordiaAudio.Instance?.PlaySpineVolleyCrack();
+            }
+        }
+
+        private static Mesh CreateOrganicQuillNeedleMesh()
+        {
+            const int sides = 6;
+            float[] ringY = { -0.10f, 0.08f, 0.34f, 0.68f, 1.00f };
+            float[] ringR = { 0.09f, 0.145f, 0.105f, 0.052f, 0.008f };
+            int ringCount = ringY.Length;
+            var verts = new Vector3[ringCount * sides + 1];
+            var uvs = new Vector2[verts.Length];
+            var tris = new List<int>(ringCount * sides * 6);
+
+            for (int r = 0; r < ringCount; r++)
+            {
+                float v = r / (float)(ringCount - 1);
+                for (int s = 0; s < sides; s++)
+                {
+                    float a = (s / (float)sides) * Mathf.PI * 2f;
+                    int idx = r * sides + s;
+                    verts[idx] = new Vector3(Mathf.Cos(a) * ringR[r], ringY[r], Mathf.Sin(a) * ringR[r] * 0.85f);
+                    uvs[idx] = new Vector2(s / (float)sides, v);
+                }
+            }
+            int tipIdx = ringCount * sides;
+            verts[tipIdx] = new Vector3(0f, 1.06f, 0f);
+            uvs[tipIdx] = new Vector2(0.5f, 1f);
+
+            for (int r = 0; r < ringCount - 1; r++)
+            {
+                for (int s = 0; s < sides; s++)
+                {
+                    int n = (s + 1) % sides;
+                    int i0 = r * sides + s;
+                    int i1 = r * sides + n;
+                    int i2 = (r + 1) * sides + s;
+                    int i3 = (r + 1) * sides + n;
+                    tris.Add(i0); tris.Add(i2); tris.Add(i1);
+                    tris.Add(i1); tris.Add(i2); tris.Add(i3);
+                }
+            }
+            int topStart = (ringCount - 1) * sides;
+            for (int s = 0; s < sides; s++)
+            {
+                int n = (s + 1) % sides;
+                tris.Add(topStart + s);
+                tris.Add(tipIdx);
+                tris.Add(topStart + n);
+            }
+
+            var m = new Mesh { name = "Mesh_OrganicQuillNeedle" };
+            m.vertices = verts;
+            m.uv = uvs;
+            m.triangles = tris.ToArray();
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        private static Texture2D CreateSpineGradientTexture()
+        {
+            var tex = new Texture2D(1, 16, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            Color darkBase = PrimordiaPalette.Hex("#8F1D24");
+            Color tipCrimson = PrimordiaPalette.Hex("#FF5A52");
+            for (int y = 0; y < 16; y++)
+            {
+                float t = y / 15f;
+                tex.SetPixel(0, y, Color.Lerp(darkBase, tipCrimson, Mathf.SmoothStep(0f, 1f, t)));
+            }
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        private void EnsureSpineVolleyPool()
+        {
+            if (_spinePoolRoot != null) return;
+            _spinePoolRoot = new GameObject("__SpineVolleyPool").transform;
+            _spineMesh = CreateOrganicQuillNeedleMesh();
+            _spineGradTex = CreateSpineGradientTexture();
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            _spineMat = new Material(lit) { enableInstancing = true };
+            _spineMat.SetTexture("_BaseMap", _spineGradTex);
+            _spineMat.SetColor("_BaseColor", Color.white);
+            if (_spineMat.HasProperty("_Smoothness")) _spineMat.SetFloat("_Smoothness", 0.34f);
+            if (_spineMat.HasProperty("_EmissionColor"))
+            {
+                _spineMat.EnableKeyword("_EMISSION");
+                _spineMat.SetColor("_EmissionColor", PrimordiaPalette.Hex("#C82A2F") * 0.85f);
+            }
+
+            Shader streakSh = Shader.Find("Universal Render Pipeline/Unlit");
+            _spineTrailMat = new Material(streakSh);
+            _spineTrailMat.SetColor("_BaseColor", new Color(0.95f, 0.34f, 0.32f, 0.62f));
+            _spineTrailMat.SetFloat("_Surface", 1f);
+            _spineTrailMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            _spineTrailMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            _spineTrailMat.SetInt("_ZWrite", 0);
+            _spineTrailMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _spineTrailMat.renderQueue = 3018;
+
+            var trailGrad = new Gradient();
+            trailGrad.SetKeys(
+                new[] { new GradientColorKey(PrimordiaPalette.Hex("#FF5A52"), 0f), new GradientColorKey(PrimordiaPalette.Hex("#8F1D24"), 1f) },
+                new[] { new GradientAlphaKey(0.62f, 0f), new GradientAlphaKey(0f, 1f) });
+
+            for (int i = 0; i < 18; i++)
+            {
+                var go = new GameObject($"SpineProj_{i}");
+                go.transform.SetParent(_spinePoolRoot, false);
+                go.AddComponent<MeshFilter>().sharedMesh = _spineMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _spineMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+
+                var tr = go.AddComponent<TrailRenderer>();
+                tr.sharedMaterial = _spineTrailMat;
+                tr.colorGradient = trailGrad;
+                tr.minVertexDistance = 0.06f;
+                tr.time = 0.16f;
+                tr.startWidth = 0.075f;
+                tr.endWidth = 0.0f;
+                tr.shadowCastingMode = ShadowCastingMode.Off;
+                tr.receiveShadows = false;
+
+                go.SetActive(false);
+                _spinePool.Add(new SpineProjectile
+                {
+                    go = go,
+                    tf = go.transform,
+                    trail = tr
+                });
+            }
+        }
+
+        private void SpawnSpineVolleyVfx(Vector3 origin, float radius, int level)
+        {
+            EnsureSpineVolleyPool();
+            Color darkCrimson = PrimordiaPalette.Hex("#8F1D24");
+            Color tipCrimson = PrimordiaPalette.Hex("#E05252");
+            float reach = Mathf.Max(5.5f, radius * 1.12f);
+            const float dur = 0.42f;
+            int count = _spinePool.Count;
+            float baseScale = Mathf.Lerp(0.48f, 0.72f, (Mathf.Clamp(level, 1, 5) - 1) / 4f);
+            for (int i = 0; i < count; i++)
+            {
+                float ang = (i / (float)count) * Mathf.PI * 2f + Random.Range(-5f, 5f) * Mathf.Deg2Rad;
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                float spdMult = Random.Range(0.88f, 1.18f);
+                float szMult = Random.Range(0.85f, 1.20f);
+                float delay = Random.Range(0f, 0.05f);
+                SpineProjectile sp = _spinePool[i];
+                sp.active = true;
+                sp.launched = delay <= 0.001f;
+                sp.launchDelay = delay;
+                sp.origin = origin + Vector3.up * 0.38f + dir * 0.45f;
+                sp.dir = dir;
+                sp.elapsed = 0f;
+                sp.duration = dur / spdMult;
+                sp.speed = (reach / dur) * spdMult;
+                sp.baseScale = baseScale;
+                sp.sizeMult = szMult;
+                sp.tf.position = sp.origin;
+                sp.tf.rotation = Quaternion.LookRotation(dir, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);
+                sp.tf.localScale = new Vector3(baseScale * szMult, baseScale * szMult * 1.75f, baseScale * szMult);
+                if (sp.trail != null) sp.trail.Clear();
+                sp.go.SetActive(sp.launched);
+            }
+            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(origin + Vector3.up * 0.32f, radius * 0.42f, darkCrimson, tipCrimson, 16, 2.5f, 7.2f);
+        }
+
+        private void SpawnFrontalSpineBarrageVfx(Vector3 origin, Vector3 forward, float range, float coneHalfAngleDeg, int level)
+        {
+            EnsureSpineVolleyPool();
+            Color darkCrimson = PrimordiaPalette.Hex("#8F1D24");
+            Color tipCrimson = PrimordiaPalette.Hex("#E05252");
+            Vector3 fwd = new Vector3(forward.x, 0f, forward.z);
+            if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+            fwd.Normalize();
+            const float dur = 0.42f;
+            int fireCount = Mathf.Clamp(9 + (level + 1) / 2, 9, 12);
+            float baseScale = Mathf.Lerp(0.85f, 1.15f, (Mathf.Clamp(level, 1, 5) - 1) / 4f);
+            for (int i = 0; i < _spinePool.Count; i++)
+            {
+                SpineProjectile sp = _spinePool[i];
+                if (i >= fireCount)
+                {
+                    sp.active = false;
+                    sp.launched = false;
+                    if (sp.trail != null) sp.trail.Clear();
+                    if (sp.go != null) sp.go.SetActive(false);
+                    continue;
+                }
+                float t = fireCount > 1 ? (i / (float)(fireCount - 1)) * 2f - 1f : 0f;
+                float yawOff = Mathf.Clamp(t * (coneHalfAngleDeg * 0.82f) + Random.Range(-5.5f, 5.5f), -coneHalfAngleDeg, coneHalfAngleDeg);
+                Vector3 dir = Quaternion.Euler(0f, yawOff, 0f) * fwd;
+                float spdMult = Random.Range(0.88f, 1.18f);
+                float szMult = Random.Range(0.85f, 1.20f);
+                float stagger = (i / (float)Mathf.Max(1, fireCount - 1)) * 0.14f + Random.Range(-0.01f, 0.01f);
+                stagger = Mathf.Clamp(stagger, 0f, 0.14f);
+                float yOff = Random.Range(0.45f, 0.72f);
+
+                sp.active = true;
+                sp.launched = stagger <= 0.001f;
+                sp.launchDelay = stagger;
+                sp.origin = origin + Vector3.up * yOff + dir * 0.72f;
+                sp.dir = dir;
+                sp.elapsed = 0f;
+                sp.duration = dur / spdMult;
+                sp.speed = (range / dur) * spdMult;
+                sp.baseScale = baseScale;
+                sp.sizeMult = szMult;
+                sp.tf.position = sp.origin;
+                sp.tf.rotation = Quaternion.LookRotation(dir, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);
+                sp.tf.localScale = new Vector3(baseScale * szMult, baseScale * szMult * 2.45f, baseScale * szMult);
+                if (sp.trail != null) sp.trail.Clear();
+                sp.go.SetActive(sp.launched);
+            }
+            ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(origin + fwd * 1.15f + Vector3.up * 0.48f, 1.2f, darkCrimson, tipCrimson, 10, 3.2f, 7.8f);
+        }
+
+        private void UpdateBiomechEra3PassiveAura(float dt)
+        {
+            if (!IsBiomechPassiveAuraActiveDebug) return;
+            EnsureVenomSystemInitialized();
+
+            float auraR = CurrentBiomechAuraRadiusDebug;
+            bool overload = _biomechOverloadTimer > 0f;
+            _biomechAuraTickTimer -= dt;
+            if (_biomechAuraTickTimer <= 0f)
+            {
+                _biomechAuraTickTimer = 0.35f;
+                PredatorManager.Instance?.TickBiomechElectrolyticAura(transform.position, auraR, overload, VortexLevel);
+            }
+
+            // Nube verde suave y continua rodeando al organismo (0 PointLights, 100% pooled)
+            _biomechAuraSmokeTimer -= dt;
+            if (_biomechAuraSmokeTimer <= 0f && _venomSmokeParticles != null && !_venomHiddenForShowcase)
+            {
+                int currentCount = _venomSmokeParticles.particleCount;
+                int maxP = overload ? 44 : 28;
+                _biomechAuraSmokeTimer = overload ? 0.055f : 0.09f;
+                int emitBatch = (!overload && currentCount < 10) ? 2 : 1;
+                if (currentCount < maxP)
+                {
+                    for (int e = 0; e < emitBatch && _venomSmokeParticles.particleCount < maxP; e++)
+                    {
+                        float ang = Random.Range(0f, Mathf.PI * 2f);
+                        float dist = overload
+                            ? Random.Range(0.45f, Mathf.Min(auraR * 0.65f, 5.2f))
+                            : Random.Range(0.35f, 2.35f);
+                        Vector3 pPos = transform.position + new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
+                        float gY = GroundYAt(pPos);
+                        pPos.y = gY + Random.Range(0.58f, 0.95f);
+                        Color mist = Color.Lerp(PrimordiaPalette.Hex("#3CE82A"), PrimordiaPalette.Hex("#58FF45"), Random.value);
+                        mist.a = overload ? Random.Range(0.18f, 0.26f) : Random.Range(0.14f, 0.22f);
+                        _venomSmokeParticles.Emit(new ParticleSystem.EmitParams
+                        {
+                            position = pPos,
+                            velocity = new Vector3(Mathf.Cos(ang) * (overload ? 0.55f : 0.22f), Random.Range(0.05f, 0.14f), Mathf.Sin(ang) * (overload ? 0.55f : 0.22f)),
+                            startSize = overload ? Random.Range(2.0f, 2.8f) : Random.Range(1.45f, 2.05f),
+                            startLifetime = overload ? Random.Range(1.05f, 1.45f) : Random.Range(1.25f, 1.80f),
+                            startColor = mist
+                        }, 1);
+                    }
+                }
+            }
+        }
+
+        private void UpdateSpineVolleyPool(float dt)
+        {
+            for (int i = 0; i < _spinePool.Count; i++)
+            {
+                SpineProjectile sp = _spinePool[i];
+                if (!sp.active) continue;
+                if (!sp.launched)
+                {
+                    sp.launchDelay -= dt;
+                    if (sp.launchDelay > 0f) continue;
+                    sp.launched = true;
+                    sp.tf.position = sp.origin;
+                    if (sp.trail != null) sp.trail.Clear();
+                    sp.go.SetActive(true);
+                }
+                sp.elapsed += dt;
+                float u = sp.elapsed / Mathf.Max(0.05f, sp.duration);
+                if (u >= 1f)
+                {
+                    sp.active = false;
+                    sp.launched = false;
+                    if (sp.trail != null) sp.trail.Clear();
+                    if (sp.go != null) sp.go.SetActive(false);
+                    continue;
+                }
+                sp.tf.position += sp.dir * (sp.speed * dt);
+                float fade = Mathf.Lerp(1f, 0.38f, u * u);
+                float sXZ = sp.baseScale * sp.sizeMult * fade;
+                float sY = sp.baseScale * sp.sizeMult * Mathf.Lerp(2.45f, 0.95f, u);
+                sp.tf.localScale = new Vector3(sXZ, sY, sXZ);
+            }
+        }
+
+        private void EnsureBiomechLightningPool()
+        {
+            if (_biomechBoltRoot != null) return;
+            _biomechBoltRoot = new GameObject("__BiomechLightningPool").transform;
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            _biomechBoltMat = new Material(unlit);
+            // Azul electrico saturado sin HDR > 1.0 ni quemar a blanco
+            _biomechBoltMat.SetColor("_BaseColor", new Color(0.08f, 0.72f, 1.00f, 0.94f));
+            _biomechBoltMat.SetFloat("_Surface", 1f);
+            _biomechBoltMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            _biomechBoltMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            _biomechBoltMat.SetInt("_ZWrite", 0);
+            _biomechBoltMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _biomechBoltMat.renderQueue = 3022;
+
+            _biomechBoltGrad = new Gradient();
+            _biomechBoltGrad.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(PrimordiaPalette.Hex("#146BFF"), 0f),
+                    new GradientColorKey(PrimordiaPalette.Hex("#00B8FF"), 0.45f),
+                    new GradientColorKey(PrimordiaPalette.Hex("#00B8FF"), 0.55f),
+                    new GradientColorKey(PrimordiaPalette.Hex("#146BFF"), 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0.28f, 0f),
+                    new GradientAlphaKey(0.96f, 0.45f),
+                    new GradientAlphaKey(0.96f, 0.55f),
+                    new GradientAlphaKey(0.18f, 1f)
+                });
+
+            for (int i = 0; i < BiomechBoltCount; i++)
+                _biomechBolts[i] = CreatePooledBolt($"BiomechCloudBolt_{i}", 0.036f, 0.010f);
+            for (int i = 0; i < BiomechForkBoltCount; i++)
+                _biomechForkBolts[i] = CreatePooledBolt($"BiomechForkBolt_{i}", 0.022f, 0.006f);
+            for (int i = 0; i < BiomechAuraBoltCount; i++)
+            {
+                _biomechAuraBolts[i] = CreatePooledBolt($"BiomechAuraBolt_{i}", 0.032f, 0.008f);
+                _biomechAuraBoltTimers[i] = Random.Range(0.01f, 0.08f);
+                _biomechAuraBoltVisible[i] = false;
+            }
+            for (int i = 0; i < BiomechTargetArcCount; i++)
+                _biomechTargetArcs[i] = CreatePooledBolt($"BiomechTargetArc_{i}", 0.036f, 0.010f);
+        }
+
+        private LineRenderer CreatePooledBolt(string name, float startWidth, float endWidth)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_biomechBoltRoot, false);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.useWorldSpace = true;
+            lr.positionCount = 6;
+            lr.startWidth = startWidth;
+            lr.endWidth = endWidth;
+            lr.numCapVertices = 2;
+            lr.colorGradient = _biomechBoltGrad;
+            lr.shadowCastingMode = ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            lr.sharedMaterial = _biomechBoltMat;
+            go.SetActive(false);
+            return lr;
+        }
+
+        private void SpawnElectrolyticPulseVfx(Vector3 origin, float radius, float duration)
+        {
+            EnsureVenomSystemInitialized();
+            EnsureBiomechLightningPool();
+            _electrolyticVfxCenter = new Vector3(origin.x, GroundYAt(origin), origin.z);
+            _electrolyticVfxRadius = Mathf.Max(4.0f, radius);
+            _electrolyticVfxRemaining = duration;
+            _biomechBoltJitterTimer = 0f;
+
+            // Expansion suave de nube verde toxica (#3CE82A -> #58FF45) sin aro plano chillon
+            if (_venomSmokeParticles != null)
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    float ang = (i / 20f) * Mathf.PI * 2f + Random.Range(-0.22f, 0.22f);
+                    float dist = Mathf.Min(_electrolyticVfxRadius * 0.60f, 4.8f) * Mathf.Sqrt(Random.Range(0.08f, 0.90f));
+                    Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                    Vector3 pPos = _electrolyticVfxCenter + dir * dist;
+                    pPos.y = GroundYAt(pPos) + Random.Range(0.58f, 0.96f);
+                    Color c = Color.Lerp(PrimordiaPalette.Hex("#3CE82A"), PrimordiaPalette.Hex("#58FF45"), Random.value);
+                    c.a = Random.Range(0.18f, 0.26f);
+                    var ep = new ParticleSystem.EmitParams
+                    {
+                        position = pPos,
+                        velocity = dir * Random.Range(0.35f, 1.05f) + Vector3.up * Random.Range(0.08f, 0.24f),
+                        startSize = Random.Range(1.8f, 2.5f),
+                        startLifetime = Random.Range(0.95f, Mathf.Max(1.05f, duration)),
+                        startColor = c
+                    };
+                    _venomSmokeParticles.Emit(ep, 1);
+                }
+            }
+            if (_venomSprayParticles != null)
+            {
+                Color neonBlue = PrimordiaPalette.Hex("#00B8FF");
+                Color deepBlue = PrimordiaPalette.Hex("#146BFF");
+                for (int i = 0; i < 10; i++)
+                {
+                    float ang = Random.Range(0f, Mathf.PI * 2f);
+                    float dist = Random.Range(0.4f, Mathf.Min(_electrolyticVfxRadius * 0.45f, 3.2f));
+                    Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                    Color c = i % 2 == 0 ? neonBlue : deepBlue;
+                    c.a = 0.65f;
+                    var ep = new ParticleSystem.EmitParams
+                    {
+                        position = _electrolyticVfxCenter + dir * dist + Vector3.up * Random.Range(0.28f, 0.78f),
+                        velocity = dir * Random.Range(0.45f, 1.35f) + Vector3.up * Random.Range(0.2f, 0.65f),
+                        startSize = Random.Range(0.22f, 0.42f),
+                        startLifetime = Random.Range(0.28f, 0.55f),
+                        startColor = c
+                    };
+                    _venomSprayParticles.Emit(ep, 1);
+                }
+            }
+            JitterCloudBolts(_electrolyticVfxCenter, _electrolyticVfxRadius, 5, 0.036f);
+        }
+
+        private void JitterCloudBolts(Vector3 center, float radius, int activeBolts, float width)
+        {
+            if (_biomechBoltRoot == null) return;
+            float maxRad = Mathf.Clamp(radius * 0.45f, 1.4f, 3.6f);
+            for (int i = 0; i < BiomechBoltCount; i++)
+            {
+                LineRenderer lr = _biomechBolts[i];
+                if (lr == null) continue;
+                bool show = i < activeBolts;
+                lr.gameObject.SetActive(show);
+                if (!show) continue;
+                lr.startWidth = width;
+                lr.endWidth = width * 0.28f;
+                float a0 = Random.Range(0f, Mathf.PI * 2f);
+                float r0 = Random.Range(0.30f, maxRad * 0.62f);
+                float len = Random.Range(0.65f, 1.45f);
+                float dirAng = Random.Range(0f, Mathf.PI * 2f);
+                Vector3 p0 = new Vector3(center.x + Mathf.Cos(a0) * r0, 0f, center.z + Mathf.Sin(a0) * r0);
+                float g0 = GroundYAt(p0);
+                p0.y = g0 + Random.Range(0.28f, 0.75f);
+                Vector3 p1 = p0 + new Vector3(Mathf.Cos(dirAng) * len, Random.Range(-0.18f, 0.22f), Mathf.Sin(dirAng) * len);
+                Vector2 rel = new Vector2(p1.x - center.x, p1.z - center.z);
+                if (rel.magnitude > maxRad)
+                {
+                    rel = rel.normalized * maxRad;
+                    p1.x = center.x + rel.x;
+                    p1.z = center.z + rel.y;
+                }
+                p1.y = Mathf.Clamp(p1.y, g0 + 0.22f, g0 + 0.88f);
+                for (int k = 0; k < 6; k++)
+                {
+                    float t = k / 5f;
+                    Vector3 pt = Vector3.Lerp(p0, p1, t);
+                    if (k > 0 && k < 5)
+                        pt += new Vector3(Random.Range(-0.09f, 0.09f), Random.Range(-0.06f, 0.06f), Random.Range(-0.09f, 0.09f));
+                    lr.SetPosition(k, pt);
+                }
+                // Sub-rama corta pooled saliendo del punto medio
+                if (i < BiomechForkBoltCount && _biomechForkBolts[i] != null)
+                {
+                    LineRenderer fk = _biomechForkBolts[i];
+                    fk.gameObject.SetActive(true);
+                    Vector3 mid = Vector3.Lerp(p0, p1, Random.Range(0.35f, 0.65f));
+                    float fa = dirAng + (i % 2 == 0 ? 1f : -1f) * Random.Range(0.65f, 1.35f);
+                    float fr = Random.Range(0.28f, 0.58f);
+                    Vector3 fend = mid + new Vector3(Mathf.Cos(fa) * fr, Random.Range(-0.12f, 0.14f), Mathf.Sin(fa) * fr);
+                    fend.y = Mathf.Clamp(fend.y, g0 + 0.20f, g0 + 0.86f);
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float t = k / 5f;
+                        Vector3 pt = Vector3.Lerp(mid, fend, t);
+                        if (k > 0 && k < 5)
+                            pt += new Vector3(Random.Range(-0.055f, 0.055f), Random.Range(-0.04f, 0.04f), Random.Range(-0.055f, 0.055f));
+                        fk.SetPosition(k, pt);
+                    }
+                }
+            }
+            for (int i = activeBolts; i < BiomechForkBoltCount; i++)
+                if (_biomechForkBolts[i] != null && _biomechForkBolts[i].gameObject.activeSelf)
+                    _biomechForkBolts[i].gameObject.SetActive(false);
+        }
+
+        private void UpdateElectrolyticAndBiomechLightning(float dt)
+        {
+            bool era3Biomech = _activeScale >= 3 && !IsApexVisualActive && ResolveEffectiveVisualPathway(EconomyManager.Instance) == EvolutionBranch.TechRadioactive;
+
+            // Nube activa: Pulso Electrolitico en Era II O Nube Venenosa de Forma Biomecanica en Era III
+            Vector3 cloudCenter = Vector3.zero;
+            float cloudRadius = 0f;
+            bool showCloudBolts = false;
+            if (_electrolyticVfxRemaining > 0f)
+            {
+                _electrolyticVfxRemaining = Mathf.Max(0f, _electrolyticVfxRemaining - dt);
+                if (_electrolyticVfxRemaining > 0f)
+                {
+                    cloudCenter = _electrolyticVfxCenter;
+                    cloudRadius = _electrolyticVfxRadius;
+                    showCloudBolts = true;
+                }
+            }
+            else if (era3Biomech && !_venomHiddenForShowcase)
+            {
+                for (int i = 0; i < _venomClouds.Count; i++)
+                {
+                    VenomCloudInstance c = _venomClouds[i];
+                    if (!c.active) continue;
+                    float expandU = Mathf.Clamp01(c.elapsed / 0.60f);
+                    float expand01 = 1f - Mathf.Pow(1f - expandU, 3f);
+                    cloudCenter = c.center;
+                    cloudRadius = Mathf.Lerp(0.8f, c.targetRadius, expand01);
+                    showCloudBolts = true;
+                    break;
+                }
+            }
+
+            if (showCloudBolts)
+            {
+                EnsureBiomechLightningPool();
+                _biomechBoltJitterTimer -= dt;
+                if (_biomechBoltJitterTimer <= 0f)
+                {
+                    _biomechBoltJitterTimer = 0.08f;
+                    JitterCloudBolts(_electrolyticVfxRemaining > 0f && _biomechOverloadTimer > 0f ? transform.position : cloudCenter, cloudRadius, 5, 0.036f);
+                }
+            }
+            else if (_biomechBoltRoot != null)
+            {
+                for (int i = 0; i < BiomechBoltCount; i++)
+                    if (_biomechBolts[i] != null && _biomechBolts[i].gameObject.activeSelf)
+                        _biomechBolts[i].gameObject.SetActive(false);
+                for (int i = 0; i < BiomechForkBoltCount; i++)
+                    if (_biomechForkBolts[i] != null && _biomechForkBolts[i].gameObject.activeSelf)
+                        _biomechForkBolts[i].gameObject.SetActive(false);
+            }
+
+            // Rafaga breve (0.22s) de rayos azul neon finos hacia fragmentos radiactivos y enemigos en rango
+            if (_biomechTargetArcTimer > 0f && !_venomHiddenForShowcase)
+            {
+                EnsureBiomechLightningPool();
+                _arcTargetBuffer.Clear();
+                ResourceNodeManager.Instance?.GetActivePulledShardPositions(_arcTargetBuffer);
+                PredatorManager.Instance?.GetNearbyActiveEnemyPositions(transform.position, _biomechOverloadRadius + 2.0f, _arcTargetBuffer);
+                Vector3 src = transform.position + Vector3.up * 0.55f;
+                for (int i = 0; i < BiomechTargetArcCount; i++)
+                {
+                    LineRenderer arc = _biomechTargetArcs[i];
+                    if (arc == null) continue;
+                    bool showArc = i < _arcTargetBuffer.Count;
+                    arc.gameObject.SetActive(showArc);
+                    if (!showArc) continue;
+                    Vector3 dst = _arcTargetBuffer[i];
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float t = k / 5f;
+                        Vector3 pt = Vector3.Lerp(src, dst, t);
+                        if (k > 0 && k < 5)
+                            pt += new Vector3(Random.Range(-0.14f, 0.14f), Random.Range(-0.09f, 0.12f), Random.Range(-0.14f, 0.14f));
+                        arc.SetPosition(k, pt);
+                    }
+                }
+            }
+            else if (_biomechBoltRoot != null)
+            {
+                for (int i = 0; i < BiomechTargetArcCount; i++)
+                    if (_biomechTargetArcs[i] != null && _biomechTargetArcs[i].gameObject.activeSelf)
+                        _biomechTargetArcs[i].gameObject.SetActive(false);
+            }
+
+            // En Era III Biomecanica: micro-rayos azul neon cortos y finos (0.45-1.15m) contenidos dentro de la nube verde
+            if (IsBiomechPassiveAuraActiveDebug && !_venomHiddenForShowcase)
+            {
+                EnsureBiomechLightningPool();
+                float maxMistR = _biomechOverloadTimer > 0f ? 4.5f : 2.35f;
+                float gPlayer = GroundYAt(transform.position);
+                for (int i = 0; i < BiomechAuraBoltCount; i++)
+                {
+                    LineRenderer lr = _biomechAuraBolts[i];
+                    if (lr == null) continue;
+                    _biomechAuraBoltTimers[i] -= dt;
+                    if (_biomechAuraBoltTimers[i] <= 0f)
+                    {
+                        _biomechAuraBoltVisible[i] = !_biomechAuraBoltVisible[i];
+                        if (_biomechAuraBoltVisible[i])
+                        {
+                            _biomechAuraBoltTimers[i] = Random.Range(0.06f, 0.13f);
+                            lr.startWidth = 0.032f;
+                            lr.endWidth = 0.008f;
+                            float a0 = Random.Range(0f, Mathf.PI * 2f);
+                            float r0 = Random.Range(0.35f, _biomechOverloadTimer > 0f ? 2.6f : 1.35f);
+                            float len = Random.Range(0.45f, 1.15f);
+                            float dirAng = Random.Range(0f, Mathf.PI * 2f);
+                            Vector3 p0 = new Vector3(
+                                transform.position.x + Mathf.Cos(a0) * r0,
+                                gPlayer + Random.Range(0.28f, 0.72f),
+                                transform.position.z + Mathf.Sin(a0) * r0);
+                            Vector3 p1 = p0 + new Vector3(
+                                Mathf.Cos(dirAng) * len,
+                                Random.Range(-0.14f, 0.16f),
+                                Mathf.Sin(dirAng) * len);
+                            Vector2 rel = new Vector2(p1.x - transform.position.x, p1.z - transform.position.z);
+                            if (rel.magnitude > maxMistR)
+                            {
+                                rel = rel.normalized * maxMistR;
+                                p1.x = transform.position.x + rel.x;
+                                p1.z = transform.position.z + rel.y;
+                            }
+                            p1.y = Mathf.Clamp(p1.y, gPlayer + 0.24f, gPlayer + 0.85f);
+                            for (int k = 0; k < 6; k++)
+                            {
+                                float t = k / 5f;
+                                Vector3 pt = Vector3.Lerp(p0, p1, t);
+                                if (k > 0 && k < 5)
+                                    pt += new Vector3(Random.Range(-0.085f, 0.085f), Random.Range(-0.055f, 0.055f), Random.Range(-0.085f, 0.085f));
+                                lr.SetPosition(k, pt);
+                            }
+                            lr.gameObject.SetActive(true);
+                        }
+                        else
+                        {
+                            _biomechAuraBoltTimers[i] = Random.Range(0.03f, 0.09f);
+                            lr.gameObject.SetActive(false);
+                        }
+                    }
+                }
+            }
+            else if (_biomechBoltRoot != null)
+            {
+                for (int i = 0; i < BiomechAuraBoltCount; i++)
+                {
+                    _biomechAuraBoltVisible[i] = false;
+                    if (_biomechAuraBolts[i] != null && _biomechAuraBolts[i].gameObject.activeSelf)
+                        _biomechAuraBolts[i].gameObject.SetActive(false);
+                }
+            }
+        }
+
+        private void DeactivateBiomechLightningBolts()
+        {
+            if (_biomechBoltRoot == null) return;
+            for (int i = 0; i < BiomechBoltCount; i++)
+                if (_biomechBolts[i] != null) _biomechBolts[i].gameObject.SetActive(false);
+            for (int i = 0; i < BiomechForkBoltCount; i++)
+                if (_biomechForkBolts[i] != null) _biomechForkBolts[i].gameObject.SetActive(false);
+            for (int i = 0; i < BiomechAuraBoltCount; i++)
+                if (_biomechAuraBolts[i] != null) _biomechAuraBolts[i].gameObject.SetActive(false);
+            for (int i = 0; i < BiomechTargetArcCount; i++)
+                if (_biomechTargetArcs[i] != null) _biomechTargetArcs[i].gameObject.SetActive(false);
+        }
+
+        private void DeactivateEra2BranchVfx()
+        {
+            _electrolyticVfxRemaining = 0f;
+            for (int i = 0; i < _spinePool.Count; i++)
+            {
+                _spinePool[i].active = false;
+                if (_spinePool[i].go != null) _spinePool[i].go.SetActive(false);
+            }
+            DeactivateBiomechLightningBolts();
         }
 
         private void EnsureVenomSystemInitialized()
@@ -2299,7 +3607,7 @@ namespace Primordia.Player
                 main.startSpeed = 0f;
                 main.startSize = new ParticleSystem.MinMaxCurve(3.0f, 5.2f);
                 main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-                main.maxParticles = 45;
+                main.maxParticles = 64;
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
 
                 var em = _venomSmokeParticles.emission;
@@ -2311,8 +3619,8 @@ namespace Primordia.Player
 
                 var noise = _venomSmokeParticles.noise;
                 noise.enabled = true;
-                noise.strength = 0.55f;
-                noise.frequency = 0.32f;
+                noise.strength = 0.45f;
+                noise.frequency = 0.30f;
 
                 var szLife = _venomSmokeParticles.sizeOverLifetime;
                 szLife.enabled = true;
@@ -2326,7 +3634,7 @@ namespace Primordia.Player
                 var sg = new Gradient();
                 sg.SetKeys(
                     new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1.0f, 0.06f), new GradientAlphaKey(0.68f, 0.45f), new GradientAlphaKey(0f, 1f) });
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.22f), new GradientAlphaKey(0.55f, 0.60f), new GradientAlphaKey(0f, 1f) });
                 colLife.color = sg;
 
                 var smPr = smGo.GetComponent<ParticleSystemRenderer>();
@@ -2344,8 +3652,8 @@ namespace Primordia.Player
                     _venomSmokeMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
                     _venomSmokeMat.SetInt("_ZWrite", 0);
                     _venomSmokeMat.SetFloat("_SoftParticlesEnabled", 1f);
-                    _venomSmokeMat.SetFloat("_SoftParticlesNearFadeDistance", 0.25f);
-                    _venomSmokeMat.SetFloat("_SoftParticlesFarFadeDistance", 1.85f);
+                    _venomSmokeMat.SetFloat("_SoftParticlesNearFadeDistance", 0.45f);
+                    _venomSmokeMat.SetFloat("_SoftParticlesFarFadeDistance", 2.80f);
                     _venomSmokeMat.EnableKeyword("_SOFTPARTICLES_ON");
                     _venomSmokeMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                     _venomSmokeMat.renderQueue = 3016;
@@ -2401,7 +3709,9 @@ namespace Primordia.Player
                 if (sp != null)
                 {
                     _venomParticleMat = new Material(sp);
-                    _venomParticleMat.SetTexture("_BaseMap", ProceduralTextureFactory.CreateSoftGlowCircleTexture(128));
+                    if (_venomGlowTex == null)
+                        _venomGlowTex = ProceduralTextureFactory.CreateSoftGlowCircleTexture(128);
+                    _venomParticleMat.SetTexture("_BaseMap", _venomGlowTex);
                     _venomParticleMat.SetColor("_BaseColor", Color.white);
                     _venomParticleMat.SetFloat("_HdrScale", 1.18f);
                     _venomParticleMat.SetFloat("_MaxHdr", 1.48f);
@@ -2425,13 +3735,15 @@ namespace Primordia.Player
                 {
                     float nx = (x / (float)(size - 1)) * 2f - 1f;
                     float r2 = nx * nx + ny * ny;
-                    if (r2 >= 1f)
+                    if (r2 >= 0.64f)
                     {
                         cols[y * size + x] = new Color(0f, 0f, 0f, 0f);
                         continue;
                     }
-                    float gauss = Mathf.Exp(-2.6f * r2) * (1f - r2);
-                    float wisp = 0.82f + 0.12f * Mathf.Sin(nx * 3.8f + ny * 2.9f) + 0.06f * Mathf.Cos(ny * 5.8f - nx * 4.4f);
+                    float normR2 = r2 / 0.64f;
+                    float falloff = Mathf.Pow(Mathf.Clamp01(1f - normR2), 3.0f);
+                    float gauss = Mathf.Exp(-3.0f * normR2) * falloff;
+                    float wisp = 0.88f + 0.08f * Mathf.Sin(nx * 3.8f + ny * 2.9f) + 0.04f * Mathf.Cos(ny * 5.8f - nx * 4.4f);
                     cols[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(gauss * wisp));
                 }
             }
@@ -2734,6 +4046,7 @@ namespace Primordia.Player
                 _venomSmokeParticles.Clear();
             ActiveVenomCloudCount = 0;
             ActiveVenomCloudRemaining = 0f;
+            DeactivateBiomechLightningBolts();
         }
 
         private void UpdateVenomClouds(float dt)
@@ -2820,9 +4133,10 @@ namespace Primordia.Player
 
                         if (_venomSprayParticles != null && _venomSprayParticles.particleCount < 30)
                         {
-                            Color pc = Random.value < 0.58f
-                                ? PrimordiaPalette.Hex("#6BFF38")
-                                : PrimordiaPalette.Hex("#22E58B");
+                            bool isE3Biomech = _activeScale >= 3 && !IsApexVisualActive && ResolveEffectiveVisualPathway(EconomyManager.Instance) == EvolutionBranch.TechRadioactive;
+                            Color pc = (isE3Biomech && Random.value < 0.36f)
+                                ? PrimordiaPalette.Hex("#38E8FF")
+                                : (Random.value < 0.58f ? PrimordiaPalette.Hex("#6BFF38") : PrimordiaPalette.Hex("#22E58B"));
                             pc.a = 0.72f * density;
                             var ep = new ParticleSystem.EmitParams
                             {
@@ -3014,10 +4328,10 @@ namespace Primordia.Player
             }
             UpdateEra3ContactShadow(nextPos, CurrentFlightAltitude);
 
-            // Banking organico hacia el interior del giro (14-22 deg) y cabeceo dinamico al ascender/planear
-            float bankFromDir = desiredDir.sqrMagnitude > 0.05f ? -Vector3.Dot(desiredDir, transform.right) * 18f : 0f;
-            float bankFromYaw = -Mathf.Clamp(turnRate * 0.14f, -20f, 20f);
-            float targetBank = Mathf.Clamp(bankFromDir * 0.65f + bankFromYaw * 0.55f, -22f, 22f);
+            // Banking organico hacia el interior del giro (16-26 deg) y cabeceo dinamico al ascender/planear
+            float bankFromDir = desiredDir.sqrMagnitude > 0.05f ? -Vector3.Dot(desiredDir, transform.right) * 24f : 0f;
+            float bankFromYaw = -Mathf.Clamp(turnRate * 0.18f, -24f, 24f);
+            float targetBank = Mathf.Clamp(bankFromDir * 0.65f + bankFromYaw * 0.60f, -26f, 26f);
             float targetPitch = IsSecretFlying ? (CurrentFlightAltitude < 12.2f ? -14f : (boostHeld ? -7f : -3f)) : 10f;
             _flightBankRoll = Mathf.Lerp(_flightBankRoll, targetBank, 1f - Mathf.Exp(-7.5f * dt));
             _flightPitch = Mathf.Lerp(_flightPitch, targetPitch, 1f - Mathf.Exp(-6.5f * dt));
@@ -3046,6 +4360,8 @@ namespace Primordia.Player
 
             // 2. Alas 3D de Tripo: visibles y plegadas en suelo si Vuelo Secreto esta desbloqueado, desplegadas en vuelo
             EconomyManager eco = EconomyManager.Instance;
+            bool apexActive = IsApexVisualActive;
+            UpdateApexGoldParticles(apexActive && !IsRespawning);
             bool shouldShowWings = _activeScale >= 3 && eco != null && eco.SecretFlightUnlocked && !IsRespawning;
             if (!shouldShowWings)
             {
@@ -3104,8 +4420,11 @@ namespace Primordia.Player
                 float flexAmt = IsSecretFlying ? (ascending ? 0.16f : 0.085f) : (_isGlidingDescent ? 0.03f : 0.0f);
                 float flutter = flying ? (IsSecretFlying ? 0.55f : 0.90f) : 0.05f;
                 float sweep = Mathf.Lerp(flying ? 0.08f : 0.35f, 0.85f, smoothFold);
-                Color branchCol = GetWingBranchColor(eco);
-                float pulse = flying ? (ascending ? 2.35f : 2.05f) : 1.45f;
+                Color branchCol = apexActive ? new Color(1.00f, 0.80f, 0.26f, 1f) : GetWingBranchColor(eco);
+                bool seiNotApex = !apexActive && ResolveEffectiveVisualPathway(eco) == EvolutionBranch.Seismic;
+                float pulse = apexActive
+                    ? (flying ? 2.45f : 1.95f)
+                    : ((flying ? (ascending ? 2.35f : 2.05f) : 1.45f) * (seiNotApex ? 0.78f : 1.0f));
 
                 _wingMpb.Clear();
                 _wingMpb.SetFloat("_FlexAmount", flexAmt);
@@ -3114,8 +4433,64 @@ namespace Primordia.Player
                 _wingMpb.SetFloat("_SweepBack", sweep);
                 _wingMpb.SetColor("_VeinTint", branchCol);
                 _wingMpb.SetFloat("_VeinPulse", pulse);
+                _wingMpb.SetFloat("_ApexAmount", apexActive ? 1.0f : 0.0f);
                 if (_leftWingMr != null) _leftWingMr.SetPropertyBlock(_wingMpb);
                 if (_rightWingMr != null) _rightWingMr.SetPropertyBlock(_wingMpb);
+            }
+        }
+
+        private void EnsureApexGoldParticles()
+        {
+            if (_apexGoldParticles != null || visualRoot == null) return;
+            EnsureVisualAssimilationRig();
+            var psGo = new GameObject("__ApexGoldParticles");
+            psGo.transform.SetParent(visualRoot, false);
+            psGo.transform.localPosition = new Vector3(0f, 0.65f, 0.02f);
+            _apexGoldParticles = psGo.AddComponent<ParticleSystem>();
+            var main = _apexGoldParticles.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 18;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.65f, 1.15f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.22f, 0.52f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.18f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(1.00f, 0.84f, 0.30f, 0.90f),
+                new Color(1.00f, 0.96f, 0.72f, 0.82f));
+            var em = _apexGoldParticles.emission;
+            em.enabled = false;
+            em.rateOverTime = 10f;
+            var sh = _apexGoldParticles.shape;
+            sh.enabled = true;
+            sh.shapeType = ParticleSystemShapeType.Sphere;
+            sh.radius = 0.75f;
+            var colLife = _apexGoldParticles.colorOverLifetime;
+            colLife.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(ApexGoldColor, 0f), new GradientColorKey(ApexChampagneColor, 0.6f), new GradientColorKey(ApexGoldColor, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.92f, 0.20f), new GradientAlphaKey(0.55f, 0.68f), new GradientAlphaKey(0f, 1f) });
+            colLife.color = g;
+            var pr = psGo.GetComponent<ParticleSystemRenderer>();
+            if (pr != null)
+            {
+                pr.shadowCastingMode = ShadowCastingMode.Off;
+                pr.receiveShadows = false;
+                if (_assimParticleMat != null) pr.sharedMaterial = _assimParticleMat;
+            }
+        }
+
+        private void UpdateApexGoldParticles(bool active)
+        {
+            if (active) EnsureApexGoldParticles();
+            if (_apexGoldParticles == null) return;
+            var em = _apexGoldParticles.emission;
+            em.enabled = active;
+            if (active)
+            {
+                em.rateOverTime = (IsAirborneFlight || CurrentSpeed > 3.0f) ? 16f : 8f;
+                if (!_apexGoldParticles.isPlaying) _apexGoldParticles.Play();
             }
         }
 
@@ -3249,9 +4624,11 @@ namespace Primordia.Player
         {
             if (trail == null) return;
             var tGrad = new Gradient();
+            Color silver = new Color(0.93f, 0.96f, 1.00f, 1f);
+            Color gold = new Color(1.00f, 0.85f, 0.46f, 1f);
             tGrad.SetKeys(
-                new[] { new GradientColorKey(branchCol, 0f), new GradientColorKey(branchCol * 0.7f, 1f) },
-                new[] { new GradientAlphaKey(0.78f, 0f), new GradientAlphaKey(0.0f, 1f) });
+                new[] { new GradientColorKey(silver, 0f), new GradientColorKey(gold, 0.55f), new GradientColorKey(branchCol * 0.85f, 1f) },
+                new[] { new GradientAlphaKey(0.54f, 0f), new GradientAlphaKey(0.24f, 0.55f), new GradientAlphaKey(0.0f, 1f) });
             trail.colorGradient = tGrad;
         }
 
@@ -3361,13 +4738,32 @@ namespace Primordia.Player
         private void RefreshWingColorForBranch()
         {
             EconomyManager eco = EconomyManager.Instance;
-            Color c = GetWingBranchColor(eco);
+            bool apex = IsApexVisualActive;
+            Color c = apex ? ApexGoldColor : GetWingBranchColor(eco);
             if (_wingTrailMat != null)
-                _wingTrailMat.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.65f));
-            ApplyTrailBranchGradient(_leftWingTrail, c);
-            ApplyTrailBranchGradient(_rightWingTrail, c);
+                _wingTrailMat.SetColor("_BaseColor", new Color(c.r, c.g, c.b, apex ? 0.82f : 0.65f));
+            if (apex)
+            {
+                ApplyApexTrailGradient(_leftWingTrail);
+                ApplyApexTrailGradient(_rightWingTrail);
+            }
+            else
+            {
+                ApplyTrailBranchGradient(_leftWingTrail, c);
+                ApplyTrailBranchGradient(_rightWingTrail, c);
+            }
             if (_wingMembraneMat != null)
                 _wingMembraneMat.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.90f));
+        }
+
+        private static void ApplyApexTrailGradient(TrailRenderer trail)
+        {
+            if (trail == null) return;
+            var tGrad = new Gradient();
+            tGrad.SetKeys(
+                new[] { new GradientColorKey(ApexGoldColor, 0f), new GradientColorKey(ApexChampagneColor, 1f) },
+                new[] { new GradientAlphaKey(0.88f, 0f), new GradientAlphaKey(0.0f, 1f) });
+            trail.colorGradient = tGrad;
         }
 
         public bool TriggerAmphibiousLeap()
@@ -3432,6 +4828,7 @@ namespace Primordia.Player
             _leapStartXZ = new Vector3(transform.position.x, startY, transform.position.z);
             _leapEndXZ = endPos;
             _leapActiveTimer = _activeLeapDuration;
+            _leapTakeoffSquashTimer = 0.08f;
             _leapCooldownRemaining = LeapCooldownDuration;
             _dashActiveTimer = 0f;
             _dashChargeTimer = 0f;
@@ -3479,7 +4876,7 @@ namespace Primordia.Player
 
         private void TriggerSeismicLanding(Vector3 rawLandPos)
         {
-            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : 0.72f);
+            float playerRadius = _activeScale == 1 ? 0.55f : (_activeScale == 2 ? 0.48f : (0.72f * Mathf.Lerp(1.0f, 1.18f, Mathf.Clamp01((_smoothedEra3FormGrowth - 1.0f) / 0.38f))));
             float capTopY = 0f;
             bool landedOnCap = _activeScale >= 3 && Scale3MycorrhizalRig.Instance != null
                 && Scale3MycorrhizalRig.Instance.TryGetMushroomCapAt(new Vector2(rawLandPos.x, rawLandPos.z), out capTopY, out _);
@@ -3506,7 +4903,7 @@ namespace Primordia.Player
 
             PrimordiaAudio.Instance?.PlaySeismicLeapLanding();
             OrbitalCameraRig.Instance?.AddCameraShake(0.32f, 0.24f);
-            ShockwavePulseEffect.Instance?.SpawnPulse(impactGround, impactRadius);
+            ShockwavePulseEffect.Instance?.SpawnPathwayLandingWave(impactGround, impactRadius, ResolveEra3Pathway(eco));
             EmitTerrestrialDustPuff(rawLandPos, Vector3.up, 18, 0.34f);
 
             PredatorManager.Instance?.TriggerSeismicLeapImpact(impactGround, impactRadius, leapDmg);
@@ -3514,6 +4911,7 @@ namespace Primordia.Player
             Scale3MycorrhizalRig.Instance?.CrushFlexiblePropsAt(impactGround, impactRadius);
             ResourceNodeManager.Instance?.TriggerVortexPulse(rawLandPos, impactRadius * 0.85f, 1.35f);
             GetActiveEra3PbrLocomotion()?.TriggerLeapLand();
+            _leapLandSquashTimer = 0.24f;
             _squashTimer = 0.24f;
         }
 
@@ -3608,12 +5006,23 @@ namespace Primordia.Player
             {
                 EvolutionBranch curBr = eco.DominantBranch;
                 bool hasSeal = eco.Era1Mastery100 || eco.Era2Mastery100 || eco.Era3Mastery100;
-                if (curBr != _lastAppliedBranch || hasSeal != _lastAppliedHasSeal || curBr == EvolutionBranch.ApexAerial)
+                bool apexNow = IsApexVisualActive;
+                if (curBr != _lastAppliedBranch || hasSeal != _lastAppliedHasSeal || apexNow != _lastAppliedApexVisual || curBr == EvolutionBranch.ApexAerial)
                     ApplyActiveFormRuntimeTints(stage);
             }
 
-            // Escala global con Metabolismo + respiracion idle sutil + rebote suave Metamorfosis / Dash / Squash
-            float eraScale = _activeScale >= 3 ? 1.24f : (_activeScale == 2 ? 1.18f : 1.0f);
+            // Escala global con Metabolismo + crecimiento progresivo entre Formas 1-4 en Era III (1.00 -> 1.10 -> 1.22 -> 1.35; Apice 1.38)
+            float targetFormGrowth = GetEra3FormGrowthMultiplier(stage, IsApexVisualActive);
+            if (_activeScale >= 3)
+            {
+                float growthLerpK = 1f - Mathf.Exp(-6.5f * Mathf.Max(0.001f, dt));
+                _smoothedEra3FormGrowth = Mathf.Lerp(_smoothedEra3FormGrowth, targetFormGrowth, growthLerpK);
+            }
+            else
+            {
+                _smoothedEra3FormGrowth = 1.0f;
+            }
+            float eraScale = _activeScale >= 3 ? (1.14f * _smoothedEra3FormGrowth) : (_activeScale == 2 ? 1.18f : 1.0f);
             float idleFactor = 1f - Mathf.Clamp01(CurrentSpeed / 1.4f);
             float idleBreath = 1f + Mathf.Sin(Time.unscaledTime * 2.6f) * 0.032f * idleFactor;
             float targetBodyScale = eraScale * (1.0f + (metabolism / (float)EconomyManager.MaxPassiveBranchLevel) * 0.42f) * idleBreath;
@@ -3625,36 +5034,98 @@ namespace Primordia.Player
 
             float squashZ = 1f;
             float squashXY = 1f;
+            float squashYExtra = 1f;
             float forwardSurgeZ = 0f;
             float dashLvlT = (Mathf.Clamp(DashLevel, 1, EconomyManager.MaxAbilityLevel) - 1) / (float)(EconomyManager.MaxAbilityLevel - 1);
             if (_dashChargeTimer > 0f)
             {
-                squashZ = 0.80f;
-                squashXY = 1.22f;
-                forwardSurgeZ = -0.14f;
+                squashZ = 0.88f;
+                squashXY = 1.08f;
+                forwardSurgeZ = -0.10f;
             }
             else if (_dashActiveTimer > 0f)
             {
-                squashZ = Mathf.Lerp(1.24f, 1.50f, dashLvlT);
-                squashXY = Mathf.Lerp(0.86f, 0.74f, dashLvlT);
+                squashZ = Mathf.Lerp(1.22f, 1.32f, dashLvlT);
+                squashXY = Mathf.Lerp(0.88f, 0.82f, dashLvlT);
                 float activeFrac = Mathf.Clamp01(_dashActiveTimer / Mathf.Max(0.05f, EffectiveDashDuration));
-                forwardSurgeZ = Mathf.Lerp(0.18f, 0.42f, dashLvlT) * Mathf.Sin(activeFrac * Mathf.PI);
+                forwardSurgeZ = Mathf.Lerp(0.16f, 0.32f, dashLvlT) * Mathf.Sin(activeFrac * Mathf.PI);
             }
             else if (_dashReboundTimer > 0f)
             {
-                float u = _dashReboundTimer / 0.18f;
-                float bounce = Mathf.Sin(u * Mathf.PI * 1.5f) * u;
-                squashZ = 1f - bounce * 0.15f;
-                squashXY = 1f + bounce * 0.11f;
+                float t = 1f - Mathf.Clamp01(_dashReboundTimer / 0.22f);
+                float spring = Mathf.Exp(-7.5f * t) * Mathf.Sin(t * Mathf.PI * 3.0f);
+                squashZ = 1f - spring * 0.14f;
+                squashXY = 1f + spring * 0.10f;
             }
             else if (_squashTimer > 0f)
             {
                 float u = _squashTimer / 0.24f;
                 float wave = Mathf.Sin(u * Mathf.PI);
-                squashZ = 1f + wave * 0.20f;
-                squashXY = 1f - wave * 0.09f;
+                squashZ = 1f + wave * 0.16f;
+                squashXY = 1f - wave * 0.08f;
             }
-            if (_invulnTimer > 0f)
+            if (_spineWindupPending)
+            {
+                float wu = 1f - Mathf.Clamp01(_spineWindupTimer / 0.07f);
+                squashZ *= Mathf.Lerp(1f, 0.90f, wu);
+                squashXY *= Mathf.Lerp(1f, 1.10f, wu);
+            }
+            if (_abilityRecoilTimer > 0f)
+            {
+                float ru = _abilityRecoilTimer / 0.20f;
+                float rw = Mathf.Sin(ru * Mathf.PI);
+                forwardSurgeZ -= 0.26f * rw;
+                squashZ *= 1f - rw * 0.14f;
+                squashXY *= 1f + rw * 0.10f;
+            }
+            if (_suctionPulseTimer > 0f)
+            {
+                float su = _suctionPulseTimer / 1.10f;
+                float beat = Mathf.Sin((1f - su) * Mathf.PI * 6f) * su * 0.065f;
+                squashXY *= 1f + beat;
+                squashZ *= 1f + beat * 0.8f;
+            }
+            if (_broodDilateTimer > 0f)
+            {
+                float bu = Mathf.Sin((_broodDilateTimer / 0.24f) * Mathf.PI);
+                squashXY *= 1f + bu * 0.12f;
+                squashZ *= 1f + bu * 0.10f;
+            }
+            if (_electroContractTimer > 0f)
+            {
+                float eu = 1f - Mathf.Clamp01(_electroContractTimer / 0.16f);
+                float ew = eu < 0.45f ? Mathf.Lerp(0f, -0.14f, eu / 0.45f) : Mathf.Lerp(-0.14f, 0f, (eu - 0.45f) / 0.55f);
+                squashXY *= 1f + ew;
+                squashZ *= 1f + ew;
+            }
+            if (_leapTakeoffSquashTimer > 0f)
+            {
+                float tu = Mathf.Sin((_leapTakeoffSquashTimer / 0.08f) * Mathf.PI);
+                squashYExtra *= 1f - tu * 0.22f;
+                squashXY *= 1f + tu * 0.14f;
+            }
+            else if (IsLeaping)
+            {
+                squashZ *= 1.10f;
+                squashXY *= 0.94f;
+            }
+            if (_leapLandSquashTimer > 0f)
+            {
+                float lu = 1f - Mathf.Clamp01(_leapLandSquashTimer / 0.24f);
+                float spring = Mathf.Exp(-6.5f * lu) * Mathf.Sin(lu * Mathf.PI * 2.5f);
+                squashYExtra *= 1f - spring * 0.24f;
+                squashXY *= 1f + spring * 0.16f;
+            }
+            if (_activeScale >= 3)
+            {
+                // Deformacion corporal natural y solida en Era III (±6-8%)
+                squashZ = Mathf.Clamp(squashZ, 0.92f, 1.08f);
+                squashXY = Mathf.Clamp(squashXY, 0.93f, 1.07f);
+                squashYExtra = Mathf.Clamp(squashYExtra, 0.92f, 1.08f);
+                forwardSurgeZ = Mathf.Clamp(forwardSurgeZ, -0.10f, 0.14f);
+            }
+            bool isPlayingNow = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+            if (isPlayingNow && _invulnTimer > 0f)
             {
                 bool blinkOff = Mathf.Repeat(_invulnTimer * 14f, 1f) < 0.5f;
                 if (blinkOff) targetBodyScale *= 0.60f;
@@ -3668,9 +5139,15 @@ namespace Primordia.Player
 
             if (visualRoot != null)
             {
-                float sy = (_activeScale >= 3 && _dashChargeTimer > 0f) ? _smoothedBodyScale * 0.74f : (_smoothedBodyScale * _smoothedSquashXY);
+                float sy = _smoothedBodyScale * _smoothedSquashXY * squashYExtra;
+                float vibeX = 0f;
+                if (_voltaicVibeTimer > 0f)
+                {
+                    float vu = _voltaicVibeTimer / 0.22f;
+                    vibeX = Mathf.Sin(Time.unscaledTime * 88f) * 0.085f * vu;
+                }
                 visualRoot.localScale = new Vector3(_smoothedBodyScale * _smoothedSquashXY, sy, _smoothedBodyScale * _smoothedSquashZ);
-                visualRoot.localPosition = new Vector3(0f, 0f, _smoothedForwardSurge);
+                visualRoot.localPosition = new Vector3(vibeX, 0f, _smoothedForwardSurge);
             }
 
             Color speciesPrimary = PrimordiaPalette.GetSpeciesPrimary(_activeScale, stage);
@@ -3808,19 +5285,43 @@ namespace Primordia.Player
                                 Vector3 side = new Vector3(-fwd.z, 0f, fwd.x);
                                 float lateral = Random.Range(-0.72f, 0.72f);
                                 float vert = Random.Range(0.10f, 0.55f);
-                                float alpha = IsDashing ? 0.62f : (IsLeaping ? 0.54f : 0.42f);
-                                Color lineCol = IsDashing
-                                    ? new Color(0.68f, 0.94f, 1.00f, alpha)
-                                    : (IsLeaping ? new Color(0.76f, 0.96f, 1.00f, alpha) : new Color(0.58f, 0.88f, 1.00f, alpha));
+                                EvolutionBranch dashPath = ResolveEra3Pathway(eco);
+                                float alpha = IsDashing ? 0.72f : (IsLeaping ? 0.56f : 0.42f);
+                                Color lineCol;
+                                if (IsDashing && dashPath == EvolutionBranch.Seismic)
+                                    lineCol = new Color(0.85f, 0.32f, 0.31f, alpha);
+                                else if (IsDashing && dashPath == EvolutionBranch.Symbiotic)
+                                    lineCol = new Color(0.12f, 0.88f, 0.83f, alpha);
+                                else if (IsDashing && dashPath == EvolutionBranch.TechRadioactive)
+                                    lineCol = Random.value < 0.38f ? new Color(0.22f, 0.91f, 1.00f, alpha) : new Color(0.42f, 1.00f, 0.22f, alpha);
+                                else
+                                    lineCol = IsLeaping ? new Color(0.76f, 0.96f, 1.00f, alpha) : new Color(0.58f, 0.88f, 1.00f, alpha);
                                 var ep = new ParticleSystem.EmitParams
                                 {
                                     position = transform.position + side * lateral + Vector3.up * vert + fwd * 0.15f,
                                     velocity = -fwd * Mathf.Clamp(spd * 0.68f, 4.2f, 10.2f),
-                                    startSize = (IsDashing || IsLeaping) ? 0.082f : 0.058f,
-                                    startLifetime = (IsDashing || IsLeaping) ? 0.26f : 0.20f,
+                                    startSize = (IsDashing || IsLeaping) ? 0.088f : 0.058f,
+                                    startLifetime = (IsDashing || IsLeaping) ? 0.28f : 0.20f,
                                     startColor = lineCol
                                 };
                                 _e3MotionLinesPs.Emit(ep, 1);
+
+                                if (IsDashing && dashPath == EvolutionBranch.Symbiotic && _venomSmokeParticles != null)
+                                {
+                                    _dashMistTrailTimer -= dt;
+                                    if (_dashMistTrailTimer <= 0f)
+                                    {
+                                        _dashMistTrailTimer = 0.045f;
+                                        _venomSmokeParticles.Emit(new ParticleSystem.EmitParams
+                                        {
+                                            position = transform.position - fwd * 0.45f + Vector3.up * 0.42f,
+                                            velocity = -fwd * 0.8f + Vector3.up * 0.22f,
+                                            startSize = Random.Range(1.1f, 1.8f),
+                                            startLifetime = 0.72f,
+                                            startColor = new Color(0.12f, 0.88f, 0.83f, 0.32f)
+                                        }, 1);
+                                    }
+                                }
                             }
                         }
                     }
@@ -3837,13 +5338,21 @@ namespace Primordia.Player
                     liquidTrail.time = Mathf.Lerp(0.55f, 1.38f, mRatio) * (IsDashing ? Mathf.Lerp(1.1f, 1.5f, dashLvlT) : (highFlow ? 1.25f : 1f));
                     liquidTrail.widthMultiplier = (_activeScale >= 2 ? 0.60f : 0.44f) * dashWidthFactor;
 
+                    Color dashPathTint = speciesPrimary;
+                    if (IsDashing && _activeScale == 2)
+                    {
+                        EvolutionBranch e2d = ResolveEra2SpacePathway(eco);
+                        if (e2d == EvolutionBranch.Seismic) dashPathTint = PrimordiaPalette.Hex("#D9534F");
+                        else if (e2d == EvolutionBranch.Symbiotic) dashPathTint = PrimordiaPalette.Hex("#1FE0D4");
+                        else if (e2d == EvolutionBranch.TechRadioactive) dashPathTint = PrimordiaPalette.Hex("#6BFF38");
+                    }
                     Color trailStart = IsSlipstreaming
-                        ? new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.90f)
+                        ? new Color(dashPathTint.r, dashPathTint.g, dashPathTint.b, 0.90f)
                         : (highFlow
                             ? new Color(speciesAccent.r, speciesAccent.g, speciesAccent.b, 0.64f)
                             : new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0.48f));
                     liquidTrail.startColor = trailStart;
-                    liquidTrail.endColor = new Color(speciesPrimary.r, speciesPrimary.g, speciesPrimary.b, 0f);
+                    liquidTrail.endColor = new Color(dashPathTint.r, dashPathTint.g, dashPathTint.b, 0f);
                 }
 
                 if (outerLiquidTrail != null)
@@ -3873,7 +5382,7 @@ namespace Primordia.Player
             return branch switch
             {
                 EvolutionBranch.Symbiotic => PrimordiaPalette.Hex("#1FE0D4"),
-                EvolutionBranch.Seismic => PrimordiaPalette.Hex("#E88B28"),
+                EvolutionBranch.Seismic => PrimordiaPalette.Hex("#C94A48"),
                 EvolutionBranch.TechRadioactive => PrimordiaPalette.Hex("#6BFF38"),
                 EvolutionBranch.ApexAerial => Color.Lerp(
                     PrimordiaPalette.Hex("#38F2E6"),
@@ -3901,7 +5410,8 @@ namespace Primordia.Player
             _corrosivePocketRoot = rootGo.transform;
 
             Shader pUnlit = Shader.Find("Universal Render Pipeline/Unlit");
-            Texture2D tex = CreateVenomCloudSoftTexture(128);
+            if (_corrosivePocketTex == null) _corrosivePocketTex = CreateVenomCloudSoftTexture(128);
+            Texture2D tex = _corrosivePocketTex;
             var quadTmp = GameObject.CreatePrimitive(PrimitiveType.Quad);
             Mesh qMesh = quadTmp.GetComponent<MeshFilter>().sharedMesh;
             DestroyImmediate(quadTmp);
@@ -4103,17 +5613,22 @@ namespace Primordia.Player
             Color branchCol = GetBranchBaseColor(branch, Time.unscaledTime);
             float echoWave = _dnaEchoTimer > 0f ? Mathf.Sin((_dnaEchoTimer / 0.75f) * Mathf.PI) : 0f;
 
-            // Era III PBR: recolor dinamico por luminancia monocroma (cero contaminacion cian en Ambar/Verde)
+            // Era III PBR: recolor dinamico por luminancia monocroma + Volcanico Sismico + Apice Plata/Oro
             if (_activeScale >= 3 && IsEra3FormPbr(stage))
             {
+                bool apexActive = IsApexVisualActive;
+                _lastAppliedApexVisual = apexActive;
                 RefreshVisualAssimilationAttachments(stage);
                 if (_branchEmissionMpb == null) _branchEmissionMpb = new MaterialPropertyBlock();
                 EvolutionBranch eff = ResolveEffectiveVisualPathway(eco);
-                Color pathCol = GetUnifiedPathwayColor(eff);
+                bool volcanicSeismic = !apexActive && eff == EvolutionBranch.Seismic;
+                Color pathCol = apexActive ? ApexGoldColor : GetUnifiedPathwayColor(eff);
                 Color targetCol = echoWave > 0.001f
                     ? Color.Lerp(pathCol, _dnaEchoColor, echoWave * 0.55f)
                     : pathCol;
-                float hdrGain = 2.05f + 0.45f * echoWave;
+                float hdrGain = volcanicSeismic
+                    ? (1.38f + 0.30f * echoWave)
+                    : (apexActive ? (1.65f + 0.35f * echoWave) : (2.05f + 0.45f * echoWave));
                 Color hdrEmission = new Color(targetCol.r * hdrGain, targetCol.g * hdrGain, targetCol.b * hdrGain, 1f);
                 LastAppliedEra3BranchEmissionDebug = hdrEmission;
 
@@ -4127,6 +5642,8 @@ namespace Primordia.Player
                     {
                         _branchEmissionMpb.SetColor("_PathwayGlowColor", targetCol);
                         _branchEmissionMpb.SetFloat("_PathwayGlowGain", hdrGain);
+                        _branchEmissionMpb.SetFloat("_VolcanicAmount", volcanicSeismic ? 1.0f : 0.0f);
+                        _branchEmissionMpb.SetFloat("_ApexAmount", apexActive ? 1.0f : 0.0f);
                     }
                     else if (r.sharedMaterial.HasProperty("_EmissionColor"))
                     {
@@ -4136,6 +5653,7 @@ namespace Primordia.Player
                 }
                 return;
             }
+            _lastAppliedApexVisual = false;
             if (_assimRigRoot != null) _assimRigRoot.gameObject.SetActive(false);
 
             MeshRenderer[] renderers = activeForm.GetComponentsInChildren<MeshRenderer>(true);
@@ -4204,16 +5722,16 @@ namespace Primordia.Player
 
             Color seiCol = GetUnifiedPathwayColor(EvolutionBranch.Seismic);
             _matSeismicChitin = new Material(litSh) { enableInstancing = true };
-            _matSeismicChitin.SetColor("_BaseColor", seiCol * 0.85f);
-            if (_matSeismicChitin.HasProperty("_Metallic")) _matSeismicChitin.SetFloat("_Metallic", 0.25f);
-            if (_matSeismicChitin.HasProperty("_Smoothness")) _matSeismicChitin.SetFloat("_Smoothness", 0.48f);
+            _matSeismicChitin.SetColor("_BaseColor", seiCol * 0.55f);
+            if (_matSeismicChitin.HasProperty("_Metallic")) _matSeismicChitin.SetFloat("_Metallic", 0.20f);
+            if (_matSeismicChitin.HasProperty("_Smoothness")) _matSeismicChitin.SetFloat("_Smoothness", 0.38f);
             _matSeismicChitin.EnableKeyword("_EMISSION");
-            _matSeismicChitin.SetColor("_EmissionColor", seiCol * 1.45f);
+            _matSeismicChitin.SetColor("_EmissionColor", seiCol * 0.85f);
 
             _matSeismicObsidian = new Material(litSh) { enableInstancing = true };
-            _matSeismicObsidian.SetColor("_BaseColor", new Color(0.12f, 0.095f, 0.088f, 1f));
-            if (_matSeismicObsidian.HasProperty("_Metallic")) _matSeismicObsidian.SetFloat("_Metallic", 0.50f);
-            if (_matSeismicObsidian.HasProperty("_Smoothness")) _matSeismicObsidian.SetFloat("_Smoothness", 0.44f);
+            _matSeismicObsidian.SetColor("_BaseColor", new Color(0.075f, 0.068f, 0.066f, 1f));
+            if (_matSeismicObsidian.HasProperty("_Metallic")) _matSeismicObsidian.SetFloat("_Metallic", 0.18f);
+            if (_matSeismicObsidian.HasProperty("_Smoothness")) _matSeismicObsidian.SetFloat("_Smoothness", 0.28f);
 
             Color symCol = GetUnifiedPathwayColor(EvolutionBranch.Symbiotic);
             _matSymbioticGlow = new Material(litSh) { enableInstancing = true };
@@ -4240,8 +5758,7 @@ namespace Primordia.Player
             _assimProceduralMeshes.Clear();
             Mesh capMesh = CreateBioMushroomCapMesh(); _assimProceduralMeshes.Add(capMesh);
             Mesh tendrilMesh = CreateCurvedTendrilMesh(); _assimProceduralMeshes.Add(tendrilMesh);
-            Mesh finMesh = CreateTectonicFinMesh(); _assimProceduralMeshes.Add(finMesh);
-            Mesh pauldronMesh = CreateArmoredPauldronMesh(); _assimProceduralMeshes.Add(pauldronMesh);
+            Mesh spikeMesh = CreateSharpDorsalSpikeMesh(); _assimProceduralMeshes.Add(spikeMesh);
             Mesh ribMesh = CreateCurvedExoskelRibMesh(); _assimProceduralMeshes.Add(ribMesh);
 
             GameObject MakeMeshPart(Transform parent, Mesh mesh, string name, Vector3 lp, Vector3 le, Vector3 ls, Material mat)
@@ -4341,13 +5858,13 @@ namespace Primordia.Player
                 new Vector3( 0.00f, 0.03f, -0.24f)
             };
             Vector3[] tRot = {
-                new Vector3(-10f, -14f,  6f),
-                new Vector3(-10f,  14f, -6f),
-                new Vector3(-14f, -26f, 10f),
-                new Vector3(-14f,  26f,-10f),
-                new Vector3( -8f,   0f,  0f)
+                new Vector3( 22f, -18f,  10f),
+                new Vector3( 22f,  18f, -10f),
+                new Vector3( 18f, -32f,  14f),
+                new Vector3( 18f,  32f, -14f),
+                new Vector3( 26f,   0f,   0f)
             };
-            float[] tLen = { 0.50f, 0.50f, 0.62f, 0.62f, 0.56f };
+            float[] tLen = { 0.56f, 0.56f, 0.68f, 0.68f, 0.62f };
             for (int i = 0; i < tPos.Length; i++)
             {
                 var tGo = MakeMeshPart(_symbioticAttachRoot.transform, tendrilMesh, $"SymTendril_{i}",
@@ -4357,34 +5874,50 @@ namespace Primordia.Player
             }
             AttachSubtleParticles(_symbioticAttachRoot.transform, symCol * new Color(1, 1, 1, 0.42f), symCol * new Color(0.6f, 0.9f, 0.8f, 0.28f), 10, 4.0f, 0.36f);
 
-            // 2. VÍA SÍSMICA — Coraza de obsidiana/basalto ceñida y alargada (cero anillos tipo boton) + grietas finas ambar + 6 crestas dorsales bajas
+            // 2. VÍA SÍSMICA VOLCÁNICA — 14 púas/pinchos erizados tipo puercoespin (6 centro + 4 izq + 4 der) en basalto oscuro con raiz brasa sutil
             _seismicAttachRoot = new GameObject("Attach_Seismic");
             _seismicAttachRoot.transform.SetParent(_assimRigRoot, false);
-            for (int s = 0; s < 2; s++)
+            for (int i = 0; i < _seismicSpikes.Length; i++)
             {
-                float side = s == 0 ? -1f : 1f;
-                // Placas escapulares alargadas y angulares abrazando el torso
-                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisPauldronFront_{s}",
-                    new Vector3(side * 0.165f, -0.025f, 0.10f), new Vector3(82f, side * -14f, side * -28f), new Vector3(0.085f, 0.19f, 0.14f), _matSeismicObsidian);
-                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisSeamFront_{s}",
-                    new Vector3(side * 0.175f, 0.005f, 0.10f), new Vector3(82f, side * -14f, side * -28f), new Vector3(0.024f, 0.16f, 0.028f), _matSeismicChitin);
-                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisFlankPlate_{s}",
-                    new Vector3(side * 0.15f, -0.055f, -0.14f), new Vector3(92f, side * 12f, side * -28f), new Vector3(0.072f, 0.16f, 0.12f), _matSeismicObsidian);
-                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Capsule, $"SeisSeamFlank_{s}",
-                    new Vector3(side * 0.16f, -0.028f, -0.14f), new Vector3(92f, side * 12f, side * -28f), new Vector3(0.022f, 0.13f, 0.026f), _matSeismicChitin);
+                var sp = MakeMeshPart(_seismicAttachRoot.transform, spikeMesh, $"VolcanicSpike_{i}",
+                    Vector3.zero, Vector3.zero, new Vector3(0.045f, 0.36f, 0.055f), _matSeismicObsidian);
+                var core = MakeMeshPart(sp.transform, spikeMesh, $"SpikeMagmaCore_{i}",
+                    new Vector3(0f, 0.00f, 0f), Vector3.zero, new Vector3(0.56f, 0.28f, 0.56f), _matSeismicChitin);
+                core.transform.localRotation = Quaternion.identity;
+                _seismicSpikes[i] = sp.transform;
             }
-            for (int i = 0; i < 6; i++)
-            {
-                float t = i / 5f;
-                float z = Mathf.Lerp(0.22f, -0.40f, t);
-                float y = Mathf.Lerp(0.03f, -0.09f, t);
-                float h = (i == 1 || i == 2) ? 0.17f : ((i == 0 || i == 3) ? 0.145f : 0.115f);
-                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Sphere, $"TectonicFin_{i}",
-                    new Vector3(0f, y, z), new Vector3(-46f, 0f, 0f), new Vector3(0.048f, h, 0.19f), _matSeismicObsidian);
-                MakePrim(_seismicAttachRoot.transform, PrimitiveType.Sphere, $"TectonicRidge_{i}",
-                    new Vector3(0f, y + h * 0.14f, z - 0.02f), new Vector3(-46f, 0f, 0f), new Vector3(0.020f, h * 0.65f, 0.14f), _matSeismicChitin);
-            }
-            AttachSubtleParticles(_seismicAttachRoot.transform, seiCol * new Color(1, 1, 1, 0.42f), new Color(0.75f, 0.36f, 0.10f, 0.28f), 8, 3.2f, 0.28f);
+            var emberGo = new GameObject("VolcanicEmbers");
+            emberGo.transform.SetParent(_seismicAttachRoot.transform, false);
+            emberGo.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+            _seismicEmberPsTf = emberGo.transform;
+            var emberPs = emberGo.AddComponent<ParticleSystem>();
+            var eMain = emberPs.main;
+            eMain.loop = true;
+            eMain.playOnAwake = true;
+            eMain.simulationSpace = ParticleSystemSimulationSpace.World;
+            eMain.maxParticles = 10;
+            eMain.startLifetime = new ParticleSystem.MinMaxCurve(0.75f, 1.25f);
+            eMain.startSpeed = new ParticleSystem.MinMaxCurve(0.42f, 0.75f);
+            eMain.startSize = new ParticleSystem.MinMaxCurve(0.04f, 0.085f);
+            eMain.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(0.788f, 0.290f, 0.282f, 0.72f),
+                new Color(0.62f, 0.19f, 0.20f, 0.58f));
+            var eEm = emberPs.emission;
+            eEm.enabled = true;
+            eEm.rateOverTime = 4.2f;
+            var eSh = emberPs.shape;
+            eSh.enabled = true;
+            eSh.shapeType = ParticleSystemShapeType.Box;
+            eSh.scale = new Vector3(0.32f, 0.14f, 0.85f);
+            var eCol = emberPs.colorOverLifetime;
+            eCol.enabled = true;
+            var eg = new Gradient();
+            eg.SetKeys(
+                new[] { new GradientColorKey(new Color(0.902f, 0.451f, 0.431f), 0f), new GradientColorKey(new Color(0.788f, 0.290f, 0.282f), 0.65f), new GradientColorKey(new Color(0.20f, 0.063f, 0.071f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.82f, 0.18f), new GradientAlphaKey(0.48f, 0.62f), new GradientAlphaKey(0f, 1f) });
+            eCol.color = eg;
+            var ePr = emberGo.GetComponent<ParticleSystemRenderer>();
+            if (ePr != null) { ePr.shadowCastingMode = ShadowCastingMode.Off; ePr.receiveShadows = false; ePr.sharedMaterial = _assimParticleMat; }
 
             // 3. VÍA BIOMECÁNICA — Exoesqueleto dorsal esbelto de acero oscuro + 2 capsulas verde-acido PARALELAS a la columna (cero ladrillos)
             _biomechAttachRoot = new GameObject("Attach_Biomech");
@@ -4445,14 +5978,17 @@ namespace Primordia.Player
 
         private static Mesh CreateCurvedTendrilMesh()
         {
-            const int rings = 5, sides = 6;
+            const int rings = 8, sides = 6;
             var verts = new Vector3[rings * sides];
             var tris = new int[(rings - 1) * sides * 6];
             for (int r = 0; r < rings; r++)
             {
                 float t = r / (float)(rings - 1);
-                float rad = Mathf.Lerp(1.0f, 0.14f, t);
-                Vector3 c = new Vector3(0f, Mathf.Sin(t * Mathf.PI) * 0.18f, -t);
+                float rad = Mathf.Lerp(1.0f, 0.12f, t);
+                // Arco botanico gracioso hacia arriba y atras con ligera onda lateral en S
+                float x = Mathf.Sin(t * Mathf.PI * 1.4f) * 0.16f;
+                float y = Mathf.Sin(t * Mathf.PI) * 0.42f + t * 0.24f;
+                Vector3 c = new Vector3(x, y, -t);
                 for (int s = 0; s < sides; s++)
                 {
                     float a = (s / (float)sides) * Mathf.PI * 2f;
@@ -4475,46 +6011,164 @@ namespace Primordia.Player
             return m;
         }
 
-        private static Mesh CreateTectonicFinMesh()
+        /// <summary>
+        /// Pua/pincho afilado de basalto hexagonal tipo puercoespin (base y=-0.05..0, punta afilada en y=1.0).
+        /// </summary>
+        private static Mesh CreateSharpDorsalSpikeMesh()
         {
-            var verts = new[]
+            const int sides = 6;
+            float[] ringY = { -0.05f, 0.18f, 0.56f };
+            float[] ringRX = { 0.72f, 0.50f, 0.22f };
+            float[] ringRZ = { 0.85f, 0.56f, 0.24f };
+            float[] ringZ = {  0.00f, 0.00f, -0.01f };
+            Vector3 tip = new Vector3(0f, 1.0f, -0.03f);
+
+            var vertsList = new List<Vector3>(140);
+            var trisList = new List<int>(140);
+
+            Vector3 RingPt(int r, int s)
             {
-                new Vector3(-0.5f, 0f,  0.5f), new Vector3( 0.5f, 0f,  0.5f),
-                new Vector3( 0.5f, 0f, -0.5f), new Vector3(-0.5f, 0f, -0.5f),
-                new Vector3(-0.14f, 0.72f, 0.12f), new Vector3(0.14f, 0.72f, 0.12f),
-                new Vector3(0f, 1.0f, -0.58f)
-            };
-            var tris = new[]
+                float a = (s / (float)sides) * Mathf.PI * 2f;
+                return new Vector3(Mathf.Cos(a) * ringRX[r], ringY[r], Mathf.Sin(a) * ringRZ[r] + ringZ[r]);
+            }
+
+            void AddFlatTri(Vector3 a, Vector3 b, Vector3 c)
             {
-                0, 4, 5, 0, 5, 1,
-                1, 5, 6, 1, 6, 2,
-                0, 3, 6, 0, 6, 4,
-                4, 6, 5,
-                2, 6, 3
-            };
-            var m = new Mesh { name = "Mesh_TectonicFin" };
-            m.vertices = verts; m.triangles = tris; m.RecalculateNormals(); m.RecalculateBounds();
+                int idx = vertsList.Count;
+                vertsList.Add(a); vertsList.Add(b); vertsList.Add(c);
+                trisList.Add(idx); trisList.Add(idx + 1); trisList.Add(idx + 2);
+            }
+
+            for (int r = 0; r < ringY.Length - 1; r++)
+            {
+                for (int s = 0; s < sides; s++)
+                {
+                    int n = (s + 1) % sides;
+                    Vector3 p0 = RingPt(r, s);
+                    Vector3 p1 = RingPt(r, n);
+                    Vector3 p2 = RingPt(r + 1, s);
+                    Vector3 p3 = RingPt(r + 1, n);
+                    AddFlatTri(p0, p2, p1);
+                    AddFlatTri(p1, p2, p3);
+                }
+            }
+            int topR = ringY.Length - 1;
+            for (int s = 0; s < sides; s++)
+            {
+                int n = (s + 1) % sides;
+                AddFlatTri(RingPt(topR, s), tip, RingPt(topR, n));
+            }
+
+            var m = new Mesh { name = "Mesh_SharpDorsalSpike" };
+            m.vertices = vertsList.ToArray();
+            m.triangles = trisList.ToArray();
+            m.RecalculateNormals();
+            m.RecalculateBounds();
             return m;
         }
 
-        private static Mesh CreateArmoredPauldronMesh()
+        private void SampleEra3DorsalProfile(int stage, GameObject pbrGo, Transform formRoot, float targetLengthZ)
         {
-            var verts = new[]
+            if (stage < 0 || stage >= 4 || pbrGo == null || formRoot == null) return;
+            Transform targetSpace = visualRoot != null ? visualRoot : formRoot;
+            Matrix4x4 worldToTarget = targetSpace.worldToLocalMatrix;
+            var pts = new List<Vector3>(2048);
+            Renderer[] rends = pbrGo.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rends.Length; i++)
             {
-                new Vector3(-0.5f, -0.2f,  0.5f), new Vector3( 0.55f,  0.15f,  0.42f),
-                new Vector3( 0.65f, -0.05f, -0.35f), new Vector3(-0.45f, -0.25f, -0.50f),
-                new Vector3(-0.20f,  0.55f,  0.22f), new Vector3( 0.32f,  0.48f, -0.18f),
-                new Vector3(-0.10f,  0.38f, -0.45f)
-            };
-            var tris = new[]
+                if (rends[i] == null) continue;
+                if (rends[i] is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    Mesh baked = new Mesh();
+                    // BakeMesh(true) devuelve vertices sin escala de transform; luego localToWorldMatrix -> VisualRoot aplica escala exacta una sola vez
+                    smr.BakeMesh(baked, true);
+                    Vector3[] verts = baked.vertices;
+                    Matrix4x4 mat = worldToTarget * smr.transform.localToWorldMatrix;
+                    for (int v = 0; v < verts.Length; v++)
+                        pts.Add(mat.MultiplyPoint3x4(verts[v]));
+                    DestroyImmediate(baked);
+                }
+                else if (rends[i].TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh != null)
+                {
+                    Vector3[] verts = mf.sharedMesh.vertices;
+                    Matrix4x4 mat = worldToTarget * mf.transform.localToWorldMatrix;
+                    for (int v = 0; v < verts.Length; v++)
+                        pts.Add(mat.MultiplyPoint3x4(verts[v]));
+                }
+            }
+            if (pts.Count < 8) return;
+
+            float minZ = float.MaxValue, maxZ = float.MinValue;
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float maxYAll = float.MinValue;
+            for (int i = 0; i < pts.Count; i++)
             {
-                0, 4, 1, 1, 4, 5, 1, 5, 2,
-                2, 5, 6, 2, 6, 3, 3, 6, 4,
-                3, 4, 0, 4, 6, 5, 0, 1, 2, 0, 2, 3
-            };
-            var m = new Mesh { name = "Mesh_ArmoredPauldron" };
-            m.vertices = verts; m.triangles = tris; m.RecalculateNormals(); m.RecalculateBounds();
-            return m;
+                Vector3 p = pts[i];
+                if (p.z < minZ) minZ = p.z;
+                if (p.z > maxZ) maxZ = p.z;
+                if (p.x < minX) minX = p.x;
+                if (p.x > maxX) maxX = p.x;
+                if (p.y > maxYAll) maxYAll = p.y;
+            }
+            float spanZ = Mathf.Max(0.2f, maxZ - minZ);
+            float spanX = Mathf.Max(0.2f, maxX - minX);
+
+            float SampleMaxYAt(float xTarget, float zTarget, float xBand, float zBand)
+            {
+                float bestY = float.MinValue;
+                bool found = false;
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    Vector3 p = pts[i];
+                    if (Mathf.Abs(p.z - zTarget) <= zBand && Mathf.Abs(p.x - xTarget) <= xBand)
+                    {
+                        if (!found || p.y > bestY) { bestY = p.y; found = true; }
+                    }
+                }
+                if (!found)
+                {
+                    float bestScore = float.MaxValue;
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        Vector3 p = pts[i];
+                        float sc = Mathf.Abs(p.z - zTarget) + Mathf.Abs(p.x - xTarget) * 1.3f;
+                        if (sc < bestScore) { bestScore = sc; bestY = p.y; }
+                    }
+                    if (bestScore > spanZ) bestY = maxYAll * 0.65f;
+                }
+                return bestY;
+            }
+
+            // Fila central: 6 puntos sobre la cresta/columna dorsal real (asentados 2.5cm para cero hueco)
+            float zStartC = Mathf.Lerp(minZ, maxZ, 0.68f);
+            float zEndC = Mathf.Lerp(minZ, maxZ, 0.22f);
+            var spine = new Vector3[6];
+            for (int s = 0; s < 6; s++)
+            {
+                float zTarget = Mathf.Lerp(zStartC, zEndC, s / 5f);
+                float bestY = SampleMaxYAt(0f, zTarget, spanX * 0.14f, spanZ * 0.085f);
+                spine[s] = new Vector3(0f, bestY - 0.025f, zTarget);
+            }
+
+            // Filas laterales flanqueantes: 4 izq + 4 der sobre el lomo/hombros reales (asentados 2.8cm)
+            float zStartF = Mathf.Lerp(minZ, maxZ, 0.64f);
+            float zEndF = Mathf.Lerp(minZ, maxZ, 0.28f);
+            float flankXMag = spanX * (stage == 2 ? 0.18f : 0.22f);
+            var leftFlank = new Vector3[4];
+            var rightFlank = new Vector3[4];
+            for (int f = 0; f < 4; f++)
+            {
+                float zTarget = Mathf.Lerp(zStartF, zEndF, f / 3f);
+                float yL = SampleMaxYAt(-flankXMag, zTarget, spanX * 0.11f, spanZ * 0.09f);
+                float yR = SampleMaxYAt( flankXMag, zTarget, spanX * 0.11f, spanZ * 0.09f);
+                leftFlank[f] = new Vector3(-flankXMag, yL - 0.028f, zTarget);
+                rightFlank[f] = new Vector3( flankXMag, yR - 0.028f, zTarget);
+            }
+
+            _era3DorsalSpinePoints[stage] = spine;
+            _era3LeftFlankPoints[stage] = leftFlank;
+            _era3RightFlankPoints[stage] = rightFlank;
+            _era3DorsalSpineValid[stage] = true;
         }
 
         private static Mesh CreateCurvedExoskelRibMesh()
@@ -4555,6 +6209,7 @@ namespace Primordia.Player
             if (_activeScale < 3)
             {
                 if (_assimRigRoot != null) _assimRigRoot.gameObject.SetActive(false);
+                UpdateApexGoldParticles(false);
                 ActiveAssimilationVisualDebug = "None";
                 return;
             }
@@ -4565,7 +6220,20 @@ namespace Primordia.Player
             if (eco == null)
             {
                 _assimRigRoot.gameObject.SetActive(false);
+                UpdateApexGoldParticles(false);
                 ActiveAssimilationVisualDebug = "None";
+                return;
+            }
+
+            bool apexActive = IsApexVisualActive;
+            UpdateApexGoldParticles(apexActive && !IsRespawning);
+            if (apexActive)
+            {
+                _assimRigRoot.gameObject.SetActive(false);
+                if (_biomechAttachRoot != null) _biomechAttachRoot.SetActive(false);
+                if (_seismicAttachRoot != null) _seismicAttachRoot.SetActive(false);
+                if (_symbioticAttachRoot != null) _symbioticAttachRoot.SetActive(false);
+                ActiveAssimilationVisualDebug = "Apex";
                 return;
             }
 
@@ -4576,15 +6244,85 @@ namespace Primordia.Player
             bool showSei = effective == EvolutionBranch.Seismic;
             bool showSym = effective == EvolutionBranch.Symbiotic;
 
-            Vector3 anchorPos;
-            float formScale;
-            if (stage >= 3)      { anchorPos = new Vector3(-0.02f, 0.72f,  0.04f); formScale = 0.96f; }
-            else if (stage == 2) { anchorPos = new Vector3(-0.01f, 0.37f,  0.16f); formScale = 0.70f; }
-            else if (stage == 1) { anchorPos = new Vector3( 0.00f, 0.40f, -0.06f); formScale = 0.56f; }
-            else                 { anchorPos = new Vector3( 0.00f, 0.58f, -0.14f); formScale = 0.52f; }
-            _assimRigRoot.gameObject.SetActive(showBio || showSei || showSym);
-            _assimRigRoot.localPosition = anchorPos;
-            _assimRigRoot.localScale = Vector3.one * formScale;
+            int sIdx = Mathf.Clamp(stage, 0, 3);
+            if (showSei)
+            {
+                // Posicion exacta en espacio visualRoot usando el muestreo dorsal real de cada forma (erizado puercoespin de 14 puas)
+                _assimRigRoot.gameObject.SetActive(true);
+                _assimRigRoot.localPosition = Vector3.zero;
+                _assimRigRoot.localScale = Vector3.one;
+
+                float stageMult = sIdx >= 3 ? 1.00f : (sIdx == 2 ? 0.74f : (sIdx == 1 ? 0.76f : 0.74f));
+                if (_spineWindupPending)
+                    stageMult *= Mathf.Lerp(1.0f, 1.28f, 1f - Mathf.Clamp01(_spineWindupTimer / 0.07f));
+                bool hasSpine = _era3DorsalSpineValid[sIdx] && _era3DorsalSpinePoints[sIdx] != null;
+
+                // Fila central: 6 puas erguidas casi en vertical (inclinacion atras 8-20 deg -> dot >= 0.94)
+                float[] cH = { 0.34f, 0.44f, 0.42f, 0.36f, 0.29f, 0.22f };
+                float[] cX = { 0.042f, 0.046f, 0.044f, 0.038f, 0.033f, 0.027f };
+                float[] cZ = { 0.052f, 0.058f, 0.054f, 0.047f, 0.041f, 0.034f };
+                for (int i = 0; i < 6; i++)
+                {
+                    Transform sp = _seismicSpikes[i];
+                    if (sp == null) continue;
+                    Vector3 p = hasSpine
+                        ? _era3DorsalSpinePoints[sIdx][i]
+                        : new Vector3(0f, sIdx >= 3 ? 0.95f : 0.58f, Mathf.Lerp(0.45f, -0.45f, i / 5f));
+                    sp.localPosition = p;
+                    float tiltBackDeg = Mathf.Lerp(8f, 20f, i / 5f);
+                    sp.localRotation = Quaternion.Euler(-tiltBackDeg, 0f, 0f);
+                    sp.localScale = new Vector3(cX[i] * stageMult, cH[i] * stageMult, cZ[i] * stageMult);
+                }
+
+                // Filas laterales flanqueantes: 4 izq (6..9) + 4 der (10..13) abiertas en abanico (roll ±24-33 deg, dot >= 0.77)
+                float[] fH = { 0.28f, 0.36f, 0.32f, 0.24f };
+                float[] fX = { 0.036f, 0.040f, 0.036f, 0.028f };
+                float[] fZ = { 0.044f, 0.048f, 0.044f, 0.034f };
+                for (int f = 0; f < 4; f++)
+                {
+                    float tiltBackDeg = Mathf.Lerp(10f, 22f, f / 3f);
+                    float rollOutDeg = Mathf.Lerp(24f, 33f, f / 3f);
+
+                    Transform spL = _seismicSpikes[6 + f];
+                    if (spL != null)
+                    {
+                        Vector3 pL = (hasSpine && _era3LeftFlankPoints[sIdx] != null)
+                            ? _era3LeftFlankPoints[sIdx][f]
+                            : new Vector3(-0.22f, sIdx >= 3 ? 0.88f : 0.52f, Mathf.Lerp(0.36f, -0.30f, f / 3f));
+                        spL.localPosition = pL;
+                        spL.localRotation = Quaternion.Euler(-tiltBackDeg, 0f, rollOutDeg);
+                        spL.localScale = new Vector3(fX[f] * stageMult, fH[f] * stageMult, fZ[f] * stageMult);
+                    }
+                    Transform spR = _seismicSpikes[10 + f];
+                    if (spR != null)
+                    {
+                        Vector3 pR = (hasSpine && _era3RightFlankPoints[sIdx] != null)
+                            ? _era3RightFlankPoints[sIdx][f]
+                            : new Vector3( 0.22f, sIdx >= 3 ? 0.88f : 0.52f, Mathf.Lerp(0.36f, -0.30f, f / 3f));
+                        spR.localPosition = pR;
+                        spR.localRotation = Quaternion.Euler(-tiltBackDeg, 0f, -rollOutDeg);
+                        spR.localScale = new Vector3(fX[f] * stageMult, fH[f] * stageMult, fZ[f] * stageMult);
+                    }
+                }
+
+                if (_seismicEmberPsTf != null)
+                {
+                    Vector3 mid = hasSpine ? _era3DorsalSpinePoints[sIdx][2] : new Vector3(0f, 0.90f, 0f);
+                    _seismicEmberPsTf.localPosition = mid + Vector3.up * 0.08f;
+                }
+            }
+            else
+            {
+                Vector3 anchorPos;
+                float formScale;
+                if (sIdx >= 3)      { anchorPos = new Vector3(-0.02f, 0.72f,  0.04f); formScale = 0.96f; }
+                else if (sIdx == 2) { anchorPos = new Vector3(-0.01f, 0.37f,  0.16f); formScale = 0.70f; }
+                else if (sIdx == 1) { anchorPos = new Vector3( 0.00f, 0.40f, -0.06f); formScale = 0.56f; }
+                else                { anchorPos = new Vector3( 0.00f, 0.58f, -0.14f); formScale = 0.52f; }
+                _assimRigRoot.gameObject.SetActive(showBio || showSym);
+                _assimRigRoot.localPosition = anchorPos;
+                _assimRigRoot.localScale = Vector3.one * formScale;
+            }
 
             if (_biomechAttachRoot != null) _biomechAttachRoot.SetActive(showBio);
             if (_seismicAttachRoot != null) _seismicAttachRoot.SetActive(showSei);

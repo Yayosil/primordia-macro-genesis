@@ -71,8 +71,16 @@ namespace Primordia.Gameplay
         private readonly List<Vector3> _leviathanPosBuffer = new List<Vector3>(4);
         private readonly List<ActiveEventSlotInfo> _internalSlotCache = new List<ActiveEventSlotInfo>(3);
 
+        [SerializeField] private float minSecondsBetweenEvents = 30.0f;
         private int _eventOrderCounter;
         private float _nextEventCooldown;
+        private float _globalEventCooldownRemaining;
+
+        public float MinSecondsBetweenEvents => minSecondsBetweenEvents;
+        public float GlobalEventCooldownRemaining => _globalEventCooldownRemaining;
+        public bool IsGlobalEventCooldownActive => _globalEventCooldownRemaining > 0.01f;
+        public void AdvanceGlobalEventCooldownForQA(float seconds) =>
+            _globalEventCooldownRemaining = Mathf.Max(0f, _globalEventCooldownRemaining - Mathf.Max(0f, seconds));
 
         // 1) Quiste Nutritivo / Nodulo Algal
         private GameObject _cystGo;
@@ -396,12 +404,29 @@ namespace Primordia.Gameplay
             _catalyticE3Mpb = new MaterialPropertyBlock();
             _cystE3Mpb = new MaterialPropertyBlock();
             _nextEventCooldown = UnityEngine.Random.Range(32f, 44f);
+            _globalEventCooldownRemaining = 0f;
             _mutagenicRollTimer = MutagenicRollInterval;
             _catalyticRollTimer = CatalyticRollInterval;
         }
 
         private void OnDestroy()
         {
+            if (_e3RootMat != null) Destroy(_e3RootMat);
+            if (_e3SoftParticleMat != null)
+            {
+                Texture t = _e3SoftParticleMat.GetTexture("_BaseMap");
+                if (t != null) Destroy(t);
+                Destroy(_e3SoftParticleMat);
+            }
+            if (_streamRibbonMat != null) Destroy(_streamRibbonMat);
+            if (_mutagenicSporeMat != null && _mutagenicSporeMat != sporeParticleMaterial)
+            {
+                Texture t = _mutagenicSporeMat.GetTexture("_BaseMap");
+                if (t != null) Destroy(t);
+                Destroy(_mutagenicSporeMat);
+            }
+            if (_e3RelicSharedMat != null) Destroy(_e3RelicSharedMat);
+            if (_e3AmberSharedMat != null) Destroy(_e3AmberSharedMat);
             if (Instance == this)
                 Instance = null;
         }
@@ -1133,10 +1158,15 @@ namespace Primordia.Gameplay
             if (_catalyticGo != null) _catalyticGo.SetActive(false);
 
             _nextEventCooldown = UnityEngine.Random.Range(38f, 56f);
+            _globalEventCooldownRemaining = 0f;
             _mutagenicRollTimer = MutagenicRollInterval;
             _catalyticRollTimer = CatalyticRollInterval;
             _catalyticCooldownAfterBuff = 0f;
             _catalyticStepIndex = 0;
+            _eventOrderCounter = 0;
+            _cystDrainTimer = 0f;
+            _drainAudioTimer = 0f;
+            AutoSpawnsPaused = false;
         }
 
         private void Update()
@@ -1149,6 +1179,9 @@ namespace Primordia.Gameplay
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
+            if (_globalEventCooldownRemaining > 0f)
+                _globalEventCooldownRemaining = Mathf.Max(0f, _globalEventCooldownRemaining - dt);
+
             UpdateMutagenicLifecycle(dt);
             UpdateCatalyticLifecycle(dt);
 
@@ -1158,7 +1191,7 @@ namespace Primordia.Gameplay
                 RecycleDistantEra3Events(PlayerOrganismController.Instance.transform.position);
             }
 
-            if (!HasActiveEvent)
+            if (!HasActiveEvent && !IsGlobalEventCooldownActive)
             {
                 float support = EconomyManager.Instance != null ? Mathf.Max(1.0f, EconomyManager.Instance.AdaptiveFoodSupportMultiplier) : 1.0f;
                 _nextEventCooldown -= dt * support;
@@ -1196,7 +1229,7 @@ namespace Primordia.Gameplay
 
             Vector3 firstPos = TriggerEventByType(firstType, farFromPoint: null);
 
-            if (UnityEngine.Random.value <= DualEventProbability)
+            if (minSecondsBetweenEvents <= 0f && UnityEngine.Random.value <= DualEventProbability)
             {
                 EcosystemEventType secondType;
                 if (era3)
@@ -1340,7 +1373,7 @@ namespace Primordia.Gameplay
                         _catalyticGo.SetActive(false);
                 }
 
-                if (_catalyticCooldownAfterBuff <= 0f && (eco == null || eco.CurrentEraElapsedSeconds >= 28.0f))
+                if (!IsGlobalEventCooldownActive && _catalyticCooldownAfterBuff <= 0f && (eco == null || eco.CurrentEraElapsedSeconds >= 28.0f))
                 {
                     _catalyticRollTimer -= dt;
                     if (_catalyticRollTimer <= 0f)
@@ -1491,6 +1524,7 @@ namespace Primordia.Gameplay
                 }
             }
             _catalyticGo.SetActive(true);
+            _globalEventCooldownRemaining = Mathf.Max(_globalEventCooldownRemaining, minSecondsBetweenEvents);
             PrimordiaAudio.Instance?.PlayEventAlert();
             DiscoverySpotlightManager.Instance?.RequestDiscovery("Pickup_CatalyticEnzyme", _catalyticGo.transform);
         }
@@ -1592,11 +1626,14 @@ namespace Primordia.Gameplay
                         _mutagenicGo.SetActive(false);
                 }
 
-                _mutagenicRollTimer -= dt;
-                if (_mutagenicRollTimer <= 0f)
+                if (!IsGlobalEventCooldownActive)
                 {
-                    _mutagenicRollTimer = MutagenicRollInterval;
-                    EvaluateMutagenicRoll(UnityEngine.Random.value);
+                    _mutagenicRollTimer -= dt;
+                    if (_mutagenicRollTimer <= 0f)
+                    {
+                        _mutagenicRollTimer = MutagenicRollInterval;
+                        EvaluateMutagenicRoll(UnityEngine.Random.value);
+                    }
                 }
                 return;
             }
@@ -1752,6 +1789,7 @@ namespace Primordia.Gameplay
                 }
             }
             _mutagenicGo.SetActive(true);
+            _globalEventCooldownRemaining = Mathf.Max(_globalEventCooldownRemaining, minSecondsBetweenEvents);
             PrimordiaAudio.Instance?.PlayMutagenicSpawn();
             DiscoverySpotlightManager.Instance?.RequestDiscovery("Pickup_MutagenicCore", _mutagenicGo.transform);
         }
@@ -1950,6 +1988,40 @@ namespace Primordia.Gameplay
         public void TriggerSporeCurrentEvent() => TriggerSporeCurrentInternal(null);
         public void TriggerDetritusFallEvent() => TriggerDetritusFallInternal(null);
 
+        public bool TryTriggerEventWithCooldown(EcosystemEventType type)
+        {
+            if (IsGlobalEventCooldownActive) return false;
+            switch (type)
+            {
+                case EcosystemEventType.NutrientCyst:
+                    TriggerNutrientCystInternal(null);
+                    return true;
+                case EcosystemEventType.SporeCurrent:
+                    if (ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3) return false;
+                    TriggerSporeCurrentInternal(null);
+                    return true;
+                case EcosystemEventType.DetritusFall:
+                    TriggerDetritusFallInternal(null);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public bool TrySpawnCatalyticWithCooldown()
+        {
+            if (IsGlobalEventCooldownActive) return false;
+            SpawnCatalyticEnzyme(nearPlayerForDebug: false);
+            return true;
+        }
+
+        public bool TrySpawnMutagenicWithCooldown()
+        {
+            if (IsGlobalEventCooldownActive) return false;
+            SpawnMutagenicNucleus();
+            return true;
+        }
+
         private Vector3 TriggerNutrientCystInternal(Vector3? farFromPoint)
         {
             ScaleRig activeRig = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveRig : null;
@@ -1994,6 +2066,7 @@ namespace Primordia.Gameplay
                 }
             }
             _cystGo.SetActive(true);
+            _globalEventCooldownRemaining = Mathf.Max(_globalEventCooldownRemaining, minSecondsBetweenEvents);
 
             PrimordiaAudio.Instance?.PlayEventAlert();
             BiologicalCodex.Discover("f_cyst");
@@ -2036,6 +2109,7 @@ namespace Primordia.Gameplay
                 _sporeSpotlightAnchor.gameObject.SetActive(true);
             }
             UpdateSporeCurrentRibbons();
+            _globalEventCooldownRemaining = Mathf.Max(_globalEventCooldownRemaining, minSecondsBetweenEvents);
 
             PrimordiaAudio.Instance?.PlayEventAlert();
             BiologicalCodex.Discover("f_spore_current");
@@ -2095,6 +2169,7 @@ namespace Primordia.Gameplay
                 _detritusShadowTf.localScale = Vector3.one * 0.45f;
             }
             _detritusRoot.SetActive(true);
+            _globalEventCooldownRemaining = Mathf.Max(_globalEventCooldownRemaining, minSecondsBetweenEvents);
 
             PrimordiaAudio.Instance?.PlayEventAlert();
             EventStarted?.Invoke(EcosystemEventType.DetritusFall);

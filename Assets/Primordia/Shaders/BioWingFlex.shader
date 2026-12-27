@@ -22,6 +22,7 @@ Shader "Primordia/BioWingFlex"
         _SweepBack ("Sweep Back 0-1", Range(0, 1)) = 0.0
         _VeinTint ("Branch Vein Tint", Color) = (0.18, 0.96, 0.86, 1)
         _VeinPulse ("Vein Pulse Gain", Float) = 1.6
+        _ApexAmount ("Apex Silver/Gold Amount", Range(0, 1)) = 0.0
     }
 
     SubShader
@@ -77,6 +78,7 @@ Shader "Primordia/BioWingFlex"
                 UNITY_DEFINE_INSTANCED_PROP(float,  _SweepBack)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _VeinTint)
                 UNITY_DEFINE_INSTANCED_PROP(float,  _VeinPulse)
+                UNITY_DEFINE_INSTANCED_PROP(float,  _ApexAmount)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             float4 _PrimordiaWorldCenter;
@@ -99,6 +101,7 @@ Shader "Primordia/BioWingFlex"
                 float2 uv          : TEXCOORD3;
                 float  spanT       : TEXCOORD4;
                 float  fogFactor   : TEXCOORD5;
+                float  chordT      : TEXCOORD6;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -150,6 +153,7 @@ Shader "Primordia/BioWingFlex"
                 OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 OUT.spanT = spanT;
                 OUT.fogFactor = ComputeFogFactor(OUT.positionCS.z);
+                OUT.chordT = chordT;
                 return OUT;
             }
 
@@ -159,6 +163,7 @@ Shader "Primordia/BioWingFlex"
 
                 half4 baseSample = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
                 half3 albedo = baseSample.rgb * _BaseColor.rgb;
+                float rawLum = dot(baseSample.rgb, float3(0.299, 0.587, 0.114));
 
                 half4 mg = SAMPLE_TEXTURE2D(_MetallicGlossMap, sampler_MetallicGlossMap, IN.uv);
                 half metallic = saturate(mg.r * _Metallic);
@@ -182,14 +187,21 @@ Shader "Primordia/BioWingFlex"
                 float3 H = normalize(L + V);
                 float ndoth = saturate(dot(N, H));
 
-                half3 diffuseCol = albedo * (1.0h - metallic * 0.72h);
-                half3 specCol = lerp(half3(0.04h, 0.04h, 0.04h), albedo, metallic);
-                float specPow = exp2(10.0 * smoothness + 1.0);
-                float specNorm = (specPow + 2.0) * 0.045;
-                half3 specular = specCol * pow(ndoth, specPow) * specNorm * ndotl * mainLight.color * atten;
-
                 float4 veinTint = UNITY_ACCESS_INSTANCED_PROP(Props, _VeinTint);
                 float veinPulse = UNITY_ACCESS_INSTANCED_PROP(Props, _VeinPulse);
+                float apexAmt = saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _ApexAmount));
+
+                // FIX 3 — Alas en Forma Apice: conservar membrana oscura original de Tripo + plata bruñida solo en borde de ataque y articulacion
+                float apexArmorZone = 0.0;
+                if (apexAmt > 0.001)
+                {
+                    apexArmorZone = saturate(max(smoothstep(0.45, 0.82, mg.r), max(smoothstep(0.68, 0.92, 1.0 - IN.chordT), (1.0 - smoothstep(0.0, 0.20, IN.spanT)) * smoothstep(0.35, 0.75, 1.0 - IN.chordT))));
+                    float shade = saturate(pow(saturate(rawLum * 1.45 + 0.16), 0.80));
+                    half3 armorCol = lerp(half3(0.54h, 0.58h, 0.66h), half3(0.88h, 0.92h, 0.97h), (half)shade);
+                    albedo = lerp(albedo, armorCol, (half)(apexArmorZone * 0.85 * apexAmt));
+                    metallic = lerp(metallic, 0.90h, (half)(apexArmorZone * apexAmt));
+                    smoothness = lerp(smoothness, 0.86h, (half)(apexArmorZone * apexAmt));
+                }
 
                 // Aisla unicamente las finas lineas de venas luminosas (evita manchas gruesas y elimina cian residual)
                 half3 emMaskTex = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, IN.uv).rgb;
@@ -199,18 +211,33 @@ Shader "Primordia/BioWingFlex"
                 float sharpChroma = smoothstep(0.13, 0.32, chromaCyan) * smoothstep(0.24, 0.58, max(baseSample.g, baseSample.b));
                 float veinMask = max(sharpEm, sharpChroma);
 
-                // Retintar pigmento cian bajo las venas para Ambar/Verde puro
+                // Retintar pigmento cian bajo las venas para Ambar/Verde/Oro puro
                 float baseLum = dot(albedo, float3(0.299, 0.587, 0.114));
                 albedo = lerp(albedo, baseLum * veinTint.rgb * 0.50, veinMask * 0.88);
-                diffuseCol = albedo * (1.0h - metallic * 0.72h);
-                specCol = lerp(half3(0.04h, 0.04h, 0.04h), albedo, metallic);
-                specular = specCol * pow(ndoth, specPow) * specNorm * ndotl * mainLight.color * atten;
+                half3 diffuseCol = albedo * (1.0h - metallic * 0.72h);
+                half3 specCol = lerp(half3(0.04h, 0.04h, 0.04h), albedo, metallic);
+                float specPow = exp2(10.0 * smoothness + 1.0);
+                float specNorm = (specPow + 2.0) * 0.045;
+                half3 specular = specCol * pow(ndoth, specPow) * specNorm * ndotl * mainLight.color * atten;
 
                 float hemi = N.y * 0.5 + 0.5;
                 half3 ambient = max(lerp(unity_AmbientGround.rgb, unity_AmbientSky.rgb, hemi) * 1.55h, half3(0.14h, 0.16h, 0.18h));
-                half3 rim = veinTint.rgb * pow(1.0 - ndotv, 3.4) * (0.20 + 0.14 * IN.spanT);
+                half3 baseRim = veinTint.rgb * pow(1.0 - ndotv, 3.4) * (0.20 + 0.14 * IN.spanT);
+                half3 apexRim = lerp(half3(0.86h, 0.90h, 0.98h), (half3)veinTint.rgb, 0.52h) * pow(1.0 - ndotv, 3.4) * (0.24 + 0.14 * IN.spanT);
+                half3 rim = lerp(baseRim, apexRim, (half)apexAmt);
 
                 half3 color = diffuseCol * (ambient + mainLight.color * (ndotl * atten * 0.94 + 0.14)) + specular + rim;
+
+                // Reflexion metalica estrictamente en la columna/articulacion plateada
+                if (apexAmt > 0.001)
+                {
+                    float3 R = reflect(-V, N);
+                    half3 envSky = lerp(half3(0.22h, 0.26h, 0.32h), half3(0.78h, 0.88h, 0.99h), (half)saturate(R.y * 0.5 + 0.5));
+                    envSky += half3(0.30h, 0.24h, 0.12h) * (half)exp(-abs(R.y) * 5.2);
+                    float fresnel = pow(1.0 - ndotv, 4.0);
+                    half3 envSpec = specCol * envSky * (half)(lerp(0.34, 1.15, fresnel) * (0.45 + 0.55 * smoothness));
+                    color += envSpec * ((half)apexArmorZone * metallic * (half)apexAmt);
+                }
 
                 // Emision pura por rama (sin doble multiplicacion por _EmissionColor)
                 float wave = 0.88 + 0.12 * sin(_Time.y * 3.1 - IN.spanT * 3.4);

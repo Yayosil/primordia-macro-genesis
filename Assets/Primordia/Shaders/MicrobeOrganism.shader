@@ -75,6 +75,7 @@ Shader "Primordia/MicrobeOrganism"
                 UNITY_DEFINE_INSTANCED_PROP(float4, _InstanceTint)
                 UNITY_DEFINE_INSTANCED_PROP(float, _InstanceMitosis)
                 UNITY_DEFINE_INSTANCED_PROP(float, _InstanceBoost)
+                UNITY_DEFINE_INSTANCED_PROP(float, _InstanceFade)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             Varyings vert(Attributes IN)
@@ -162,6 +163,8 @@ Shader "Primordia/MicrobeOrganism"
 
                 float coreOpacity = saturate(dot(_CoreColor.rgb, float3(1.0, 1.0, 1.0)));
                 float alpha = saturate(_MembraneColor.a * 0.94 + fresnel * 0.35 + coreMask * 0.25 * coreOpacity);
+                float instFade = saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceFade));
+                alpha *= (1.0 - instFade);
                 color = MixFog(color, IN.fogFactor);
                 return half4(color, alpha);
             }

@@ -18,6 +18,14 @@ using Primordia.Visuals;
 
 namespace Primordia.UI
 {
+    public sealed class DestinyEmblemHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        public System.Action OnEnter;
+        public System.Action OnExit;
+        public void OnPointerEnter(PointerEventData eventData) => OnEnter?.Invoke();
+        public void OnPointerExit(PointerEventData eventData) => OnExit?.Invoke();
+    }
+
     public sealed class OrgPreviewDragHandler : MonoBehaviour, IDragHandler
     {
         public System.Action<Vector2> OnDragged;
@@ -46,6 +54,8 @@ namespace Primordia.UI
             public CanvasGroup canvasGroup;
             public Button button;
             public Image borderImage;
+            public Image pathwayTagBg;
+            public TextMeshProUGUI pathwayTagText;
             public TextMeshProUGUI keyBadgeText;
             public TextMeshProUGUI titleText;
             public TextMeshProUGUI levelText;
@@ -162,6 +172,8 @@ namespace Primordia.UI
         private Sprite _circleGlowRingSprite;
         private Sprite _iconDashSprite;
         private Sprite _iconVortexSprite;
+        private Sprite _iconSpineVolleySprite;
+        private Sprite _iconElectrolyticSprite;
         private Sprite _iconVenomSprite;
         private Sprite _iconLeapSprite;
         private Material _popupFontMat;
@@ -283,6 +295,7 @@ namespace Primordia.UI
         // Selector Secuencial de 3 Cartas por Nivel (Modal limpio sin franja de activas)
         private TextMeshProUGUI _levelUpTitleText;
         private TextMeshProUGUI _levelUpQueueBadgeText;
+        private TextMeshProUGUI _levelUpAffinityBarText;
         private readonly List<LevelUpCardUI> _levelUpCards = new List<LevelUpCardUI>(3);
         private readonly List<LevelUpOffer> _currentCardOffers = new List<LevelUpOffer>(3);
         private float _modalSwapAnimTimer;
@@ -296,6 +309,8 @@ namespace Primordia.UI
 
         // Modal de "Nueva Habilidad Desarrollada" al cambiar de Era (Era II / Era III)
         private GameObject _eraAbilityRevealScreen;
+        private Image _eraRevealAb1CardBg;
+        private Image _eraRevealAb1Border;
         private TextMeshProUGUI _eraRevealSubtitleText;
         private TextMeshProUGUI _eraRevealAb1KeyText;
         private TextMeshProUGUI _eraRevealAb1TitleText;
@@ -305,6 +320,12 @@ namespace Primordia.UI
         private TextMeshProUGUI _eraRevealAb2DescText;
         private TextMeshProUGUI _eraRevealAb3NoteText;
         private TextMeshProUGUI _eraRevealTipsText;
+
+        private float _delayedCombatBannerTimer;
+        private string _delayedCombatBannerText;
+        private Color _delayedCombatBannerColor;
+
+        public bool IsTutorialPanelVisible => _tutorialPanelObj != null && _tutorialPanelObj.activeSelf;
 
         // Fade-out negro inicial (0.35s) para ocultar flash de Era I al abrir menu sobre Era III
         private Image _startupFadeImg;
@@ -324,13 +345,6 @@ namespace Primordia.UI
         private Image _mutLeapAccent;
         private TextMeshProUGUI _mutLeapLevelText;
         private TextMeshProUGUI _mutLeapDescText;
-
-        // Pantalla Fin de la Demo (tras completar Era III)
-        private GameObject _demoEndScreen;
-        private TextMeshProUGUI _demoStatTimeText;
-        private TextMeshProUGUI _demoStatLevelText;
-        private TextMeshProUGUI _demoStatCodexText;
-        private TextMeshProUGUI _demoStatDevouredText;
 
         // Micro-glifos diegeticos mundo -> pantalla y Vignette / Banner de Zona Exterior Letal
         private TextMeshProUGUI _diegeticDashGlyph;
@@ -503,18 +517,13 @@ namespace Primordia.UI
         private Button _expandScaleButton;
         private Image _expandBorderImage;
         private TextMeshProUGUI _expandButtonLabel;
-        private GameObject _ascendMasteryBadgeObj;
-        private Image _ascendMasteryBorder;
-        private TextMeshProUGUI _ascendMasteryText;
-        private GameObject _eraRevealAnomalyBannerObj;
-        private TextMeshProUGUI _eraRevealAnomalyText;
-
         // Modal de Bifurcación de ADN (3 Keystones permanentes + animación de doble hélice)
         private sealed class KeystoneCardUI
         {
             public GameObject go;
             public RectTransform rt;
             public CanvasGroup canvasGroup;
+            public Button button;
             public Image borderImage;
             public Image headerBgImage;
             public TextMeshProUGUI keyBadgeText;
@@ -523,7 +532,13 @@ namespace Primordia.UI
             public TextMeshProUGUI titleText;
             public TextMeshProUGUI powerHeaderText;
             public TextMeshProUGUI descText;
+            public TextMeshProUGUI affinityLabelText;
             public readonly Image[] pathDots = new Image[6];
+            public Image pickHintBg;
+            public TextMeshProUGUI pickHintText;
+            public GameObject lockOverlayObj;
+            public TextMeshProUGUI lockBadgeText;
+            public TextMeshProUGUI lockReasonText;
             public TextMeshProUGUI keptTagText;
         }
         private sealed class DnaBasePairUI
@@ -536,6 +551,9 @@ namespace Primordia.UI
             public Image nodeBImg;
         }
         private GameObject _keystoneChoiceScreen;
+        private Button _keystoneContinueBtn;
+        private TextMeshProUGUI _keystoneSubtitleText;
+        private GameObject _pathwaysTutorialScreen;
         private Image _keystoneTopStripImg;
         private CanvasGroup _keystoneHeaderGroup;
         private readonly List<KeystoneCardUI> _keystoneCards = new List<KeystoneCardUI>(3);
@@ -568,19 +586,23 @@ namespace Primordia.UI
         private readonly List<DnaBasePairUI> _myOrgMiniHelixPairs = new List<DnaBasePairUI>(8);
         private Image _myOrgSymFill;
         private TextMeshProUGUI _myOrgSymLabel;
+        private TextMeshProUGUI _myOrgSymCounterText;
         private Image _myOrgSeiFill;
         private TextMeshProUGUI _myOrgSeiLabel;
+        private TextMeshProUGUI _myOrgSeiCounterText;
         private Image _myOrgRadFill;
         private TextMeshProUGUI _myOrgRadLabel;
+        private TextMeshProUGUI _myOrgRadCounterText;
         private TextMeshProUGUI _myOrgKeystonesListText;
-        private readonly TextMeshProUGUI[] _myOrgSealTexts = new TextMeshProUGUI[3];
-        private readonly Image[] _myOrgSealBorders = new Image[3];
-        private TextMeshProUGUI _myOrgSecretLineageText;
 
         private GameObject _pendingPointsPillObj;
         private Image _pendingPointsPillBorder;
         private TextMeshProUGUI _pendingPointsPillText;
+        private GameObject _pendingKeystonePillObj;
+        private Image _pendingKeystonePillBorder;
+        private TextMeshProUGUI _pendingKeystonePillText;
         private int _lastPendingPointsPillCount = -1;
+        private bool _lastPendingKeystonePillVisible;
         private bool _lastPendingPillPlaying;
         private bool _lastPendingPillHasBranch;
         private const float Era3OffscreenMaxDistance = 95.0f;
@@ -605,6 +627,7 @@ namespace Primordia.UI
             public TextMeshProUGUI keyText;
             public RectTransform keyPillRt;
             public TextMeshProUGUI levelText;
+            public GameObject lockCrossObj;
             public Color accentColor;
             public float baseScale = 1f;
             public float flashTimer;
@@ -633,9 +656,77 @@ namespace Primordia.UI
         private Image _era4ApexEmblemImg;
         private TextMeshProUGUI _era4ApexTitleText;
         private TextMeshProUGUI _era4ApexDescText;
-        private readonly TextMeshProUGUI[] _era4StatValues = new TextMeshProUGUI[6];
+        private Image _era4SecretBadgeBorder;
+        private Image _era4SecretBadgeBg;
+        private TextMeshProUGUI _era4SecretBadgeTitleText;
+        private TextMeshProUGUI _era4SecretBadgeHintText;
+        private TextMeshProUGUI _era4PathwayLineText;
+        private TextMeshProUGUI _era4AffinityLineText;
+        private TextMeshProUGUI _era4MutationsBodyText;
+        private TextMeshProUGUI _era4MaxSkillsBodyText;
+        private TextMeshProUGUI _era4TimeEra1Text;
+        private TextMeshProUGUI _era4TimeEra2Text;
+        private TextMeshProUGUI _era4TimeEra3Text;
+        private TextMeshProUGUI _era4TimeTotalText;
+        private readonly TextMeshProUGUI[] _era4StatValues = new TextMeshProUGUI[8];
+        private readonly TextMeshProUGUI[] _era4StatHeaders = new TextMeshProUGUI[8];
+        private GameObject _pauseFinalDossierBtn;
         private int _lastClimaxWhisperIdx = -1;
         private int _lastEra4StatHash = -1;
+
+        // Pre-Release: 3 Emblemas de Destino en Menu Principal, Brujula Perimetral Era III, y toggle [H] ocultar HUD
+        private readonly Image[] _titleEmblemBg = new Image[3];
+        private readonly Image[] _titleEmblemBorder = new Image[3];
+        private readonly Image[] _titleEmblemIcon = new Image[3];
+        private readonly TextMeshProUGUI[] _titleEmblemLockedGlyph = new TextMeshProUGUI[3];
+        private GameObject _titleEmblemTooltipObj;
+        private TextMeshProUGUI _titleEmblemTooltipText;
+        private Image _titleEmblemTooltipBorder;
+        private GameObject _era3ObjectiveCompassObj;
+        private Image _era3ObjCompassBg;
+        private Image _era3ObjCompassBorder;
+        private RectTransform _era3ObjCompassArrowRt;
+        private Image _era3ObjCompassArrowImg;
+        private TextMeshProUGUI _era3ObjCompassDistText;
+        private bool _isHudHidden;
+        private GameObject _hudToggleNoticeObj;
+        private CanvasGroup _hudToggleNoticeGroup;
+        private TextMeshProUGUI _hudToggleNoticeText;
+        private float _hudToggleNoticeTimer;
+        public bool IsHudHidden => _isHudHidden;
+        public bool IsEra3ObjectiveCompassVisibleDebug => _era3ObjectiveCompassObj != null && _era3ObjectiveCompassObj.activeSelf;
+        public bool IsTitleEmblemLitDebug(int idx) => idx >= 0 && idx < 3 && _titleEmblemIcon[idx] != null && _titleEmblemIcon[idx].color.a > 0.7f;
+        public void ToggleHudVisibility()
+        {
+            _isHudHidden = !_isHudHidden;
+            PrimordiaMode mode = PrimordiaGameController.Instance != null ? PrimordiaGameController.Instance.Mode : PrimordiaMode.Playing;
+            if (_hudScreen != null) _hudScreen.SetActive(mode != PrimordiaMode.Title && !_isHudHidden);
+            if (_popupLayer != null) _popupLayer.gameObject.SetActive(mode != PrimordiaMode.Title && !_isHudHidden);
+            if (_isHudHidden && _hudToggleNoticeObj != null && _hudToggleNoticeGroup != null)
+            {
+                if (_hudToggleNoticeText != null) _hudToggleNoticeText.text = LocalizationManager.Get("hud.hidden_notice");
+                _hudToggleNoticeObj.SetActive(true);
+                _hudToggleNoticeGroup.alpha = 1f;
+                _hudToggleNoticeTimer = 1.5f;
+            }
+            else if (!_isHudHidden && _hudToggleNoticeObj != null)
+            {
+                _hudToggleNoticeTimer = 0f;
+                _hudToggleNoticeObj.SetActive(false);
+            }
+        }
+        public void ClearTransientQueuesForNewRun()
+        {
+            _toastQueue.Clear();
+            _combatBannerQueue.Clear();
+            _delayedCombatBannerText = string.Empty;
+            _delayedCombatBannerTimer = 0f;
+            System.Array.Clear(_smallPopupBuffer, 0, _smallPopupBuffer.Length);
+            _pendingTransitionScale = 0;
+            _isHudHidden = false;
+            _hudToggleNoticeTimer = 0f;
+            if (_hudToggleNoticeObj != null) _hudToggleNoticeObj.SetActive(false);
+        }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         private GameObject _devOverlayObj;
         private TextMeshProUGUI _inspect1Text;
@@ -807,6 +898,8 @@ namespace Primordia.UI
                 EconomyManager.Instance.MutagenicFrenzyChanged += OnMutagenicFrenzyChanged;
                 EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForHud;
                 EconomyManager.Instance.GenomeUpdated += OnGenomeUpdatedForHud;
+                EconomyManager.Instance.AffinityGained -= OnAffinityGained;
+                EconomyManager.Instance.AffinityGained += OnAffinityGained;
                 EconomyManager.Instance.ApexFlightLineageUnlocked -= OnApexFlightLineageUnlocked;
                 EconomyManager.Instance.ApexFlightLineageUnlocked += OnApexFlightLineageUnlocked;
             }
@@ -864,6 +957,11 @@ namespace Primordia.UI
                 GraphicsSettingsManager.Instance.SettingsChanged -= RefreshGraphicsUI;
                 GraphicsSettingsManager.Instance.SettingsChanged += RefreshGraphicsUI;
             }
+            if (PlayerOrganismController.Instance != null)
+            {
+                PlayerOrganismController.Instance.RadiationIncompatibleAttempted -= OnRadiationIncompatibleAttempted;
+                PlayerOrganismController.Instance.RadiationIncompatibleAttempted += OnRadiationIncompatibleAttempted;
+            }
             LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
             LocalizationManager.OnLanguageChanged += HandleLanguageChanged;
         }
@@ -871,6 +969,8 @@ namespace Primordia.UI
         private void Unsubscribe()
         {
             LocalizationManager.OnLanguageChanged -= HandleLanguageChanged;
+            if (PlayerOrganismController.Instance != null)
+                PlayerOrganismController.Instance.RadiationIncompatibleAttempted -= OnRadiationIncompatibleAttempted;
             if (GraphicsSettingsManager.Instance != null)
                 GraphicsSettingsManager.Instance.SettingsChanged -= RefreshGraphicsUI;
             if (PrimordiaGameController.Instance != null)
@@ -893,6 +993,7 @@ namespace Primordia.UI
                 EconomyManager.Instance.ActiveAbilityUpgraded -= OnActiveAbilityUpgraded;
                 EconomyManager.Instance.MutagenicFrenzyChanged -= OnMutagenicFrenzyChanged;
                 EconomyManager.Instance.GenomeUpdated -= OnGenomeUpdatedForHud;
+                EconomyManager.Instance.AffinityGained -= OnAffinityGained;
                 EconomyManager.Instance.ApexFlightLineageUnlocked -= OnApexFlightLineageUnlocked;
             }
             if (ScaleSpaceManager.Instance != null)
@@ -1022,12 +1123,26 @@ namespace Primordia.UI
                     int hudScale = _pendingTransitionScale > 0
                         ? _pendingTransitionScale
                         : (ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : (eco.CurrentScaleIndex > 0 ? eco.CurrentScaleIndex : 1));
-                    bool useVenom = hudScale >= 3 || (PlayerOrganismController.Instance != null && PlayerOrganismController.Instance.IsVenomCloudMode);
-                    string key = eco.HasMilestoneFlowVortex && eco.IsHighFlow
-                        ? (useVenom ? "hud.flow_venom" : "hud.flow_vortex")
-                        : "hud.flow";
+                    bool isEra3Flow = hudScale >= 3;
+                    string key = "hud.flow";
+                    int abilityLvl = -1;
+                    Color fCol = eco.IsHighFlow ? PrimordiaPalette.UiAccentEmerald : PrimordiaPalette.UiAccentCyan;
+                    if (eco.HasMilestoneFlowVortex && eco.IsHighFlow)
+                    {
+                        if (isEra3Flow)
+                        {
+                            EvolutionBranch e3f = PlayerOrganismController.ResolveEra3Pathway(eco);
+                            string suf = e3f == EvolutionBranch.Seismic ? "sei" : (e3f == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                            key = $"hud.flow_e3_{suf}";
+                            abilityLvl = eco.VortexAbilityLevel;
+                            fCol = EconomyManager.GetBranchAccentColor(e3f);
+                        }
+                        else
+                        {
+                            key = "hud.flow_vortex";
+                        }
+                    }
                     int multHundredths = Mathf.RoundToInt(mult * 100f);
-                    int abilityLvl = (eco.HasMilestoneFlowVortex && eco.IsHighFlow && useVenom) ? eco.VortexAbilityLevel : -1;
                     string curLang = LocalizationManager.CurrentLanguageCode;
                     if (multHundredths != _lastFlowMultHundredths || abilityLvl != _lastFlowAbilityLvl || !string.Equals(key, _lastFlowKey, System.StringComparison.Ordinal) || !string.Equals(curLang, _lastFlowLang, System.StringComparison.Ordinal))
                     {
@@ -1039,9 +1154,6 @@ namespace Primordia.UI
                             ? LocalizationManager.Format(key, mult, abilityLvl)
                             : LocalizationManager.Format(key, mult);
                     }
-                    Color fCol = eco.IsHighFlow
-                        ? (useVenom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.UiAccentEmerald)
-                        : PrimordiaPalette.UiAccentCyan;
                     _flowText.color = fCol;
                     _flowBarFill.color = fCol;
                     _flowBarFill.fillAmount = eco.MetabolicFlowCharge;
@@ -1049,6 +1161,9 @@ namespace Primordia.UI
 
                 UpdateLivingEmblemAndOrbs(eco);
             }
+
+            if (_expandScaleButton != null && (_dnaAnimActive || (PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode != PrimordiaMode.Playing)))
+                _expandScaleButton.gameObject.SetActive(false);
 
             UpdateModalSwapTransition();
             UpdateAbilityAndToxicIndicators();
@@ -1059,7 +1174,9 @@ namespace Primordia.UI
             UpdateMutagenicFrenzyUI();
             UpdateCatalyticEnzymeUI();
             UpdateLeviathanDuelUI();
+            UpdateEra3ObjectivePerimeterCompass();
             ResolveOffscreenIndicatorOverlaps();
+            UpdateHudToggleNotice();
             UpdateEdgePulseFlash();
             if (_nonCriticalBannerCooldown > 0f)
                 _nonCriticalBannerCooldown = Mathf.Max(0f, _nonCriticalBannerCooldown - Time.unscaledDeltaTime);
@@ -1080,7 +1197,8 @@ namespace Primordia.UI
                 EconomyManager ecoPill = EconomyManager.Instance;
                 int pCount = ecoPill != null ? ecoPill.PendingSkillPoints : 0;
                 bool hasBranch = ecoPill != null && ecoPill.HasAnyUpgradeablePassiveBranch;
-                if (pCount != _lastPendingPointsPillCount || isPlayingNow != _lastPendingPillPlaying || hasBranch != _lastPendingPillHasBranch)
+                bool ksPending = PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.HasPendingKeystoneChoice;
+                if (pCount != _lastPendingPointsPillCount || ksPending != _lastPendingKeystonePillVisible || isPlayingNow != _lastPendingPillPlaying || hasBranch != _lastPendingPillHasBranch)
                     RefreshPendingPointsPill(isPlayingNow);
             }
 
@@ -1091,12 +1209,7 @@ namespace Primordia.UI
             if (_expandScaleButton != null && _expandScaleButton.gameObject.activeSelf && _expandBorderImage != null)
             {
                 float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.5f);
-                EconomyManager ecoP = EconomyManager.Instance;
-                int curSc = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
-                bool is100 = ecoP != null && ecoP.IsEraMastered100(curSc);
-                _expandBorderImage.color = is100
-                    ? Color.Lerp(PrimordiaPalette.AnomalocarisGold, new Color(1f, 0.96f, 0.72f, 1f), pulse)
-                    : Color.Lerp(PrimordiaPalette.UiAccentCyan, PrimordiaPalette.UiAccentEmerald, pulse);
+                _expandBorderImage.color = Color.Lerp(PrimordiaPalette.UiAccentCyan, PrimordiaPalette.UiAccentEmerald, pulse);
             }
 
             UpdateFpsCounterDisplay();
@@ -1112,14 +1225,113 @@ namespace Primordia.UI
         private void OnApexFlightLineageUnlocked()
         {
             ShowCelebrationToast(
-                LocalizationManager.Get("seal.apex_flight.title"),
-                LocalizationManager.Get("seal.apex_flight.desc"),
-                PrimordiaPalette.AnomalocarisGold);
+                LocalizationManager.Get("era3.apex_unlocked.title"),
+                LocalizationManager.Get("era3.apex_unlocked.desc"),
+                PrimordiaPalette.AnomalocarisGold,
+                isMajorMilestone: true);
             ShowCombatBanner(
                 LocalizationManager.Get("era3.banner.secret_flight"),
                 PrimordiaPalette.AnomalocarisGold);
             _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
             _edgePulseTimer = 1.8f;
+        }
+
+        private void UpdateHudToggleNotice()
+        {
+            if (_hudToggleNoticeObj == null || !_hudToggleNoticeObj.activeSelf) return;
+            _hudToggleNoticeTimer -= Time.unscaledDeltaTime;
+            if (_hudToggleNoticeTimer <= 0f)
+            {
+                _hudToggleNoticeObj.SetActive(false);
+                return;
+            }
+            if (_hudToggleNoticeGroup != null)
+                _hudToggleNoticeGroup.alpha = Mathf.Clamp01(_hudToggleNoticeTimer / 0.55f);
+        }
+
+        private void UpdateEra3ObjectivePerimeterCompass()
+        {
+            if (_era3ObjectiveCompassObj == null) return;
+            PrimordiaMode mode = PrimordiaGameController.Instance != null ? PrimordiaGameController.Instance.Mode : PrimordiaMode.Title;
+            EconomyManager eco = EconomyManager.Instance;
+            PlayerOrganismController player = PlayerOrganismController.Instance;
+            int scaleIdx = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+            if (mode != PrimordiaMode.Playing || scaleIdx < 3 || eco == null || eco.Era3ClimaxSeen || player == null || _cam == null)
+            {
+                if (_era3ObjectiveCompassObj.activeSelf) _era3ObjectiveCompassObj.SetActive(false);
+                return;
+            }
+
+            Vector3 pPos = player.transform.position;
+            EvolutionBranch path = PlayerOrganismController.ResolveEra3Pathway(eco);
+            bool hasTarget = false;
+            Vector3 targetPos = Vector3.zero;
+            float dist = 0f;
+            string labelKey = "hud.compass.mother_node";
+
+            if (path == EvolutionBranch.Symbiotic)
+            {
+                labelKey = "hud.compass.mother_node";
+                if (Scale3ChunkManager.Instance != null)
+                    hasTarget = Scale3ChunkManager.Instance.TryGetNearestUnpurifiedMotherNode(pPos, out targetPos, out dist);
+            }
+            else if (path == EvolutionBranch.TechRadioactive)
+            {
+                labelKey = "hud.compass.ruin";
+                if (Scale3ChunkManager.Instance != null)
+                    hasTarget = Scale3ChunkManager.Instance.TryGetNearestUnassimilatedRuin(pPos, out targetPos, out dist, out _);
+            }
+            else
+            {
+                labelKey = "hud.compass.colossus";
+                if (PredatorManager.Instance != null && PredatorManager.Instance.Era3ColossiDefeated < 1)
+                    hasTarget = PredatorManager.Instance.TryGetNearestActiveLeviathanDistance(pPos, out dist, out targetPos);
+            }
+
+            if (!hasTarget)
+            {
+                if (_era3ObjectiveCompassObj.activeSelf) _era3ObjectiveCompassObj.SetActive(false);
+                return;
+            }
+
+            ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out _);
+            Vector3 sp = _cam.WorldToScreenPoint(targetPos + Vector3.up * 1.8f);
+            bool onScreen = sp.z > 0f && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
+            if (onScreen)
+            {
+                if (_era3ObjectiveCompassObj.activeSelf) _era3ObjectiveCompassObj.SetActive(false);
+                return;
+            }
+
+            if (!_era3ObjectiveCompassObj.activeSelf) _era3ObjectiveCompassObj.SetActive(true);
+            Color accent = EconomyManager.GetBranchAccentColor(path);
+            Vector2 screenCenter = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            Vector2 dir = new Vector2(sp.x, sp.y) - screenCenter;
+            if (sp.z < 0f) dir = -dir;
+            if (dir.sqrMagnitude < 0.001f) dir = Vector2.up;
+            dir.Normalize();
+
+            float halfW = (maxX - minX) * 0.5f;
+            float halfH = (maxY - minY) * 0.5f;
+            float tX = Mathf.Abs(dir.x) > 0.001f ? halfW / Mathf.Abs(dir.x) : 99999f;
+            float tY = Mathf.Abs(dir.y) > 0.001f ? halfH / Mathf.Abs(dir.y) : 99999f;
+            Vector2 edgePos = new Vector2((minX + maxX) * 0.5f, (minY + maxY) * 0.5f) + dir * Mathf.Min(tX, tY);
+            ClampOffscreenSafeZones(ref edgePos, minX, maxX, minY, maxY);
+
+            RectTransform rt = _era3ObjectiveCompassObj.GetComponent<RectTransform>();
+            if (rt != null) rt.position = new Vector3(edgePos.x, edgePos.y, 0f);
+            if (_era3ObjCompassArrowRt != null)
+            {
+                PositionCompassArrowOutsidePill(_era3ObjCompassArrowRt, dir);
+                _era3ObjCompassArrowRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+            }
+            if (_era3ObjCompassBorder != null) _era3ObjCompassBorder.color = accent;
+            if (_era3ObjCompassArrowImg != null) _era3ObjCompassArrowImg.color = accent;
+            if (_era3ObjCompassDistText != null)
+            {
+                _era3ObjCompassDistText.text = LocalizationManager.Format(labelKey, dist);
+                _era3ObjCompassDistText.color = Color.Lerp(Color.white, accent, 0.25f);
+            }
         }
 
         private void OnResourceCollectedPulse(double amount, Vector3 worldPos, int tier, bool isRare)
@@ -1309,23 +1521,49 @@ namespace Primordia.UI
                     _pendingPointsPillBorder.color = Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentEmerald, p * 0.45f);
             }
 
+            if (_pendingKeystonePillObj != null && _pendingKeystonePillObj.activeSelf)
+            {
+                float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.8f + 1.1f);
+                _pendingKeystonePillObj.transform.localScale = Vector3.one * (0.985f + p * 0.035f);
+                if (_pendingKeystonePillBorder != null)
+                    _pendingKeystonePillBorder.color = Color.Lerp(PrimordiaPalette.Hex("#1FE0D4"), PrimordiaPalette.Hex("#6BFF38"), p * 0.65f);
+            }
+
             if (_toxicWarningText != null)
             {
+                bool biomechRadHome = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+                    && player.IsInRadioactiveZone && !player.IsInLethalZone
+                    && PlayerOrganismController.ResolveEra3Pathway(EconomyManager.Instance) == EvolutionBranch.TechRadioactive;
                 float resist = EconomyManager.Instance != null ? EconomyManager.Instance.ResistanceFactor : 0f;
-                bool showWarn = player.IsInToxicZone && !player.IsInLethalZone && resist < 0.98f;
+                bool showWarn = biomechRadHome || (player.IsInToxicZone && !player.IsInLethalZone && resist < 0.98f);
                 _toxicWarningText.gameObject.SetActive(showWarn);
-                if (showWarn && EconomyManager.Instance != null)
+                if (showWarn)
                 {
-                    int spdPct = Mathf.RoundToInt(EconomyManager.Instance.ToxicSpeedMultiplier * 100f);
-                    int curScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
-                    string prefix = LocalizationManager.Get(curScale >= 3
-                        ? "hud.zone_acid_soil"
-                        : (curScale >= 2 ? "hud.zone_corrosive" : "hud.zone_amber_toxic"));
-                    if (spdPct != _lastToxicSpdPct || !string.Equals(prefix, _lastToxicPrefix, System.StringComparison.Ordinal))
+                    if (biomechRadHome)
                     {
-                        _lastToxicSpdPct = spdPct;
-                        _lastToxicPrefix = prefix;
-                        _toxicWarningText.text = LocalizationManager.Format("hud.toxic_speed", prefix, spdPct);
+                        _toxicWarningText.color = PrimordiaPalette.Hex("#6BFF38");
+                        string homePrefix = LocalizationManager.Get("hud.zone_biomech_home");
+                        if (!string.Equals(homePrefix, _lastToxicPrefix, System.StringComparison.Ordinal))
+                        {
+                            _lastToxicPrefix = homePrefix;
+                            _lastToxicSpdPct = 115;
+                            _toxicWarningText.text = homePrefix;
+                        }
+                    }
+                    else if (EconomyManager.Instance != null)
+                    {
+                        _toxicWarningText.color = PrimordiaPalette.Hex("#F59E0B");
+                        int spdPct = Mathf.RoundToInt(EconomyManager.Instance.ToxicSpeedMultiplier * 100f);
+                        int curScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : 1;
+                        string prefix = LocalizationManager.Get(curScale >= 3
+                            ? "hud.zone_acid_soil"
+                            : (curScale >= 2 ? "hud.zone_corrosive" : "hud.zone_amber_toxic"));
+                        if (spdPct != _lastToxicSpdPct || !string.Equals(prefix, _lastToxicPrefix, System.StringComparison.Ordinal))
+                        {
+                            _lastToxicSpdPct = spdPct;
+                            _lastToxicPrefix = prefix;
+                            _toxicWarningText.text = LocalizationManager.Format("hud.toxic_speed", prefix, spdPct);
+                        }
                     }
                 }
             }
@@ -1461,6 +1699,7 @@ namespace Primordia.UI
             TryAdd(_catalyticCompassObj);
             TryAdd(_mutagenicCompassObj);
             TryAdd(_duelCompassObj);
+            TryAdd(_era3ObjectiveCompassObj);
             if (_activeOffscreenRts.Count < 2) return;
 
             ComputeOffscreenSafeRect(out float minX, out float maxX, out float minY, out float maxY, out float uiScale);
@@ -2118,10 +2357,17 @@ namespace Primordia.UI
             }
 
             Scale3ChunkManager cm = Scale3ChunkManager.Instance;
-            bool hasNode = cm.TryGetNearestUnpurifiedMotherNode(pPos, out Vector3 nodePos, out float nodeDist);
+            EvolutionBranch e3Path = PlayerOrganismController.ResolveEra3Pathway(EconomyManager.Instance);
+            Vector3 nodePos = Vector3.zero;
+            float nodeDist = 0f;
+            bool hasNode = e3Path == EvolutionBranch.Symbiotic
+                && cm.TryGetNearestUnpurifiedMotherNode(pPos, out nodePos, out nodeDist);
             PlaceMarker(_compassNodeMarkerRt, _compassNodeDistText, hasNode, nodePos, nodeDist);
 
-            bool hasRuin = cm.TryGetNearestRuin(pPos, out Vector3 ruinPos, out float ruinDist);
+            Vector3 ruinPos = Vector3.zero;
+            float ruinDist = 0f;
+            bool hasRuin = e3Path == EvolutionBranch.TechRadioactive
+                && cm.TryGetNearestUnassimilatedRuin(pPos, out ruinPos, out ruinDist, out _);
             PlaceMarker(_compassRuinMarkerRt, _compassRuinDistText, hasRuin, ruinPos, ruinDist);
 
             bool hasThreat = false;
@@ -2164,6 +2410,11 @@ namespace Primordia.UI
         {
             bool nonCriticalSlotUsed = false;
             float y = (_era3CompassObj != null && _era3CompassObj.activeSelf) ? -88f : -18f;
+            if (_timelineBarObj != null && _timelineBarObj.activeSelf && _timelineBarRt != null)
+            {
+                float tlBottom = _timelineBarRt.anchoredPosition.y - Mathf.Max(_timelineBarRt.sizeDelta.y, _timelineBarRt.rect.height) - 14f;
+                y = Mathf.Min(y, tlBottom);
+            }
             y = PositionTopBanner(_lethalBannerObj, y);
             y = PositionTopBanner(_combatBannerObj, y);
             y = PositionTopBanner(_frenzyBannerObj, y);
@@ -2233,17 +2484,24 @@ namespace Primordia.UI
             }
         }
 
+        private void OnRadiationIncompatibleAttempted()
+        {
+            ShowCombatBanner(LocalizationManager.Get("toast.radiation_incompatible"), PrimordiaPalette.Hex("#D9534F"));
+        }
+
+        private void OnAffinityGained(EvolutionBranch branch, int delta, string reason)
+        {
+            string badge = GetPathCompactBadge(branch);
+            string msg = LocalizationManager.Format("toast.affinity.banner", delta, badge, reason);
+            ShowCombatBanner(msg, EconomyManager.GetBranchAccentColor(branch));
+        }
+
         private void OnBranchMastered(UpgradeBranchId id, string branchDisplayName)
         {
             PrimordiaAudio.Instance?.PlayBranchMasteredFanfare();
             _edgePulseTimer = 1.9f;
-            _edgePulseColor = PrimordiaPalette.AnomalocarisGold;
-            string nameUp = string.IsNullOrEmpty(branchDisplayName) ? id.ToString().ToUpperInvariant() : branchDisplayName.ToUpperInvariant();
-            ShowCelebrationToast(
-                LocalizationManager.Format("toast.branch_mastered", nameUp),
-                LocalizationManager.Get("toast.branch_mastered_desc"),
-                Color.Lerp(PrimordiaPalette.AnomalocarisGold, PrimordiaPalette.UiAccentEmerald, 0.35f),
-                isMajorMilestone: true);
+            _edgePulseColor = EconomyManager.GetBranchAccentColor(UpgradeBranchDefinition.GetEvolutionPathway(id));
+            // Banner fusionado con OnAffinityGained para evitar doble banner al subir una habilidad a 5/5
         }
 
         private void OnTaxonomicFormUnlocked(int scaleIndex, int stageIndex, string speciesName, string scientificFact)
@@ -2520,6 +2778,8 @@ namespace Primordia.UI
             {
                 if (_combatBannerText.text == text && _combatBannerTimer > 1.2f)
                     return;
+                foreach (var queued in _combatBannerQueue)
+                    if (queued.text == text) return;
                 if (_combatBannerQueue.Count < 4)
                     _combatBannerQueue.Enqueue((text, color));
                 return;
@@ -2540,6 +2800,20 @@ namespace Primordia.UI
 
         private void UpdateCombatBanner()
         {
+            if (_delayedCombatBannerTimer > 0f)
+            {
+                _delayedCombatBannerTimer -= Time.unscaledDeltaTime;
+                if (_delayedCombatBannerTimer <= 0f)
+                {
+                    _delayedCombatBannerTimer = 0f;
+                    string dt = _delayedCombatBannerText;
+                    Color dc = _delayedCombatBannerColor;
+                    _delayedCombatBannerText = null;
+                    if (!string.IsNullOrEmpty(dt))
+                        ShowCombatBanner(dt, dc);
+                }
+            }
+
             if (_combatBannerObj == null || !_combatBannerObj.activeSelf)
             {
                 if (_combatBannerQueue.Count > 0 && _combatBannerObj != null)
@@ -2981,6 +3255,28 @@ namespace Primordia.UI
                 return Mathf.Max(cloud, Mathf.Max(d1, Mathf.Max(d2, d3)));
             });
 
+            _iconSpineVolleySprite = CreateSdfIconSprite(ic, (nx, ny) =>
+            {
+                float r = Mathf.Sqrt(nx * nx + ny * ny);
+                float ang = Mathf.Atan2(ny, nx);
+                float core = Mathf.Clamp01((0.16f - r) / 0.04f);
+                float spokes = Mathf.Abs(Mathf.Cos(ang * 4f));
+                float spike = (r >= 0.10f && r <= 0.62f)
+                    ? Mathf.Clamp01((spokes - Mathf.Lerp(0.55f, 0.96f, (r - 0.10f) / 0.52f)) / 0.10f)
+                    : 0f;
+                return Mathf.Max(core, spike);
+            });
+
+            _iconElectrolyticSprite = CreateSdfIconSprite(ic, (nx, ny) =>
+            {
+                float s1 = DistanceToSegment(new Vector2(nx, ny), new Vector2(0.08f, 0.46f), new Vector2(-0.16f, 0.04f));
+                float s2 = DistanceToSegment(new Vector2(nx, ny), new Vector2(-0.16f, 0.04f), new Vector2(0.14f, 0.02f));
+                float s3 = DistanceToSegment(new Vector2(nx, ny), new Vector2(0.14f, 0.02f), new Vector2(-0.10f, -0.46f));
+                float bolt = Mathf.Clamp01((0.062f - Mathf.Min(s1, Mathf.Min(s2, s3))) / 0.030f);
+                float ring = Mathf.Clamp01((0.038f - Mathf.Abs(Mathf.Sqrt(nx * nx + ny * ny) - 0.50f)) / 0.025f) * 0.55f;
+                return Mathf.Max(bolt, ring);
+            });
+
             _iconLeapSprite = CreateSdfIconSprite(ic, (nx, ny) =>
             {
                 float arcDist = 99f;
@@ -3087,16 +3383,28 @@ namespace Primordia.UI
             if (_startBtnText != null)
                 _startBtnText.text = LocalizationManager.Get(SaveSystem.HasSaveFile() ? "title.play_continue" : "title.play_new");
 
+            _lastMotherNodeHintDist = -1;
+            _lastClimaxWhisperIdx = -1;
+            _fpsAccumTime = 0.35f;
+            if (_hudToggleNoticeText != null)
+                _hudToggleNoticeText.text = LocalizationManager.Get("hud.hidden_notice");
+            RefreshTitleDestinyEmblems();
+
             RefreshAllData();
             RefreshCodexUI();
             RefreshGraphicsUI();
             RefreshMuteLabel();
-            PopulateDemoEndModal();
 
             if (_levelUpScreen != null && _levelUpScreen.activeSelf)
                 PopulateLevelUpModal();
             if (_mutagenicChoiceScreen != null && _mutagenicChoiceScreen.activeSelf)
                 PopulateMutagenicChoiceModal();
+            if (_keystoneChoiceScreen != null && _keystoneChoiceScreen.activeSelf && !_dnaAnimActive)
+                PopulateKeystoneChoiceModal();
+            if (_era4RevealScreen != null && _era4RevealScreen.activeSelf)
+                PopulateEra4RevealScreen();
+            if (_eraAbilityRevealScreen != null && _eraAbilityRevealScreen.activeSelf && PrimordiaGameController.Instance != null)
+                PopulateEraAbilityRevealModal(PrimordiaGameController.Instance.ActiveEraAbilityModalScale);
         }
 
         private void BuildUI()
@@ -3140,11 +3448,11 @@ namespace Primordia.UI
             BuildHudScreen(canvasGo.transform);
             BuildLevelUpScreen(canvasGo.transform);
             BuildKeystoneChoiceScreen(canvasGo.transform);
+            BuildPathwaysTutorialScreen(canvasGo.transform);
             BuildTutorialOverlay(canvasGo.transform);
             BuildMutagenicChoiceScreen(canvasGo.transform);
             BuildPauseScreen(canvasGo.transform);
             BuildBichopediaScreen(canvasGo.transform);
-            BuildDemoEndScreen(canvasGo.transform);
             BuildEra3ClimaxOverlay(canvasGo.transform);
             BuildEra4RevealScreen(canvasGo.transform);
             BuildDiscoverySpotlightOverlay(canvasGo.transform);
@@ -3153,6 +3461,20 @@ namespace Primordia.UI
             BuildEraAbilityRevealScreen(canvasGo.transform);
             BuildGraphicsScreen(canvasGo.transform);
             BuildFpsCounterOverlay(canvasGo.transform);
+
+            // Aviso fade-out de 1.5s al ocultar HUD con [H] (hermano de _hudScreen para ser siempre visible)
+            _hudToggleNoticeObj = CreateSciFiPanel("HudHiddenNotice", canvasGo.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(440f, 40f),
+                out Image noticeBorder, pivot: new Vector2(0.5f, 0f));
+            _hudToggleNoticeObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.08f, 0.88f);
+            noticeBorder.color = PrimordiaPalette.UiAccentCyan;
+            _hudToggleNoticeGroup = _hudToggleNoticeObj.AddComponent<CanvasGroup>();
+            _hudToggleNoticeGroup.blocksRaycasts = false;
+            _hudToggleNoticeText = CreateText("Txt", _hudToggleNoticeObj.transform,
+                LocalizationManager.Get("hud.hidden_notice"), 13.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(12f, -6f), new Vector2(416f, 28f), TextAlignmentOptions.Center);
+            ConfigureFitText(_hudToggleNoticeText, 10.5f, 13.5f, wrap: false);
+            _hudToggleNoticeObj.SetActive(false);
 
             var fadeGo = new GameObject("StartupFadeCurtain");
             fadeGo.transform.SetParent(canvasGo.transform, false);
@@ -3215,6 +3537,106 @@ namespace Primordia.UI
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f)),
                 () => LocalizationManager.Get("title.controls_hint"));
             ConfigureFitText(controlsHintTmp, 12f, 15f);
+
+            // 3 Emblemas compactos de Destino completado (persisten independientes a "Nueva Partida")
+            var embRow = new GameObject("DestinyEmblemsRow");
+            embRow.transform.SetParent(_titleScreen.transform, false);
+            var embRowRt = embRow.AddComponent<RectTransform>();
+            embRowRt.anchorMin = new Vector2(0f, 1f);
+            embRowRt.anchorMax = new Vector2(0f, 1f);
+            embRowRt.pivot = new Vector2(0f, 1f);
+            embRowRt.anchoredPosition = new Vector2(52f, -244f);
+            embRowRt.sizeDelta = new Vector2(236f, 58f);
+
+            _titleEmblemTooltipObj = CreateSciFiPanel("DestinyEmblemTooltip", _titleScreen.transform,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -310f), new Vector2(310f, 34f),
+                out _titleEmblemTooltipBorder, pivot: new Vector2(0f, 1f));
+            _titleEmblemTooltipObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.08f, 0.94f);
+            _titleEmblemTooltipObj.GetComponent<Image>().raycastTarget = false;
+            _titleEmblemTooltipBorder.raycastTarget = false;
+            _titleEmblemTooltipText = CreateText("TooltipTxt", _titleEmblemTooltipObj.transform, "",
+                12.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(10f, -6f), new Vector2(290f, 22f), TextAlignmentOptions.Center);
+            _titleEmblemTooltipText.raycastTarget = false;
+            ConfigureFitText(_titleEmblemTooltipText, 9.5f, 12.5f, wrap: false);
+            _titleEmblemTooltipObj.SetActive(false);
+
+            string[] embNames = { "title.emblem.sym.name", "title.emblem.sei.name", "title.emblem.bio.name" };
+            string[] embHex = { "#1FE0D4", "#D9534F", "#6BFF38" };
+            Sprite[] embSprites = { _iconVortexSprite, _iconSpineVolleySprite, _iconElectrolyticSprite };
+            for (int i = 0; i < 3; i++)
+            {
+                int capIdx = i;
+                var bg = CreateRectImage($"DestinyEmblem_{i}", embRow.transform,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(i * 68f + 26f, 0f), new Vector2(52f, 52f),
+                    new Color(0.03f, 0.06f, 0.08f, 0.88f), _circleDiscSprite);
+                bg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                bg.raycastTarget = true;
+                var ring = CreateRectImage("Ring", bg.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(54f, 54f),
+                    new Color(0.28f, 0.34f, 0.36f, 0.48f), _circleGlowRingSprite);
+                ring.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                ring.raycastTarget = false;
+                var ic = CreateRectImage("Icon", bg.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(28f, 28f),
+                    new Color(0.32f, 0.36f, 0.38f, 0.38f), embSprites[i] != null ? embSprites[i] : _circleDiscSprite);
+                ic.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                ic.raycastTarget = false;
+
+                var lockedQ = CreateText("LockedGlyph", bg.transform, "?",
+                    22f, FontStyles.Bold, new Color(0.55f, 0.62f, 0.68f, 0.85f),
+                    Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+                lockedQ.raycastTarget = false;
+
+                var hover = bg.gameObject.AddComponent<DestinyEmblemHover>();
+                hover.OnEnter = () =>
+                {
+                    PrimordiaDestiniesData dd = SaveSystem.LoadCompletedDestinies();
+                    bool done = capIdx == 0 ? dd.completedSymbiotic : (capIdx == 1 ? dd.completedPredatory : dd.completedBiomechanical);
+                    Color acc = PrimordiaPalette.Hex(embHex[capIdx]);
+                    if (_titleEmblemTooltipBorder != null) _titleEmblemTooltipBorder.color = done ? acc : new Color(0.38f, 0.44f, 0.46f, 0.72f);
+                    if (_titleEmblemTooltipText != null)
+                    {
+                        _titleEmblemTooltipText.text = done
+                            ? LocalizationManager.Format("title.emblem.tooltip",
+                                LocalizationManager.Get(embNames[capIdx]),
+                                LocalizationManager.Get("title.emblem.status_done"))
+                            : LocalizationManager.Get("title.emblem.undiscovered");
+                        _titleEmblemTooltipText.color = done ? acc : PrimordiaPalette.UiTextSecondary;
+                    }
+                    if (_titleEmblemTooltipObj != null) _titleEmblemTooltipObj.SetActive(true);
+                };
+                hover.OnExit = () =>
+                {
+                    if (_titleEmblemTooltipObj != null) _titleEmblemTooltipObj.SetActive(false);
+                };
+
+                _titleEmblemBg[i] = bg;
+                _titleEmblemBorder[i] = ring;
+                _titleEmblemIcon[i] = ic;
+                _titleEmblemLockedGlyph[i] = lockedQ;
+            }
+            RefreshTitleDestinyEmblems();
+        }
+
+        private void RefreshTitleDestinyEmblems()
+        {
+            PrimordiaDestiniesData dd = SaveSystem.LoadCompletedDestinies();
+            bool[] states = { dd.completedSymbiotic, dd.completedPredatory, dd.completedBiomechanical };
+            string[] embHex = { "#1FE0D4", "#D9534F", "#6BFF38" };
+            for (int i = 0; i < 3; i++)
+            {
+                if (_titleEmblemIcon[i] == null || _titleEmblemBorder[i] == null) continue;
+                bool lit = states[i];
+                Color acc = PrimordiaPalette.Hex(embHex[i]);
+                _titleEmblemBorder[i].color = lit ? acc : new Color(0.28f, 0.34f, 0.36f, 0.42f);
+                _titleEmblemIcon[i].color = lit ? acc : new Color(0.26f, 0.30f, 0.32f, 0.0f);
+                _titleEmblemIcon[i].gameObject.SetActive(lit);
+                if (_titleEmblemLockedGlyph[i] != null)
+                    _titleEmblemLockedGlyph[i].gameObject.SetActive(!lit);
+                if (_titleEmblemBg[i] != null)
+                    _titleEmblemBg[i].color = lit ? new Color(acc.r * 0.14f, acc.g * 0.14f, acc.b * 0.14f, 0.94f) : new Color(0.03f, 0.05f, 0.07f, 0.80f);
+            }
         }
 
         private void BuildHudScreen(Transform parent)
@@ -3390,6 +3812,20 @@ namespace Primordia.UI
             _pendingPointsPillObj.transform.SetAsLastSibling();
             _pendingPointsPillObj.SetActive(false);
 
+            var ksPillBtn = CreateSciFiButton("PendingKeystonePill", _hudScreen.transform,
+                LocalizationManager.Get("hud.keystone_ready_pill"), 12.5f,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -318f), new Vector2(316f, 32f),
+                out _pendingKeystonePillBorder, out _pendingKeystonePillText);
+            _pendingKeystonePillObj = ksPillBtn.gameObject;
+            _pendingKeystonePillObj.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+            _pendingKeystonePillObj.GetComponent<Image>().color = new Color(0.03f, 0.14f, 0.16f, 0.96f);
+            _pendingKeystonePillBorder.color = PrimordiaPalette.Hex("#1FE0D4");
+            _pendingKeystonePillText.color = new Color(0.84f, 1f, 0.95f, 1f);
+            ConfigureFitText(_pendingKeystonePillText, 10f, 12.5f, wrap: false);
+            ksPillBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ReopenDeferredKeystoneModal());
+            _pendingKeystonePillObj.transform.SetAsLastSibling();
+            _pendingKeystonePillObj.SetActive(false);
+
             _toxicWarningText = CreateText("ToxicWarning", _hudScreen.transform, string.Empty,
                 15f, FontStyles.Bold, PrimordiaPalette.UiAccentAmber,
                 new Vector2(28f, -320f), new Vector2(460f, 26f), TextAlignmentOptions.Left);
@@ -3470,6 +3906,10 @@ namespace Primordia.UI
             _catalyticCompassObj = BuildCompassWidget("OffscreenCatalyticCompass", _hudScreen.transform,
                 new Color(0.03f, 0.11f, 0.09f, 0.94f), PrimordiaPalette.Hex("#34F5B2"), string.Empty, PrimordiaPalette.Hex("#34F5B2"),
                 out _, out _catalyticCompassBorder, out _catalyticArrowRt, out _catalyticArrowImg, out _catalyticDistText);
+
+            _era3ObjectiveCompassObj = BuildCompassWidget("OffscreenEra3ObjectiveCompass", _hudScreen.transform,
+                new Color(0.025f, 0.07f, 0.095f, 0.92f), PrimordiaPalette.UiAccentCyan, string.Empty, Color.white,
+                out _era3ObjCompassBg, out _era3ObjCompassBorder, out _era3ObjCompassArrowRt, out _era3ObjCompassArrowImg, out _era3ObjCompassDistText);
 
             // Banner Superior de Enzima Catalitica (x2 / x3 / x4 por 60s)
             _catalyticBannerObj = CreateSciFiPanel("CatalyticEnzymeBanner", _hudScreen.transform,
@@ -3686,18 +4126,6 @@ namespace Primordia.UI
             _expandScaleButton.onClick.AddListener(() => PrimordiaGameController.Instance?.TriggerScaleExpansion());
             _expandScaleButton.gameObject.SetActive(false);
 
-            var masteryBadge = CreateSciFiPanel("AscendMasteryBadge", _hudScreen.transform,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 112f), new Vector2(496f, 30f),
-                out _ascendMasteryBorder, pivot: new Vector2(0.5f, 0f));
-            masteryBadge.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.90f);
-            _ascendMasteryBorder.color = PrimordiaPalette.UiAccentCyan;
-            _ascendMasteryText = CreateText("AscendMasteryText", masteryBadge.transform, string.Empty,
-                13f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            ConfigureFitText(_ascendMasteryText, 10f, 13f);
-            _ascendMasteryBadgeObj = masteryBadge;
-            _ascendMasteryBadgeObj.SetActive(false);
-
             _diegeticDashGlyph = BindLoc(CreateText("DiegeticDashGlyph", _hudScreen.transform, "",
                 11f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
                 Vector2.zero, new Vector2(96f, 22f), TextAlignmentOptions.Center,
@@ -3772,12 +4200,12 @@ namespace Primordia.UI
                 () => PlayerOrganismController.Instance?.TriggerAbsorptionPulse()));
 
             _abilitySlots.Add(CreateCircularAbilitySlot(
-                "AbilityBtn_Leap", 2, new Vector2(-56f, 168f), 84f, leapCol, _iconLeapSprite, "hud.glyph_leap",
+                "AbilityBtn_Leap", 2, new Vector2(-56f, 186f), 84f, leapCol, _iconLeapSprite, "hud.glyph_leap",
                 () => PlayerOrganismController.Instance?.TriggerAmphibiousLeap()));
 
             // Barra discreta de Impulso Alar sobre el racimo de habilidades (Vuelo Secreto)
             _wingImpulseBarObj = CreateSciFiPanel("WingImpulseBar", hudParent,
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-34f, 268f), new Vector2(228f, 34f),
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-34f, 286f), new Vector2(228f, 34f),
                 out Image wiBorder, pivot: new Vector2(1f, 0f));
             _wingImpulseBarObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.08f, 0.90f);
             wiBorder.color = PrimordiaPalette.AnomalocarisGold;
@@ -3888,8 +4316,8 @@ namespace Primordia.UI
             ConfigureFitText(lvlTxt, 9f, 11f);
             lvlTxt.raycastTarget = false;
 
-            // Pildora inferior compacta de tecla localizada (sin saltos ni recortes en ESPACIO / MANTENER [E])
-            float keyPillW = keyLocId == "hud.glyph_vortex" ? 104f : (keyLocId == "hud.glyph_dash" ? 74f : 48f);
+            // Pildora inferior compacta de tecla localizada (sin warning TMP ni recortes)
+            float keyPillW = keyLocId == "hud.glyph_vortex" ? 104f : (keyLocId == "hud.glyph_dash" ? 74f : 56f);
             var keyPill = CreateRectImage("KeyPill", go.transform,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, -6f), new Vector2(keyPillW, 24f),
                 new Color(0.03f, 0.06f, 0.09f, 0.90f), _glassPanelSprite);
@@ -3901,9 +4329,37 @@ namespace Primordia.UI
                 Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
                 () => LocalizationManager.Get(keyLocId));
             SetEdgeOffsets(keyTxt.rectTransform, 6f, 1f, -6f, -1f);
-            ConfigureFitText(keyTxt, 9f, 11f, wrap: false);
-            keyTxt.overflowMode = TextOverflowModes.Overflow;
+            ConfigureFitText(keyTxt, 7.5f, 11f, wrap: false);
             keyTxt.raycastTarget = false;
+
+            GameObject lockCrossObj = null;
+            if (index == 0)
+            {
+                // Unica X roja nitida superpuesta al icono existente de [SHIFT] cuando esta bloqueado en zona toxica sin Resistencia 1/5
+                lockCrossObj = new GameObject("LockCross", typeof(RectTransform));
+                lockCrossObj.transform.SetParent(go.transform, false);
+                var lcRt = lockCrossObj.GetComponent<RectTransform>();
+                lcRt.anchorMin = new Vector2(0.5f, 0.5f);
+                lcRt.anchorMax = new Vector2(0.5f, 0.5f);
+                lcRt.pivot = new Vector2(0.5f, 0.5f);
+                lcRt.anchoredPosition = new Vector2(0f, 1f);
+                lcRt.sizeDelta = new Vector2(diameter, diameter);
+                Color crossCol = PrimordiaPalette.Hex("#FF3B3B", 0.96f);
+                float barLen = diameter * 0.62f;
+                for (int b = 0; b < 2; b++)
+                {
+                    var bar = CreateRectImage(b == 0 ? "CrossBarA" : "CrossBarB", lockCrossObj.transform,
+                        new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(barLen, 6.5f),
+                        crossCol, _solidSprite);
+                    bar.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                    bar.rectTransform.localRotation = Quaternion.Euler(0f, 0f, b == 0 ? 45f : -45f);
+                    bar.raycastTarget = false;
+                    var outl = bar.gameObject.AddComponent<Outline>();
+                    outl.effectColor = new Color(0.05f, 0.01f, 0.01f, 0.90f);
+                    outl.effectDistance = new Vector2(1.5f, -1.5f);
+                }
+                lockCrossObj.SetActive(false);
+            }
 
             return new AbilitySlotUI
             {
@@ -3920,6 +4376,7 @@ namespace Primordia.UI
                 keyText = keyTxt,
                 keyPillRt = keyPill.rectTransform,
                 levelText = lvlTxt,
+                lockCrossObj = lockCrossObj,
                 accentColor = accent,
                 baseScale = 1f,
                 flashTimer = 0f,
@@ -3990,12 +4447,35 @@ namespace Primordia.UI
                     slot.levelText.text = LocalizationManager.Format("hud.ability_lvl", abilityLvl);
                 }
 
+                bool dashBlocked = slot.index == 0 && player.IsDashBlockedByToxicZone;
+                if (slot.lockCrossObj != null && slot.lockCrossObj.activeSelf != dashBlocked)
+                    slot.lockCrossObj.SetActive(dashBlocked);
+
                 bool venomMode = slot.index == 1 && player.IsVenomCloudMode;
-                Color slotAccent = venomMode ? PrimordiaPalette.Hex("#6BFF3B") : slot.accentColor;
+                EvolutionBranch e2Branch = PlayerOrganismController.ResolveEra2SpacePathway(EconomyManager.Instance);
+                EvolutionBranch e3Branch = PlayerOrganismController.ResolveEra3Pathway(EconomyManager.Instance);
+                EvolutionBranch activeSpaceBranch = venomMode ? e3Branch : e2Branch;
+                Color slotAccent;
+                if (dashBlocked)
+                    slotAccent = PrimordiaPalette.Hex("#D9534F");
+                else if (slot.index == 1)
+                    slotAccent = activeSpaceBranch switch
+                    {
+                        EvolutionBranch.Seismic => PrimordiaPalette.Hex("#D9534F"),
+                        EvolutionBranch.TechRadioactive => Color.Lerp(PrimordiaPalette.Hex("#6BFF38"), PrimordiaPalette.Hex("#38E8FF"), venomMode ? 0.25f : 0f),
+                        _ => PrimordiaPalette.Hex("#1FE0D4")
+                    };
+                else
+                    slotAccent = slot.accentColor;
 
                 if (slot.iconImage != null && slot.index == 1)
                 {
-                    Sprite desired = venomMode ? _iconVenomSprite : _iconVortexSprite;
+                    Sprite desired = activeSpaceBranch switch
+                    {
+                        EvolutionBranch.Seismic => _iconSpineVolleySprite != null ? _iconSpineVolleySprite : _iconVortexSprite,
+                        EvolutionBranch.TechRadioactive => _iconElectrolyticSprite != null ? _iconElectrolyticSprite : _iconVortexSprite,
+                        _ => _iconVortexSprite
+                    };
                     if (slot.iconImage.sprite != desired)
                         slot.iconImage.sprite = desired;
                 }
@@ -4033,9 +4513,11 @@ namespace Primordia.UI
                 }
 
                 if (slot.iconImage != null)
-                    slot.iconImage.color = onCooldown
-                        ? PrimordiaPalette.Hex("#E8FFFF", 0.38f)
-                        : (venomMode ? PrimordiaPalette.Hex("#D9FFD0", 0.96f) : PrimordiaPalette.Hex("#E8FFFF", 0.95f));
+                    slot.iconImage.color = dashBlocked
+                        ? new Color(0.85f, 0.35f, 0.35f, 0.42f)
+                        : (onCooldown
+                            ? PrimordiaPalette.Hex("#E8FFFF", 0.38f)
+                            : (venomMode ? PrimordiaPalette.Hex("#D9FFD0", 0.96f) : PrimordiaPalette.Hex("#E8FFFF", 0.95f)));
 
                 if (slot.levelText != null)
                     slot.levelText.color = Color.Lerp(slotAccent, Color.white, 0.35f);
@@ -4049,7 +4531,7 @@ namespace Primordia.UI
                         string wantTxt = LocalizationManager.Get(canFlyNow ? "hud.glyph_leap_fly" : "hud.glyph_leap");
                         if (slot.keyText.text != wantTxt) slot.keyText.text = wantTxt;
                         if (slot.keyPillRt != null)
-                            slot.keyPillRt.sizeDelta = new Vector2(canFlyNow ? 116f : 48f, 24f);
+                            slot.keyPillRt.sizeDelta = new Vector2(canFlyNow ? 116f : 56f, 24f);
                     }
                 }
 
@@ -4105,23 +4587,23 @@ namespace Primordia.UI
             dim.color = new Color(0.01f, 0.03f, 0.05f, 0.80f);
 
             var modal = CreateSciFiPanel("LevelUpModal", _levelUpScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 468f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 474f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             modalBorder.color = PrimordiaPalette.UiAccentCyan;
 
             _levelUpTitleText = CreateText("LevelUpTitle", modal.transform, string.Empty,
-                28f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -20f), new Vector2(760f, 36f), TextAlignmentOptions.Center,
+                26f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -18f), new Vector2(760f, 32f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            ConfigureFitText(_levelUpTitleText, 20f, 28f);
+            ConfigureFitText(_levelUpTitleText, 20f, 26f);
             _levelUpTitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             _levelUpQueueBadgeText = CreateText("LevelUpQueueBadge", modal.transform,
-                string.Empty, 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -60f), new Vector2(520f, 22f), TextAlignmentOptions.Center,
+                string.Empty, 14f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -52f), new Vector2(420f, 20f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            ConfigureFitText(_levelUpQueueBadgeText, 11.5f, 15f);
+            ConfigureFitText(_levelUpQueueBadgeText, 11f, 14f);
             _levelUpQueueBadgeText.rectTransform.pivot = new Vector2(0.5f, 1f);
             _levelUpQueueBadgeText.gameObject.SetActive(false);
 
@@ -4131,7 +4613,7 @@ namespace Primordia.UI
             {
                 var cardGo = CreateSciFiPanel($"PassiveCard_{i}", modal.transform,
                     new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(xOffsets[i], -90f), new Vector2(292f, 286f),
+                    new Vector2(xOffsets[i], -80f), new Vector2(292f, 268f),
                     out Image cBorder, pivot: new Vector2(0.5f, 1f));
                 cardGo.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.12f, 0.96f);
                 var cardGroup = cardGo.AddComponent<CanvasGroup>();
@@ -4146,23 +4628,33 @@ namespace Primordia.UI
                 int captured = i;
                 cardBtn.onClick.AddListener(() => SelectLevelUpCard(captured));
 
-                var lvlTxt = CreateText("CardLevel", cardGo.transform, string.Empty, 14.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
-                    new Vector2(-16f, -12f), new Vector2(160f, 22f), TextAlignmentOptions.Right,
+                var pathwayBg = CreateRectImage("PathwayTagBg", cardGo.transform,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(14f, -12f), new Vector2(126f, 22f),
+                    new Color(0.06f, 0.18f, 0.22f, 0.94f), _solidSprite);
+                pathwayBg.rectTransform.pivot = new Vector2(0f, 1f);
+                pathwayBg.raycastTarget = false;
+                var pathwayTxt = CreateText("PathwayTagTxt", pathwayBg.transform, string.Empty, 10.5f, FontStyles.Bold, Color.white,
+                    Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+                SetEdgeOffsets(pathwayTxt.rectTransform, 6f, 1f, -6f, -1f);
+                ConfigureFitText(pathwayTxt, 8.5f, 10.5f, wrap: false, ellipsis: true);
+
+                var lvlTxt = CreateText("CardLevel", cardGo.transform, string.Empty, 13.5f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                    new Vector2(-14f, -12f), new Vector2(120f, 22f), TextAlignmentOptions.Right,
                     new Vector2(1f, 1f), new Vector2(1f, 1f));
-                ConfigureFitText(lvlTxt, 11.5f, 14.5f);
+                ConfigureFitText(lvlTxt, 10.5f, 13.5f);
                 lvlTxt.rectTransform.pivot = new Vector2(1f, 1f);
 
                 var titleTxt = CreateText("CardTitle", cardGo.transform, string.Empty, 18.5f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(16f, -40f), new Vector2(260f, 54f), TextAlignmentOptions.Center);
+                    new Vector2(16f, -44f), new Vector2(260f, 48f), TextAlignmentOptions.Center);
                 ConfigureFitText(titleTxt, 13f, 18.5f, wrap: true);
 
-                var descTxt = CreateText("CardDesc", cardGo.transform, string.Empty, 14.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                    new Vector2(16f, -100f), new Vector2(260f, 84f), TextAlignmentOptions.TopLeft);
-                ConfigureFitText(descTxt, 11.5f, 14.5f, wrap: true);
+                var descTxt = CreateText("CardDesc", cardGo.transform, string.Empty, 14f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(16f, -100f), new Vector2(260f, 54f), TextAlignmentOptions.Center);
+                ConfigureFitText(descTxt, 11.5f, 14f, wrap: true);
 
-                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 16f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                    new Vector2(14f, -188f), new Vector2(264f, 40f), TextAlignmentOptions.Center);
-                ConfigureFitText(effTxt, 12f, 16f, wrap: true);
+                var effTxt = CreateText("CardEffect", cardGo.transform, string.Empty, 15.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                    new Vector2(14f, -166f), new Vector2(264f, 36f), TextAlignmentOptions.Center);
+                ConfigureFitText(effTxt, 11.5f, 15.5f, wrap: true);
 
                 var pickHint = CreateRectImage("PickHintBg", cardGo.transform,
                     new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(236f, 32f),
@@ -4182,6 +4674,8 @@ namespace Primordia.UI
                     canvasGroup = cardGroup,
                     button = cardBtn,
                     borderImage = cBorder,
+                    pathwayTagBg = pathwayBg,
+                    pathwayTagText = pathwayTxt,
                     keyBadgeText = null,
                     titleText = titleTxt,
                     levelText = lvlTxt,
@@ -4189,6 +4683,14 @@ namespace Primordia.UI
                     effectText = effTxt
                 });
             }
+
+            _levelUpAffinityBarText = CreateText("LevelUpAffinityBar", modal.transform, string.Empty,
+                13.5f, FontStyles.Bold, Color.white,
+                new Vector2(0f, 70f), new Vector2(880f, 24f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
+            _levelUpAffinityBarText.rectTransform.pivot = new Vector2(0.5f, 0f);
+            _levelUpAffinityBarText.richText = true;
+            ConfigureFitText(_levelUpAffinityBarText, 10.5f, 13.5f, wrap: false);
 
             // Boton DECIDIR LUEGO [TAB] limpio sin barra lateral vertical artefacto
             var deferBtn = CreateSciFiButton("DeferChoiceBtn", modal.transform,
@@ -4239,7 +4741,7 @@ namespace Primordia.UI
                 return;
             }
 
-            float cardY = showPendingBadge ? -94f : -76f;
+            float cardY = showPendingBadge ? -82f : -68f;
             int count = Mathf.Min(_currentCardOffers.Count, _levelUpCards.Count);
             float[] xLayout = count == 1
                 ? new[] { 0f }
@@ -4256,14 +4758,33 @@ namespace Primordia.UI
                 LevelUpOffer offer = _currentCardOffers[i];
                 Color accent = offer.AccentColor;
                 card.borderImage.color = accent;
+                if (card.pathwayTagBg != null)
+                {
+                    Color tagBg = Color.Lerp(new Color(0.02f, 0.04f, 0.06f, 1f), accent, 0.28f);
+                    card.pathwayTagBg.color = new Color(tagBg.r, tagBg.g, tagBg.b, 0.96f);
+                }
+                if (card.pathwayTagText != null)
+                {
+                    card.pathwayTagText.text = GetPathCompactBadge(offer.Pathway);
+                    card.pathwayTagText.color = Color.Lerp(accent, Color.white, 0.42f);
+                }
                 if (card.keyBadgeText != null) card.keyBadgeText.color = accent;
                 card.titleText.text = offer.Title.ToUpperInvariant();
-                card.titleText.color = Color.Lerp(accent, Color.white, 0.35f);
+                card.titleText.color = Color.Lerp(accent, Color.white, 0.30f);
                 card.levelText.text = offer.LevelTag;
-                card.levelText.color = PrimordiaPalette.UiAccentEmerald;
+                card.levelText.color = Color.Lerp(accent, Color.white, 0.50f);
                 card.descText.text = offer.Description;
                 card.effectText.text = offer.EffectSummary;
                 card.effectText.color = Color.Lerp(accent, Color.white, 0.55f);
+            }
+
+            if (_levelUpAffinityBarText != null)
+            {
+                _levelUpAffinityBarText.text = LocalizationManager.Format(
+                    "levelup.affinity_bar",
+                    eco.SymbioticAffinity,
+                    eco.SeismicAffinity,
+                    eco.TechRadAffinity);
             }
         }
 
@@ -4472,33 +4993,48 @@ namespace Primordia.UI
             if (_mutDashDescText != null)
                 _mutDashDescText.text = LocalizationManager.Get(eco.DashAbilityLevel >= 3 ? "mutagenic.dash_desc_high" : "mutagenic.dash_desc_low");
             bool era3Venom = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+            EvolutionBranch spaceBranch = era3Venom
+                ? PlayerOrganismController.ResolveEra3Pathway(eco)
+                : PlayerOrganismController.ResolveEra2SpacePathway(eco);
+            string mutSuf = spaceBranch switch
+            {
+                EvolutionBranch.Seismic => "sei",
+                EvolutionBranch.TechRadioactive => "bio",
+                _ => "sym"
+            };
+            string spaceKeyPrefix = era3Venom ? $"mutagenic.e3_{mutSuf}" : $"mutagenic.space_{mutSuf}";
             if (_mutagenicTitleText != null)
                 _mutagenicTitleText.text = LocalizationManager.Get(era3Venom ? "mutagenic.title_e3" : "mutagenic.title");
             if (_mutDashNameText != null)
                 _mutDashNameText.text = LocalizationManager.Get(era3Venom ? "mutagenic.dash_title_e3" : "mutagenic.dash_title");
             if (_mutDashHintLabel != null)
                 _mutDashHintLabel.text = LocalizationManager.Get(era3Venom ? "mutagenic.dash_hint_e3" : "mutagenic.dash_hint");
-            Color spaceCol = era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
+            Color spaceCol = spaceBranch switch
+            {
+                EvolutionBranch.Seismic => PrimordiaPalette.Hex("#D9534F"),
+                EvolutionBranch.TechRadioactive => PrimordiaPalette.Hex("#6BFF38"),
+                _ => PrimordiaPalette.Hex("#1FE0D4")
+            };
             if (_mutVortexCardObj != null)
             {
                 if (_mutVortexCardObj.TryGetComponent<Image>(out var bgImg))
-                    bgImg.color = era3Venom ? new Color(0.04f, 0.11f, 0.05f, 0.96f) : new Color(0.08f, 0.04f, 0.12f, 0.96f);
+                    bgImg.color = Color.Lerp(new Color(0.03f, 0.05f, 0.08f, 0.96f), spaceCol, 0.14f);
             }
             if (_mutVortexAccent != null)
                 _mutVortexAccent.color = spaceCol;
             if (_mutVortexHintImg != null)
-                _mutVortexHintImg.color = era3Venom ? new Color(0.11f, 0.27f, 0.08f, 0.92f) : new Color(0.24f, 0.08f, 0.28f, 0.92f);
+                _mutVortexHintImg.color = Color.Lerp(new Color(0.06f, 0.10f, 0.14f, 0.92f), spaceCol, 0.28f);
             if (_mutVortexNameText != null)
-                _mutVortexNameText.text = LocalizationManager.Get(era3Venom ? "mutagenic.venom_title" : "mutagenic.vortex_title");
+                _mutVortexNameText.text = LocalizationManager.Get($"{spaceKeyPrefix}_title");
             if (_mutVortexHintLabel != null)
-                _mutVortexHintLabel.text = LocalizationManager.Get(era3Venom ? "mutagenic.venom_hint" : "mutagenic.vortex_hint");
+                _mutVortexHintLabel.text = LocalizationManager.Get($"{spaceKeyPrefix}_hint");
             if (_mutVortexLevelText != null)
             {
                 _mutVortexLevelText.color = spaceCol;
                 _mutVortexLevelText.text = LocalizationManager.Format("levelup.level_target", eco.VortexAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             }
             if (_mutVortexDescText != null)
-                _mutVortexDescText.text = LocalizationManager.Get(era3Venom ? "mutagenic.venom_desc" : "mutagenic.vortex_desc");
+                _mutVortexDescText.text = LocalizationManager.Get($"{spaceKeyPrefix}_desc");
             if (_mutLeapLevelText != null)
                 _mutLeapLevelText.text = LocalizationManager.Format("levelup.level_target", eco.LeapAbilityLevel + 1, EconomyManager.MaxAbilityLevel);
             if (_mutLeapDescText != null)
@@ -4531,11 +5067,16 @@ namespace Primordia.UI
                 ok = eco.GrantMutagenicVortexUpgrade();
                 if (ok)
                 {
-                    bool era3Venom = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+                    bool inEra3 = ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3;
+                    EvolutionBranch activeBr = inEra3
+                        ? PlayerOrganismController.ResolveEra3Pathway(eco)
+                        : PlayerOrganismController.ResolveEra2SpacePathway(eco);
+                    string suf = activeBr == EvolutionBranch.Seismic ? "sei" : (activeBr == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                    Color toastCol = EconomyManager.GetBranchAccentColor(activeBr);
                     ShowCelebrationToast(
-                        LocalizationManager.Format(era3Venom ? "toast.venom_up_title" : "toast.vortex_up_title", prev, eco.VortexAbilityLevel),
-                        LocalizationManager.Get(era3Venom ? "toast.venom_up_desc" : "toast.vortex_up_desc"),
-                        era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta);
+                        LocalizationManager.Format(inEra3 ? $"toast.e3_{suf}_up_title" : $"toast.space_{suf}_up_title", prev, eco.VortexAbilityLevel),
+                        LocalizationManager.Get(inEra3 ? $"toast.e3_{suf}_up_desc" : $"toast.space_{suf}_up_desc"),
+                        toastCol);
                 }
             }
             else if (index == 2 && eco.CanMutagenicUpgradeLeap)
@@ -4566,7 +5107,7 @@ namespace Primordia.UI
             scrim.color = new Color(0.02f, 0.04f, 0.06f, 0.80f);
 
             var modal = CreateSciFiPanel("PauseModal", _pauseScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 560f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 610f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modalBorder.color = PrimordiaPalette.UiAccentCyan;
 
@@ -4604,11 +5145,24 @@ namespace Primordia.UI
                         PrimordiaAudio.Instance?.SetSfxVolume(v);
                 });
 
-            var codexBtn = CreateSciFiButton("CodexBtn", _pauseNormalGroup.transform, LocalizationManager.Format("pause.bichopedia", 1, BiologicalCodex.TotalCount), 15f,
+            var codexBtn = CreateSciFiButton("CodexBtn", _pauseNormalGroup.transform, LocalizationManager.Format("pause.bichopedia", 1, BiologicalCodex.GetTotalCountForProgress(1, false)), 15f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 260f), new Vector2(310f, 46f),
                 out Image codexBorder, out _codexBtnLabel);
             codexBorder.color = PrimordiaPalette.UiAccentEmerald;
             codexBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.OpenBichopedia(true));
+
+            var dossierBtn = CreateSciFiButton("FinalDossierBtn", _pauseNormalGroup.transform, LocalizationManager.Get("pause.final_dossier"), 14.5f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 316f), new Vector2(310f, 44f),
+                out Image dossierBorder, out TextMeshProUGUI dossierLbl);
+            BindLoc(dossierLbl, () => LocalizationManager.Get("pause.final_dossier"));
+            dossierBorder.color = PrimordiaPalette.AnomalocarisGold;
+            dossierBtn.onClick.AddListener(() =>
+            {
+                PrimordiaAudio.Instance?.PlayUiClick();
+                PrimordiaGameController.Instance?.OpenEra4RevealScreen();
+            });
+            _pauseFinalDossierBtn = dossierBtn.gameObject;
+            _pauseFinalDossierBtn.SetActive(false);
 
             var pauseGraphicsBtn = CreateSciFiButton("PauseGraphicsBtn", _pauseNormalGroup.transform, LocalizationManager.Get("pause.options"), 15f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 204f), new Vector2(310f, 46f),
@@ -4910,119 +5464,14 @@ namespace Primordia.UI
             _bichopediaScreen.SetActive(false);
         }
 
-        private void BuildDemoEndScreen(Transform parent)
-        {
-            _demoEndScreen = CreateFullscreenLayer("DemoEndScreen", parent);
-            var dim = _demoEndScreen.AddComponent<Image>();
-            dim.sprite = _solidSprite;
-            dim.color = new Color(0.01f, 0.03f, 0.05f, 0.84f);
-
-            var modal = CreateSciFiPanel("DemoEndModal", _demoEndScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(780f, 540f),
-                out Image border, pivot: new Vector2(0.5f, 0.5f));
-            modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
-            border.color = PrimordiaPalette.AnomalocarisGold;
-
-            var title = BindLoc(CreateText("DemoEndTitle", modal.transform, "",
-                36f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -26f), new Vector2(720f, 44f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("demoend.title"));
-            ConfigureFitText(title, 26f, 36f);
-            title.rectTransform.pivot = new Vector2(0.5f, 1f);
-
-            var sub = BindLoc(CreateText("DemoEndSub", modal.transform,
-                "",
-                16f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(0f, -74f), new Vector2(720f, 26f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("demoend.subtitle"));
-            ConfigureFitText(sub, 12.5f, 16f);
-            sub.rectTransform.pivot = new Vector2(0.5f, 1f);
-
-            var msg = BindLoc(CreateText("DemoEndMessage", modal.transform,
-                "",
-                15f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(0f, -110f), new Vector2(720f, 60f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("demoend.message"));
-            ConfigureFitText(msg, 12f, 15f, wrap: true);
-            msg.rectTransform.pivot = new Vector2(0.5f, 1f);
-
-            float[] statX = { -252f, -84f, 84f, 252f };
-            string[] statKeys = { "demoend.stat_time", "demoend.stat_level", "demoend.stat_codex", "demoend.stat_predators" };
-            for (int s = 0; s < 4; s++)
-            {
-                string sk = statKeys[s];
-                var tile = CreateSciFiPanel($"DemoStat_{s}", modal.transform,
-                    new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(statX[s], -182f), new Vector2(156f, 96f),
-                    out Image tBorder, pivot: new Vector2(0.5f, 1f));
-                tile.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.12f, 0.94f);
-                tBorder.color = PrimordiaPalette.UiAccentEmerald;
-                var hdrTxt = BindLoc(CreateText("Hdr", tile.transform, "", 11f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
-                    new Vector2(8f, -12f), new Vector2(140f, 20f), TextAlignmentOptions.Center), () => LocalizationManager.Get(sk));
-                ConfigureFitText(hdrTxt, 9f, 11f);
-                var valTxt = CreateText("Val", tile.transform, "--", 22f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(8f, -40f), new Vector2(140f, 40f), TextAlignmentOptions.Center);
-                ConfigureFitText(valTxt, 13f, 22f);
-                if (s == 0) _demoStatTimeText = valTxt;
-                else if (s == 1) _demoStatLevelText = valTxt;
-                else if (s == 2) _demoStatCodexText = valTxt;
-                else _demoStatDevouredText = valTxt;
-            }
-
-            var contBtn = CreateSciFiButton("DemoContinueBtn", modal.transform, LocalizationManager.Get("demoend.continue"), 16f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 152f), new Vector2(360f, 48f),
-                out Image contBorder, out TextMeshProUGUI demoContLbl);
-            BindLoc(demoContLbl, () => LocalizationManager.Get("demoend.continue"));
-            contBorder.color = PrimordiaPalette.UiAccentEmerald;
-            contBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
-            contBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ContinueExploringAfterDemoEnd());
-
-            var restartBtn = CreateSciFiButton("DemoRestartBtn", modal.transform, LocalizationManager.Get("demoend.restart"), 15f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(360f, 46f),
-                out Image rstBorder, out TextMeshProUGUI demoRstLbl);
-            BindLoc(demoRstLbl, () => LocalizationManager.Get("demoend.restart"));
-            rstBorder.color = PrimordiaPalette.UiAccentCyan;
-            restartBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
-            restartBtn.onClick.AddListener(() =>
-            {
-                PrimordiaAudio.Instance?.PlayUiClick();
-                PrimordiaGameController.Instance?.ResetProgressAndRestart();
-            });
-
-            var quitBtn = CreateSciFiButton("DemoQuitBtn", modal.transform, LocalizationManager.Get("demoend.quit"), 15f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(360f, 44f),
-                out Image quitBorder, out TextMeshProUGUI demoQuitLbl);
-            BindLoc(demoQuitLbl, () => LocalizationManager.Get("demoend.quit"));
-            quitBorder.color = PrimordiaPalette.PredatorCrimson;
-            quitBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
-            quitBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.QuitGame());
-
-            _demoEndScreen.SetActive(false);
-        }
-
-        private void PopulateDemoEndModal()
-        {
-            EconomyManager eco = EconomyManager.Instance;
-            int totalSec = eco != null ? Mathf.RoundToInt(eco.TotalPlayTimeSeconds) : 0;
-            int mins = totalSec / 60;
-            int secs = totalSec % 60;
-            if (_demoStatTimeText != null) _demoStatTimeText.text = $"{mins:00}:{secs:00}";
-            if (_demoStatLevelText != null) _demoStatLevelText.text = LocalizationManager.Format("common.level_short", eco != null ? eco.DisplayLevel : 43);
-            if (_demoStatCodexText != null) _demoStatCodexText.text = $"{BiologicalCodex.DiscoveredCount} / {BiologicalCodex.TotalCount}";
-            if (_demoStatDevouredText != null)
-            {
-                int devoured = PredatorManager.Instance != null ? PredatorManager.Instance.TotalDevoured : 0;
-                int leviathans = PredatorManager.Instance != null ? PredatorManager.Instance.TotalLeviathansDefeated : 0;
-                _demoStatDevouredText.text = leviathans > 0
-                    ? LocalizationManager.Format("demoend.stat_predators_col", devoured, leviathans)
-                    : $"{devoured}";
-            }
-        }
-
         private void RefreshCodexUI()
         {
-            int disc = BiologicalCodex.DiscoveredCount;
-            int tot = BiologicalCodex.TotalCount;
-            int unseen = BiologicalCodex.UnseenCount;
+            EconomyManager eco = EconomyManager.Instance;
+            int highestScale = eco != null ? eco.HighestScaleReached : 1;
+            bool secretUnlocked = eco != null && eco.SecretFlightUnlocked;
+            int disc = BiologicalCodex.GetDiscoveredCountForProgress(highestScale, secretUnlocked);
+            int tot = BiologicalCodex.GetTotalCountForProgress(highestScale, secretUnlocked);
+            int unseen = BiologicalCodex.GetUnseenCountForProgress(highestScale, secretUnlocked);
 
             if (_codexBtnLabel != null)
                 _codexBtnLabel.text = LocalizationManager.Format("pause.bichopedia", disc, tot);
@@ -5056,7 +5505,6 @@ namespace Primordia.UI
                 return;
             }
 
-            EconomyManager eco = EconomyManager.Instance;
             bool apexNow = eco != null && eco.IsApexFormInCurrentEra;
             int curEra = eco != null ? eco.CurrentScaleIndex : 1;
             int curStage = eco != null ? eco.CurrentTaxonomicStage : 0;
@@ -5064,12 +5512,14 @@ namespace Primordia.UI
             for (int i = 0; i < _codexRows.Count; i++)
             {
                 CodexRowUI row = _codexRows[i];
-                bool matchesTab = row.entry.CategoryEnum == _selectedBichopediaCategory;
+                bool matchesTab = row.entry.CategoryEnum == _selectedBichopediaCategory
+                    && BiologicalCodex.IsEntryVisibleForProgress(row.entry, highestScale, secretUnlocked);
                 if (row.go != null && row.go.activeSelf != matchesTab)
                     row.go.SetActive(matchesTab);
                 if (!matchesTab) continue;
 
                 bool unlocked = BiologicalCodex.IsDiscovered(row.entry.Id);
+                string eraTagProg = BiologicalCodex.GetProgressiveEraTag(row.entry, highestScale);
                 if (row.portraitImage != null && _portraitLookup.TryGetValue(row.entry.Id, out Sprite bakedSprite))
                     row.portraitImage.sprite = bakedSprite;
 
@@ -5078,20 +5528,53 @@ namespace Primordia.UI
                     Color emblem = PrimordiaPalette.Hex(row.entry.EmblemHex);
                     row.emblemImage.color = emblem;
                     row.borderImage.color = emblem;
-                    row.headerText.text = $"[{row.entry.LocalizedEraTag}]  {row.entry.LocalizedTitle.ToUpperInvariant()}";
+                    row.headerText.text = $"[{eraTagProg}]  {row.entry.LocalizedTitle.ToUpperInvariant()}";
                     row.headerText.color = emblem;
                     row.bodyText.text = row.entry.LocalizedFact;
                     row.bodyText.color = PrimordiaPalette.UiTextPrimary;
 
-                    if (row.entry.Id == "g_vortex" && curEra >= 3)
+                    if (row.entry.Id == "g_dash")
                     {
-                        Color venomCol = PrimordiaPalette.Hex("#6BFF3B");
-                        row.emblemImage.color = venomCol;
-                        row.borderImage.color = venomCol;
-                        row.headerText.text = $"[{LocalizationManager.Get("codex.era.guide3")}]  {LocalizationManager.Get("codex.entry.g_venom.title").ToUpperInvariant()}";
-                        row.headerText.color = venomCol;
-                        row.bodyText.text = LocalizationManager.Get("codex.entry.g_venom.fact");
-                        emblem = venomCol;
+                        if (highestScale >= 3)
+                        {
+                            row.headerText.text = $"[{LocalizationManager.Get("codex.era.guide")}]  {LocalizationManager.Get("codex.entry.g_dash.title_e3").ToUpperInvariant()}";
+                            row.bodyText.text = LocalizationManager.Get("codex.entry.g_dash.fact_e3");
+                        }
+                        else if (highestScale == 2)
+                        {
+                            row.bodyText.text = LocalizationManager.Get("codex.entry.g_dash.fact_e2");
+                        }
+                    }
+                    else if (row.entry.Id == "g_vortex")
+                    {
+                        if (curEra >= 3)
+                        {
+                            EvolutionBranch e3Br = PlayerOrganismController.ResolveEra3Pathway(EconomyManager.Instance);
+                            string e3Suf = e3Br == EvolutionBranch.Seismic ? "sei" : (e3Br == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                            Color spCol = e3Br == EvolutionBranch.Seismic
+                                ? PrimordiaPalette.Hex("#D9534F")
+                                : (e3Br == EvolutionBranch.TechRadioactive ? PrimordiaPalette.Hex("#6BFF38") : PrimordiaPalette.Hex("#1FE0D4"));
+                            row.emblemImage.color = spCol;
+                            row.borderImage.color = spCol;
+                            row.headerText.text = $"[{LocalizationManager.Get("codex.era.guide3")}]  {LocalizationManager.Get($"codex.entry.g_e3_{e3Suf}.title").ToUpperInvariant()}";
+                            row.headerText.color = spCol;
+                            row.bodyText.text = LocalizationManager.Get($"codex.entry.g_e3_{e3Suf}.fact");
+                            emblem = spCol;
+                        }
+                        else if (curEra == 2)
+                        {
+                            EvolutionBranch e2Br = PlayerOrganismController.ResolveEra2SpacePathway(EconomyManager.Instance);
+                            string e2Suf = e2Br == EvolutionBranch.Seismic ? "sei" : (e2Br == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                            Color spCol = e2Br == EvolutionBranch.Seismic
+                                ? PrimordiaPalette.Hex("#D9534F")
+                                : (e2Br == EvolutionBranch.TechRadioactive ? PrimordiaPalette.Hex("#6BFF38") : PrimordiaPalette.Hex("#1FE0D4"));
+                            row.emblemImage.color = spCol;
+                            row.borderImage.color = spCol;
+                            row.headerText.text = $"[{LocalizationManager.Get("codex.era.guide2")}]  {LocalizationManager.Get($"codex.entry.g_space_{e2Suf}.title").ToUpperInvariant()}";
+                            row.headerText.color = spCol;
+                            row.bodyText.text = LocalizationManager.Get($"codex.entry.g_space_{e2Suf}.fact");
+                            emblem = spCol;
+                        }
                     }
 
                     if (row.portraitImage != null) row.portraitImage.color = Color.white;
@@ -5107,7 +5590,7 @@ namespace Primordia.UI
                 {
                     row.emblemImage.color = new Color(0.24f, 0.30f, 0.36f, 0.65f);
                     row.borderImage.color = new Color(0.20f, 0.28f, 0.34f, 0.55f);
-                    row.headerText.text = $"[{row.entry.LocalizedEraTag} · {BiologicalCodex.GetCategoryTitle(row.entry.CategoryEnum)}]  {row.entry.LocalizedLockedPlaceholder}";
+                    row.headerText.text = $"[{eraTagProg}]  ???";
                     row.headerText.color = PrimordiaPalette.UiTextSecondary;
                     row.roleText.text = LocalizationManager.Get("codex.locked_badge");
                     row.roleText.color = PrimordiaPalette.UiTextSecondary;
@@ -5202,6 +5685,14 @@ namespace Primordia.UI
                     nodes.Add(CreateDiagramElement("ClashA", stage, new Vector2(-22f, 4f), new Vector2(22f, 22f), PrimordiaPalette.Leviathan1Rib, _arrowSprite, -90f));
                     nodes.Add(CreateDiagramElement("ClashB", stage, new Vector2(22f, 4f), new Vector2(22f, 22f), PrimordiaPalette.MedusaMagenta, _arrowSprite, 90f));
                     nodes.Add(CreateDiagramElement("ClashSpark", stage, new Vector2(0f, 4f), new Vector2(16f, 16f), PrimordiaPalette.AnomalocarisGold, _softOrbSprite));
+                    break;
+                }
+                case "g_secret_flight":
+                {
+                    nodes.Add(CreateDiagramElement("WingHalo", stage, Vector2.zero, new Vector2(46f, 46f), new Color(1.0f, 0.82f, 0.40f, 0.28f), _softOrbSprite));
+                    nodes.Add(CreateDiagramElement("WingL", stage, new Vector2(-20f, 2f), new Vector2(22f, 14f), PrimordiaPalette.AnomalocarisGold, _arrowSprite, 65f));
+                    nodes.Add(CreateDiagramElement("WingR", stage, new Vector2(20f, 2f), new Vector2(22f, 14f), PrimordiaPalette.AnomalocarisGold, _arrowSprite, -65f));
+                    nodes.Add(CreateDiagramElement("WingCore", stage, Vector2.zero, new Vector2(14f, 14f), Color.white, _softOrbSprite));
                     break;
                 }
                 default: // g_lethal
@@ -5308,6 +5799,16 @@ namespace Primordia.UI
                         row.guideAnimNodes[2].localScale = Vector3.one * (0.5f + clash * 1.15f);
                         break;
                     }
+                    case "g_secret_flight":
+                    {
+                        float flap = Mathf.Sin(t * 4.6f);
+                        row.guideAnimNodes[0].localScale = Vector3.one * (0.94f + 0.14f * flap);
+                        row.guideAnimNodes[1].localRotation = Quaternion.Euler(0f, 0f, 65f + flap * 16f);
+                        row.guideAnimNodes[2].localRotation = Quaternion.Euler(0f, 0f, -65f - flap * 16f);
+                        row.guideAnimNodes[1].anchoredPosition = new Vector2(-20f, 2f + flap * 3f);
+                        row.guideAnimNodes[2].anchoredPosition = new Vector2(20f, 2f + flap * 3f);
+                        break;
+                    }
                     default: // g_lethal
                     {
                         float danger = 0.94f + 0.08f * Mathf.Sin(t * 5.0f);
@@ -5392,7 +5893,14 @@ namespace Primordia.UI
         private void RefreshMode(PrimordiaMode mode)
         {
             if (_titleScreen != null) _titleScreen.SetActive(mode == PrimordiaMode.Title);
-            if (_hudScreen != null) _hudScreen.SetActive(mode != PrimordiaMode.Title);
+            if (mode == PrimordiaMode.Title)
+            {
+                _isHudHidden = false;
+                if (_hudToggleNoticeObj != null) _hudToggleNoticeObj.SetActive(false);
+                RefreshTitleDestinyEmblems();
+            }
+            if (_hudScreen != null) _hudScreen.SetActive(mode != PrimordiaMode.Title && !_isHudHidden);
+            if (_popupLayer != null) _popupLayer.gameObject.SetActive(mode != PrimordiaMode.Title && !_isHudHidden);
             if (_bichopediaScreen != null) _bichopediaScreen.SetActive(mode == PrimordiaMode.Bichopedia);
             if (_levelUpScreen != null)
             {
@@ -5415,19 +5923,16 @@ namespace Primordia.UI
                 if (showKs)
                     PopulateKeystoneChoiceModal();
             }
+            if (_pathwaysTutorialScreen != null)
+            {
+                _pathwaysTutorialScreen.SetActive(mode == PrimordiaMode.PathwaysTutorial);
+            }
             if (_eraAbilityRevealScreen != null)
             {
                 bool showReveal = mode == PrimordiaMode.EraAbilityReveal;
                 _eraAbilityRevealScreen.SetActive(showReveal);
                 if (showReveal && PrimordiaGameController.Instance != null)
                     PopulateEraAbilityRevealModal(PrimordiaGameController.Instance.ActiveEraAbilityModalScale);
-            }
-            if (_demoEndScreen != null)
-            {
-                bool showDemoEnd = mode == PrimordiaMode.DemoEnd;
-                _demoEndScreen.SetActive(showDemoEnd);
-                if (showDemoEnd)
-                    PopulateDemoEndModal();
             }
             if (_era3ClimaxOverlay != null)
             {
@@ -5448,6 +5953,7 @@ namespace Primordia.UI
                 if (_catalyticCompassObj != null && _catalyticCompassObj.activeSelf) _catalyticCompassObj.SetActive(false);
                 if (_mutagenicCompassObj != null && _mutagenicCompassObj.activeSelf) _mutagenicCompassObj.SetActive(false);
                 if (_duelCompassObj != null && _duelCompassObj.activeSelf) _duelCompassObj.SetActive(false);
+                if (_era3ObjectiveCompassObj != null && _era3ObjectiveCompassObj.activeSelf) _era3ObjectiveCompassObj.SetActive(false);
             }
             RefreshPendingPointsPill(mode == PrimordiaMode.Playing);
             if (_pauseScreen != null)
@@ -5458,6 +5964,8 @@ namespace Primordia.UI
                     _pauseNormalGroup.SetActive(true);
                     _pauseConfirmGroup.SetActive(false);
                     _pauseCodexGroup.SetActive(false);
+                    if (_pauseFinalDossierBtn != null)
+                        _pauseFinalDossierBtn.SetActive(EconomyManager.Instance != null && EconomyManager.Instance.Era3ClimaxSeen);
                     RefreshCodexUI();
                 }
             }
@@ -6114,32 +6622,20 @@ namespace Primordia.UI
 
             if (_expandScaleButton != null)
             {
-                bool showExpand = (activeScale == 1 || activeScale == 2) && eco.CanAscendNextEra && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
+                bool isPlaying = PrimordiaGameController.Instance == null || PrimordiaGameController.Instance.Mode == PrimordiaMode.Playing;
+                bool showAscend12 = (activeScale == 1 || activeScale == 2) && eco.CanAscendNextEra;
+                bool showFinalE3 = activeScale >= 3 && eco.CanOpenEra3FinalBifurcation;
+                bool showExpand = isPlaying && !_dnaAnimActive && (showAscend12 || showFinalE3) && (ScaleSpaceManager.Instance == null || !ScaleSpaceManager.Instance.IsTransitioning);
                 _expandScaleButton.gameObject.SetActive(showExpand);
                 if (showExpand && _expandButtonLabel != null)
-                    _expandButtonLabel.text = LocalizationManager.Get(activeScale == 1 ? "hud.ascend_era2_btn" : "hud.ascend_era3_btn");
-
-                if (_ascendMasteryBadgeObj != null && _ascendMasteryText != null && _ascendMasteryBorder != null)
-                {
-                    bool showMastery = showExpand || (activeScale == 3 && eco.EraLevel >= EconomyManager.AscensionTargetLevel);
-                    _ascendMasteryBadgeObj.SetActive(showMastery);
-                    if (showMastery)
-                    {
-                        int pct = eco.ComputeEraMasteryPercent(activeScale);
-                        bool is100 = pct >= 100;
-                        _ascendMasteryText.text = is100
-                            ? LocalizationManager.Get("hud.mastery_100_seal")
-                            : LocalizationManager.Format("hud.mastery_pct", pct);
-                        Color mCol = is100 ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiAccentCyan;
-                        _ascendMasteryText.color = mCol;
-                        _ascendMasteryBorder.color = mCol;
-                    }
-                }
+                    _expandButtonLabel.text = LocalizationManager.Get(
+                        activeScale == 1 ? "hud.ascend_era2_btn" : (activeScale == 2 ? "hud.ascend_era3_btn" : "hud.era3_final_bifurcation_btn"));
             }
 
             if (_mycorrhizalHudText != null)
             {
-                bool showNet = activeScale >= 3 && Scale3MycorrhizalRig.Instance != null;
+                EvolutionBranch e3Path = PlayerOrganismController.ResolveEra3Pathway(eco);
+                bool showNet = activeScale >= 3 && Scale3MycorrhizalRig.Instance != null && e3Path == EvolutionBranch.Symbiotic;
                 if (_mycorrhizalHudText.gameObject.activeSelf != showNet)
                     _mycorrhizalHudText.gameObject.SetActive(showNet);
                 if (showNet)
@@ -6153,14 +6649,38 @@ namespace Primordia.UI
 
             if (_era3GoalHudText != null)
             {
-                bool showGoal = activeScale >= 3 && Scale3MycorrhizalRig.Instance != null;
+                bool showGoal = activeScale >= 3 && (Scale3MycorrhizalRig.Instance != null || Scale3ChunkManager.Instance != null);
                 if (_era3GoalHudText.gameObject.activeSelf != showGoal)
                     _era3GoalHudText.gameObject.SetActive(showGoal);
                 if (showGoal)
                 {
-                    var rig3 = Scale3MycorrhizalRig.Instance;
-                    int colDef = PredatorManager.Instance != null ? Mathf.Min(1, PredatorManager.Instance.Era3ColossiDefeated) : 0;
-                    _era3GoalHudText.text = LocalizationManager.Format("hud.era3_objective", rig3.AwakeMotherNodeCount, rig3.TotalMotherNodes, colDef, 1);
+                    EvolutionBranch e3Path = PlayerOrganismController.ResolveEra3Pathway(eco);
+                    if (e3Path == EvolutionBranch.Seismic)
+                    {
+                        int colDef = PredatorManager.Instance != null ? Mathf.Min(1, PredatorManager.Instance.Era3ColossiDefeated) : 0;
+                        int pSlain = PredatorManager.Instance != null ? Mathf.Min(10, PredatorManager.Instance.Era3PredatorsSlain) : 0;
+                        _era3GoalHudText.text = LocalizationManager.Format("hud.era3_goal_sei", colDef, 1, pSlain, 10);
+                    }
+                    else if (e3Path == EvolutionBranch.TechRadioactive)
+                    {
+                        Scale3ChunkManager cm = Scale3ChunkManager.Instance;
+                        int assim = cm != null ? Mathf.Min(Scale3ChunkManager.TargetAssimilatedRuins, cm.AssimilatedRuinCount) : 0;
+                        string corePart = string.Empty;
+                        if (cm != null && PlayerOrganismController.Instance != null
+                            && cm.IsInRadioactiveCore(PlayerOrganismController.Instance.transform.position, out _, out _, out int rIdx)
+                            && rIdx >= 0 && !cm.IsRuinAssimilated(rIdx))
+                        {
+                            corePart = " · " + LocalizationManager.Format("hud.era3_ruin_core_progress", cm.GetRuinShardProgress(rIdx), Scale3ChunkManager.ShardsRequiredPerRuin);
+                        }
+                        _era3GoalHudText.text = LocalizationManager.Format("hud.era3_goal_bio", assim, Scale3ChunkManager.TargetAssimilatedRuins) + corePart;
+                    }
+                    else
+                    {
+                        var rig3 = Scale3MycorrhizalRig.Instance;
+                        int awake = rig3 != null ? rig3.AwakeMotherNodeCount : 0;
+                        int total = rig3 != null ? rig3.TotalMotherNodes : 7;
+                        _era3GoalHudText.text = LocalizationManager.Format("hud.era3_goal_sym", awake, total);
+                    }
                 }
             }
 
@@ -6178,7 +6698,9 @@ namespace Primordia.UI
             EconomyManager eco = EconomyManager.Instance;
             int pts = eco != null ? eco.PendingSkillPoints : 0;
             bool hasBranch = eco != null && eco.HasAnyUpgradeablePassiveBranch;
+            bool ksPending = PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.HasPendingKeystoneChoice;
             _lastPendingPointsPillCount = pts;
+            _lastPendingKeystonePillVisible = ksPending;
             _lastPendingPillPlaying = playingMode;
             _lastPendingPillHasBranch = hasBranch;
             bool showPill = playingMode && eco != null && eco.HasPendingSkillPoints && hasBranch;
@@ -6190,6 +6712,15 @@ namespace Primordia.UI
                 _pendingPointsPillText.text = pts == 1
                     ? LocalizationManager.Get("hud.pill_single")
                     : LocalizationManager.Format("hud.pill_multi", pts);
+            }
+
+            if (_pendingKeystonePillObj != null && _pendingKeystonePillObj.activeSelf)
+                _pendingKeystonePillObj.SetActive(false);
+
+            if (_toxicWarningText != null)
+            {
+                float warnY = -320f;
+                _toxicWarningText.rectTransform.anchoredPosition = new Vector2(28f, warnY);
             }
         }
 
@@ -6253,10 +6784,15 @@ namespace Primordia.UI
             _pendingTransitionScale = -1;
             if (scaleIdx == 2 && _lastSeenScale == 1)
             {
+                EvolutionBranch e2Br = PlayerOrganismController.ResolveEra2SpacePathway(EconomyManager.Instance);
+                string e2Suf = e2Br == EvolutionBranch.Seismic ? "sei" : (e2Br == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                Color tCol = e2Br == EvolutionBranch.Seismic
+                    ? PrimordiaPalette.Hex("#D9534F")
+                    : (e2Br == EvolutionBranch.TechRadioactive ? PrimordiaPalette.Hex("#6BFF38") : PrimordiaPalette.Hex("#1FE0D4"));
                 ShowCelebrationToast(
-                    LocalizationManager.Get("toast.unlock_vortex_title"),
-                    LocalizationManager.Get("toast.unlock_vortex_desc"),
-                    PrimordiaPalette.MedusaMagenta);
+                    LocalizationManager.Get($"toast.unlock_space_{e2Suf}_title"),
+                    LocalizationManager.Get($"toast.unlock_space_{e2Suf}_desc"),
+                    tCol);
             }
             else if (scaleIdx >= 3 && _lastSeenScale < 3)
             {
@@ -6266,6 +6802,7 @@ namespace Primordia.UI
                     PrimordiaPalette.Hex("#84CC16"));
             }
             _lastSeenScale = scaleIdx;
+            RefreshCodexUI();
             RefreshAllData();
         }
 
@@ -6376,11 +6913,11 @@ namespace Primordia.UI
         {
             if (tmp == null) return;
             tmp.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+            // Usar siempre Truncate: LiberationSans SDF no incluye el glifo Ellipsis y TMP loguearia warning en cada rebuild
+            tmp.overflowMode = TextOverflowModes.Truncate;
             tmp.enableAutoSizing = true;
             tmp.fontSizeMin = minSize;
             tmp.fontSizeMax = maxSize;
-            if (ellipsis && !wrap)
-                tmp.overflowMode = TextOverflowModes.Truncate;
         }
 
         private TextMeshProUGUI CreateText(string name, Transform parent, string text, float fontSize, FontStyles style, Color color,
@@ -6600,10 +7137,13 @@ namespace Primordia.UI
             {
                 _lastClimaxWhisperIdx = idx;
                 EconomyManager eco = EconomyManager.Instance;
-                bool hasTech = eco != null && eco.TechAssimilationPoints > 0;
+                EvolutionBranch cPath = PlayerOrganismController.ResolveEra3Pathway(eco);
                 bool hasFlight = eco != null && eco.SecretFlightUnlocked;
+                string w2Key = cPath == EvolutionBranch.TechRadioactive
+                    ? "climax.whisper_2_tech"
+                    : (cPath == EvolutionBranch.Seismic ? "climax.whisper_2_pred" : "climax.whisper_2_pure");
                 string key = idx == 0 ? "climax.whisper_1"
-                    : (idx == 1 ? (hasTech ? "climax.whisper_2_tech" : "climax.whisper_2_pure")
+                    : (idx == 1 ? w2Key
                     : (hasFlight ? "climax.whisper_3_flight" : "climax.whisper_3_earth"));
                 _climaxWhisperText.text = LocalizationManager.Get(key);
             }
@@ -6619,85 +7159,207 @@ namespace Primordia.UI
                 _climaxSkipHintText.gameObject.SetActive(gc.CanSkipClimax);
         }
 
+        private static string FormatCompactBiomass(double value)
+        {
+            if (value >= 1_000_000_000.0) return $"{value / 1_000_000_000.0:0.00}B";
+            if (value >= 1_000_000.0) return $"{value / 1_000_000.0:0.00}M";
+            if (value >= 10_000.0) return $"{value / 1_000.0:0.0}K";
+            return $"{System.Math.Round(value):N0}";
+        }
+
         private void BuildEra4RevealScreen(Transform parent)
         {
             _era4RevealScreen = CreateFullscreenLayer("Era4RevealScreen", parent);
             var dim = _era4RevealScreen.AddComponent<Image>();
             dim.sprite = _solidSprite;
-            dim.color = new Color(0.01f, 0.03f, 0.045f, 0.90f);
+            dim.color = new Color(0.01f, 0.025f, 0.042f, 0.92f);
 
             var modal = CreateSciFiPanel("Era4RevealModal", _era4RevealScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860f, 590f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1140f, 840f),
                 out _era4ModalBorder, pivot: new Vector2(0.5f, 0.5f));
             modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             _era4ModalBorder.color = PrimordiaPalette.AnomalocarisGold;
 
+            // Cabecera de Fin de Demo
             var hdr = BindLoc(CreateText("Era4Header", modal.transform, "",
-                28f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(0f, -24f), new Vector2(800f, 40f), TextAlignmentOptions.Center,
+                25f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -18f), new Vector2(1070f, 34f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("era4.header"));
             hdr.rectTransform.pivot = new Vector2(0.5f, 1f);
-            ConfigureFitText(hdr, 18f, 28f, wrap: false);
+            ConfigureFitText(hdr, 16f, 25f, wrap: false);
 
             var sub = BindLoc(CreateText("Era4Sub", modal.transform, "",
-                13.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(0f, -66f), new Vector2(780f, 24f), TextAlignmentOptions.Center,
+                12.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(0f, -52f), new Vector2(1040f, 20f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("era4.subtitle"));
             sub.rectTransform.pivot = new Vector2(0.5f, 1f);
-            ConfigureFitText(sub, 10.5f, 13.5f, wrap: false);
+            ConfigureFitText(sub, 9.5f, 12.5f, wrap: false);
 
-            // Emblema estilizado del linaje heredado
+            // Izquierda cabecera: Emblema + Destino alcanzado
             var embBg = CreateRectImage("ApexEmblemRing", modal.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -104f), new Vector2(78f, 78f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(36f, -86f), new Vector2(64f, 64f),
                 new Color(0.05f, 0.12f, 0.15f, 0.92f), _circleDiscSprite);
-            embBg.rectTransform.pivot = new Vector2(0.5f, 1f);
+            embBg.rectTransform.pivot = new Vector2(0f, 1f);
             _era4ApexEmblemImg = CreateRectImage("ApexEmblemIcon", embBg.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(54f, 54f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(44f, 44f),
                 PrimordiaPalette.AnomalocarisGold, _circleGlowRingSprite);
             _era4ApexEmblemImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
 
             _era4ApexTitleText = CreateText("ApexTitle", modal.transform, "",
-                26f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                new Vector2(0f, -192f), new Vector2(780f, 36f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            _era4ApexTitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
-            ConfigureFitText(_era4ApexTitleText, 17f, 26f, wrap: false);
+                22f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(114f, -84f), new Vector2(548f, 30f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era4ApexTitleText, 14f, 22f, wrap: false);
 
             _era4ApexDescText = CreateText("ApexDesc", modal.transform, "",
-                15f, FontStyles.Normal, new Color(0.84f, 0.92f, 0.94f, 0.96f),
-                new Vector2(0f, -234f), new Vector2(720f, 48f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            _era4ApexDescText.rectTransform.pivot = new Vector2(0.5f, 1f);
-            ConfigureFitText(_era4ApexDescText, 12f, 15f, wrap: true);
+                13f, FontStyles.Normal, new Color(0.84f, 0.92f, 0.94f, 0.95f),
+                new Vector2(114f, -114f), new Vector2(548f, 42f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_era4ApexDescText, 10f, 13f, wrap: true);
 
-            string[] statKeys =
+            // Derecha cabecera: Insignia destacada de Forma Secreta
+            var secretBadge = CreateSciFiPanel("Era4SecretBadge", modal.transform,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -80f), new Vector2(430f, 82f),
+                out _era4SecretBadgeBorder, pivot: new Vector2(1f, 1f));
+            _era4SecretBadgeBg = secretBadge.GetComponent<Image>();
+            _era4SecretBadgeBg.color = new Color(0.06f, 0.08f, 0.10f, 0.94f);
+            _era4SecretBadgeBorder.color = new Color(0.45f, 0.52f, 0.56f, 0.72f);
+
+            _era4SecretBadgeTitleText = CreateText("SecretTitle", secretBadge.transform, "",
+                13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(14f, -10f), new Vector2(402f, 24f), TextAlignmentOptions.Center);
+            ConfigureFitText(_era4SecretBadgeTitleText, 9.8f, 13.5f, wrap: false);
+
+            _era4SecretBadgeHintText = CreateText("SecretHint", secretBadge.transform, "",
+                11.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
+                new Vector2(14f, -36f), new Vector2(402f, 38f), TextAlignmentOptions.Center);
+            ConfigureFitText(_era4SecretBadgeHintText, 9.2f, 11.5f, wrap: true);
+
+            // Divisor superior
+            var topDiv = CreateRectImage("Era4TopDiv", modal.transform,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -170f), new Vector2(1080f, 1.5f),
+                new Color(0.32f, 0.72f, 0.78f, 0.40f), _solidSprite);
+            topDiv.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+            // COLUMNA IZQUIERDA: Bloque 1 (Ramas y Evolucion) + Bloque 2 (Tiempos por Era)
+            var evoBlock = CreateSciFiPanel("Era4BlockEvolution", modal.transform,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -186f), new Vector2(560f, 344f),
+                out Image evoBorder, pivot: new Vector2(0f, 1f));
+            evoBlock.GetComponent<Image>().color = new Color(0.024f, 0.064f, 0.092f, 0.94f);
+            evoBorder.color = new Color(0.20f, 0.62f, 0.66f, 0.68f);
+
+            var evoHdr = BindLoc(CreateText("EvoHdr", evoBlock.transform, "",
+                12.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(18f, -12f), new Vector2(524f, 20f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("era4.block.evolution"));
+            ConfigureFitText(evoHdr, 10f, 12.5f, wrap: false);
+
+            _era4PathwayLineText = CreateText("PathwayLine", evoBlock.transform, "",
+                15f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                new Vector2(18f, -38f), new Vector2(524f, 24f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era4PathwayLineText, 11f, 15f, wrap: false);
+
+            _era4AffinityLineText = CreateText("AffinityLine", evoBlock.transform, "",
+                12.5f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                new Vector2(18f, -64f), new Vector2(524f, 20f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era4AffinityLineText, 10f, 12.5f, wrap: false);
+
+            var mutHdr = BindLoc(CreateText("MutHdr", evoBlock.transform, "",
+                11f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(18f, -94f), new Vector2(524f, 18f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("era4.block.mutations"));
+            ConfigureFitText(mutHdr, 9f, 11f, wrap: false);
+
+            _era4MutationsBodyText = CreateText("MutBody", evoBlock.transform, "",
+                13f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(18f, -114f), new Vector2(524f, 106f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_era4MutationsBodyText, 10f, 13f, wrap: true);
+
+            var skHdr = BindLoc(CreateText("SkHdr", evoBlock.transform, "",
+                11f, FontStyles.Bold, PrimordiaPalette.UiAccentEmerald,
+                new Vector2(18f, -228f), new Vector2(524f, 18f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("era4.block.max_skills"));
+            ConfigureFitText(skHdr, 9f, 11f, wrap: false);
+
+            _era4MaxSkillsBodyText = CreateText("SkBody", evoBlock.transform, "",
+                12.5f, FontStyles.Normal, new Color(0.86f, 0.94f, 0.95f, 0.95f),
+                new Vector2(18f, -248f), new Vector2(524f, 84f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_era4MaxSkillsBodyText, 9.5f, 12.5f, wrap: true);
+
+            // Bloque 2: Tiempos por Era
+            var timeBlock = CreateSciFiPanel("Era4BlockTimes", modal.transform,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -544f), new Vector2(560f, 198f),
+                out Image timeBorder, pivot: new Vector2(0f, 1f));
+            timeBlock.GetComponent<Image>().color = new Color(0.024f, 0.064f, 0.092f, 0.94f);
+            timeBorder.color = new Color(0.84f, 0.68f, 0.28f, 0.68f);
+
+            var timeHdr = BindLoc(CreateText("TimeHdr", timeBlock.transform, "",
+                12.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(18f, -12f), new Vector2(524f, 20f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("era4.block.times"));
+            ConfigureFitText(timeHdr, 10f, 12.5f, wrap: false);
+
+            _era4TimeEra1Text = CreateText("TimeE1", timeBlock.transform, "",
+                14f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(18f, -44f), new Vector2(524f, 26f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era4TimeEra1Text, 11f, 14f, wrap: false);
+
+            _era4TimeEra2Text = CreateText("TimeE2", timeBlock.transform, "",
+                14f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(18f, -76f), new Vector2(524f, 26f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era4TimeEra2Text, 11f, 14f, wrap: false);
+
+            _era4TimeEra3Text = CreateText("TimeE3", timeBlock.transform, "",
+                14f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(18f, -108f), new Vector2(524f, 26f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era4TimeEra3Text, 11f, 14f, wrap: false);
+
+            var tDiv = CreateRectImage("TimeDiv", timeBlock.transform,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -142f), new Vector2(-36f, 1.5f),
+                new Color(0.95f, 0.78f, 0.35f, 0.50f), _solidSprite);
+            tDiv.rectTransform.offsetMin = new Vector2(18f, -143f);
+            tDiv.rectTransform.offsetMax = new Vector2(-18f, -141.5f);
+
+            _era4TimeTotalText = CreateText("TimeTotal", timeBlock.transform, "",
+                17f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(18f, -152f), new Vector2(524f, 32f), TextAlignmentOptions.Left);
+            ConfigureFitText(_era4TimeTotalText, 12.5f, 17f, wrap: false);
+
+            // COLUMNA DERECHA: Bloque 3 — Registro Completo de la Partida (grid 2x4 = 8 tarjetas)
+            var statsBlock = CreateSciFiPanel("Era4BlockStats", modal.transform,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -186f), new Vector2(506f, 556f),
+                out Image statsBorder, pivot: new Vector2(1f, 1f));
+            statsBlock.GetComponent<Image>().color = new Color(0.024f, 0.064f, 0.092f, 0.94f);
+            statsBorder.color = new Color(0.20f, 0.62f, 0.66f, 0.68f);
+
+            var statsHdr = BindLoc(CreateText("StatsHdr", statsBlock.transform, "",
+                12.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(18f, -12f), new Vector2(470f, 20f), TextAlignmentOptions.Left),
+                () => LocalizationManager.Get("era4.block.stats"));
+            ConfigureFitText(statsHdr, 10f, 12.5f, wrap: false);
+
+            for (int i = 0; i < 8; i++)
             {
-                "era4.stat.level", "era4.stat.branch", "era4.stat.assim",
-                "era4.stat.nodes", "era4.stat.seals", "era4.stat.flight"
-            };
-            for (int i = 0; i < 6; i++)
-            {
-                int col = i % 3;
-                int row = i / 3;
-                float px = (col - 1) * 252f;
-                float py = -298f - row * 82f;
-                string sk = statKeys[i];
-                var tile = CreateSciFiPanel($"Era4Stat_{i}", modal.transform,
-                    new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(px, py), new Vector2(236f, 70f),
-                    out Image tb, pivot: new Vector2(0.5f, 1f));
-                tile.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.11f, 0.94f);
-                tb.color = new Color(0.16f, 0.56f, 0.58f, 0.65f);
-                var h = BindLoc(CreateText("Hdr", tile.transform, "", 10.5f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
-                    new Vector2(8f, -8f), new Vector2(220f, 18f), TextAlignmentOptions.Center), () => LocalizationManager.Get(sk));
-                ConfigureFitText(h, 8.5f, 10.5f, wrap: false);
-                var v = CreateText("Val", tile.transform, "--", 17f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
-                    new Vector2(8f, -30f), new Vector2(220f, 30f), TextAlignmentOptions.Center);
-                ConfigureFitText(v, 11f, 17f, wrap: false);
+                int col = i % 2;
+                int row = i / 2;
+                float px = 18f + col * 240f;
+                float py = -44f - row * 124f;
+                var tile = CreateSciFiPanel($"Era4Stat_{i}", statsBlock.transform,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(px, py), new Vector2(230f, 108f),
+                    out Image tb, pivot: new Vector2(0f, 1f));
+                tile.GetComponent<Image>().color = new Color(0.03f, 0.085f, 0.118f, 0.94f);
+                tb.color = new Color(0.16f, 0.56f, 0.58f, 0.60f);
+                var h = CreateText("Hdr", tile.transform, "", 11f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
+                    new Vector2(10f, -14f), new Vector2(210f, 26f), TextAlignmentOptions.Center);
+                ConfigureFitText(h, 8.5f, 11f, wrap: true);
+                var v = CreateText("Val", tile.transform, "--", 22f, FontStyles.Bold, PrimordiaPalette.UiTextPrimary,
+                    new Vector2(10f, -46f), new Vector2(210f, 44f), TextAlignmentOptions.Center);
+                ConfigureFitText(v, 13f, 22f, wrap: false);
+                _era4StatHeaders[i] = h;
                 _era4StatValues[i] = v;
             }
 
+            // Pie: botones de salida
             var contBtn = CreateSciFiButton("Era4ContinueBtn", modal.transform, LocalizationManager.Get("era4.btn.continue"), 15f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-176f, 38f), new Vector2(332f, 48f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-192f, 28f), new Vector2(360f, 48f),
                 out Image contB, out TextMeshProUGUI contLbl);
             BindLoc(contLbl, () => LocalizationManager.Get("era4.btn.continue"));
             contB.color = PrimordiaPalette.UiAccentEmerald;
@@ -6705,7 +7367,7 @@ namespace Primordia.UI
             contBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ContinueExploringAfterEra4Reveal());
 
             var menuBtn = CreateSciFiButton("Era4MenuBtn", modal.transform, LocalizationManager.Get("era4.btn.menu"), 15f,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(176f, 38f), new Vector2(332f, 48f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(192f, 28f), new Vector2(360f, 48f),
                 out Image menuB, out TextMeshProUGUI menuLbl);
             BindLoc(menuLbl, () => LocalizationManager.Get("era4.btn.menu"));
             menuB.color = PrimordiaPalette.UiAccentCyan;
@@ -6715,24 +7377,26 @@ namespace Primordia.UI
             _era4RevealScreen.SetActive(false);
         }
 
+        private static string FormatPlayTime(float totalSeconds)
+        {
+            int secs = Mathf.Max(0, Mathf.FloorToInt(totalSeconds));
+            int h = secs / 3600;
+            int m = (secs % 3600) / 60;
+            int s = secs % 60;
+            return h > 0 ? $"{h}:{m:00}:{s:00}" : $"{m:00}:{s:00}";
+        }
+
         private void PopulateEra4RevealScreen()
         {
             EconomyManager eco = EconomyManager.Instance;
             Scale3MycorrhizalRig rig = Scale3MycorrhizalRig.Instance;
             bool hasFlight = eco != null && eco.SecretFlightUnlocked;
-            EvolutionBranch dom = eco != null ? eco.DominantBranch : EvolutionBranch.None;
+            EvolutionBranch dom = PlayerOrganismController.ResolveEra3Pathway(eco);
 
             string titleKey, descKey;
             Color accent;
             Sprite emblem;
-            if (hasFlight)
-            {
-                titleKey = "era4.apex.aerial.title";
-                descKey = "era4.apex.aerial.desc";
-                accent = PrimordiaPalette.AnomalocarisGold;
-                emblem = _iconLeapSprite;
-            }
-            else if (dom == EvolutionBranch.Symbiotic)
+            if (dom == EvolutionBranch.Symbiotic)
             {
                 titleKey = "era4.apex.symbiotic.title";
                 descKey = "era4.apex.symbiotic.desc";
@@ -6744,14 +7408,21 @@ namespace Primordia.UI
                 titleKey = "era4.apex.seismic.title";
                 descKey = "era4.apex.seismic.desc";
                 accent = EconomyManager.GetBranchAccentColor(EvolutionBranch.Seismic);
-                emblem = _iconLeapSprite;
+                emblem = _iconSpineVolleySprite != null ? _iconSpineVolleySprite : _iconLeapSprite;
             }
             else if (dom == EvolutionBranch.TechRadioactive)
             {
                 titleKey = "era4.apex.techrad.title";
                 descKey = "era4.apex.techrad.desc";
                 accent = EconomyManager.GetBranchAccentColor(EvolutionBranch.TechRadioactive);
-                emblem = _iconVenomSprite;
+                emblem = _iconElectrolyticSprite != null ? _iconElectrolyticSprite : _iconVenomSprite;
+            }
+            else if (hasFlight)
+            {
+                titleKey = "era4.apex.aerial.title";
+                descKey = "era4.apex.aerial.desc";
+                accent = PrimordiaPalette.AnomalocarisGold;
+                emblem = _iconLeapSprite;
             }
             else
             {
@@ -6774,23 +7445,124 @@ namespace Primordia.UI
                 _era4ApexEmblemImg.color = accent;
             }
 
-            int lvl = eco != null ? eco.DisplayLevel : 1;
-            int assim = eco != null ? eco.TechAssimilationPoints : 0;
-            int awake = rig != null ? rig.AwakeMotherNodeCount : 0;
-            int totalNodes = rig != null ? rig.TotalMotherNodes : 7;
-            string seals = $"{(eco != null && eco.Era1Mastery100 ? "I" : "·")} / {(eco != null && eco.Era2Mastery100 ? "II" : "·")} / {(eco != null && eco.Era3Mastery100 ? "III" : "·")}";
-
-            if (_era4StatValues[0] != null) _era4StatValues[0].text = LocalizationManager.Format("common.level_short", lvl);
-            if (_era4StatValues[1] != null) _era4StatValues[1].text = EconomyManager.GetBranchDisplayName(dom, 3);
-            if (_era4StatValues[2] != null) _era4StatValues[2].text = $"{assim}";
-            if (_era4StatValues[3] != null) _era4StatValues[3].text = $"{awake}/{totalNodes}";
-            if (_era4StatValues[4] != null) _era4StatValues[4].text = seals;
-            if (_era4StatValues[5] != null)
+            // Insignia destacada de Forma Secreta
+            if (_era4SecretBadgeBorder != null)
+                _era4SecretBadgeBorder.color = hasFlight ? PrimordiaPalette.AnomalocarisGold : new Color(0.45f, 0.52f, 0.56f, 0.72f);
+            if (_era4SecretBadgeBg != null)
+                _era4SecretBadgeBg.color = hasFlight ? new Color(0.14f, 0.11f, 0.03f, 0.96f) : new Color(0.05f, 0.07f, 0.09f, 0.94f);
+            if (_era4SecretBadgeTitleText != null)
             {
-                _era4StatValues[5].text = LocalizationManager.Get(hasFlight ? "era4.flight.unlocked" : "era4.flight.locked");
-                _era4StatValues[5].color = hasFlight ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiTextSecondary;
+                _era4SecretBadgeTitleText.text = LocalizationManager.Get(hasFlight ? "era4.secret.unlocked_title" : "era4.secret.locked_title");
+                _era4SecretBadgeTitleText.color = hasFlight ? PrimordiaPalette.AnomalocarisGold : new Color(0.72f, 0.78f, 0.82f, 0.90f);
             }
-            _lastEra4StatHash = lvl + assim * 31 + awake * 97;
+            if (_era4SecretBadgeHintText != null)
+            {
+                _era4SecretBadgeHintText.text = LocalizationManager.Get(hasFlight ? "era4.secret.unlocked_hint" : "era4.secret.locked_hint");
+                _era4SecretBadgeHintText.color = hasFlight ? new Color(0.95f, 0.88f, 0.65f, 0.95f) : PrimordiaPalette.UiTextSecondary;
+            }
+
+            // Bloque 1: Ramas y Evolucion Seleccionada
+            if (_era4PathwayLineText != null)
+            {
+                _era4PathwayLineText.text = LocalizationManager.Format("era4.pathway_line", EconomyManager.GetBranchDisplayName(dom, 3));
+                _era4PathwayLineText.color = accent;
+            }
+            if (_era4AffinityLineText != null && eco != null)
+            {
+                _era4AffinityLineText.text = LocalizationManager.Format("levelup.affinity_bar", eco.SymbioticAffinity, eco.SeismicAffinity, eco.TechRadAffinity);
+            }
+            if (_era4MutationsBodyText != null && eco != null)
+            {
+                var sb = new System.Text.StringBuilder();
+                string pendingTxt = LocalizationManager.Get("era4.mutation.pending");
+                for (int e = 1; e <= 3; e++)
+                {
+                    string mId = eco.GetMutationIdForEra(e);
+                    KeystoneDefinition kd = EconomyManager.FindKeystone(mId);
+                    string mName = kd != null
+                        ? $"<color=#{ColorUtility.ToHtmlStringRGB(kd.AccentColor)}><b>{LocalizationManager.Get(kd.TitleKey)}</b></color>"
+                        : $"<color=#8EA3AD>{pendingTxt}</color>";
+                    string eraLabel = LocalizationManager.Get(e == 1 ? "hud.era1_short" : (e == 2 ? "hud.era2_short" : "hud.era3_short"));
+                    if (sb.Length > 0) sb.Append('\n');
+                    sb.Append(LocalizationManager.Format("era4.mutation.line", eraLabel, mName));
+                }
+                int ampStacks = eco.GetBranchAmplificationStacks(dom);
+                if (ampStacks > 0)
+                {
+                    sb.Append('\n');
+                    sb.Append(LocalizationManager.Format("era4.mutation.amps", ampStacks));
+                }
+                _era4MutationsBodyText.text = sb.ToString();
+            }
+            if (_era4MaxSkillsBodyText != null && eco != null)
+            {
+                List<string> maxLabels = eco.GetMaxedSkillLabelsForScale(3);
+                int maxPassives = eco.GetMaxedPassiveCountForScale(3);
+                int maxActives = eco.GetMaxedActiveCountForScale(3);
+                string headerLine = LocalizationManager.Format("era4.max_skills.summary", maxPassives, EconomyManager.TotalBranches, maxActives, 3);
+                _era4MaxSkillsBodyText.text = maxLabels.Count > 0
+                    ? $"{headerLine}\n{string.Join("  ·  ", maxLabels)}"
+                    : $"{headerLine}\n{LocalizationManager.Get("era4.max_skills.none")}";
+            }
+
+            // Bloque 2: Tiempos por Era
+            float e1Secs = eco != null ? eco.Era1PlayTimeSeconds : 0f;
+            float e2Secs = eco != null ? eco.Era2PlayTimeSeconds : 0f;
+            float e3Secs = eco != null ? eco.Era3PlayTimeSeconds : 0f;
+            float playSecs = e1Secs + e2Secs + e3Secs;
+            if (_era4TimeEra1Text != null) _era4TimeEra1Text.text = LocalizationManager.Format("era4.time.era1", FormatPlayTime(e1Secs));
+            if (_era4TimeEra2Text != null) _era4TimeEra2Text.text = LocalizationManager.Format("era4.time.era2", FormatPlayTime(e2Secs));
+            if (_era4TimeEra3Text != null) _era4TimeEra3Text.text = LocalizationManager.Format("era4.time.era3", FormatPlayTime(e3Secs));
+            if (_era4TimeTotalText != null) _era4TimeTotalText.text = LocalizationManager.Format("era4.time.total", FormatPlayTime(playSecs));
+
+            // Bloque 3: Registro Completo (8 tarjetas)
+            int lvl = eco != null ? eco.DisplayLevel : 1;
+            double totalBio = eco != null ? eco.TotalBiomass : 0.0;
+            int predatorsHunted = PredatorManager.Instance != null ? PredatorManager.Instance.TotalDevoured : 0;
+            int colossiSlain = PredatorManager.Instance != null ? Mathf.Max(PredatorManager.Instance.TotalLeviathansDefeated, PredatorManager.Instance.Era3ColossiDefeated) : 0;
+            int microplastics = eco != null ? eco.MicroplasticsCollected : 0;
+            int allyNuts = eco != null ? eco.BroodAllyNutrientsCollected : 0;
+            int codexDisc = BiologicalCodex.GetDiscoveredCountForProgress(3, hasFlight);
+            int codexTot = BiologicalCodex.GetTotalCountForProgress(3, hasFlight);
+
+            SetEra4StatTile(0, LocalizationManager.Get("era4.stat.level"), LocalizationManager.Format("common.level_short", lvl), PrimordiaPalette.UiTextPrimary);
+            SetEra4StatTile(1, LocalizationManager.Get("era4.stat.total_biomass"), FormatCompactBiomass(totalBio), PrimordiaPalette.UiAccentCyan);
+
+            if (dom == EvolutionBranch.Seismic)
+            {
+                int e3Hunts = PredatorManager.Instance != null ? PredatorManager.Instance.Era3PredatorsSlain : 0;
+                SetEra4StatTile(2, LocalizationManager.Get("era4.stat.goal_sei"), $"{e3Hunts}/10", accent);
+            }
+            else if (dom == EvolutionBranch.TechRadioactive)
+            {
+                int ruins = Scale3ChunkManager.Instance != null ? Scale3ChunkManager.Instance.AssimilatedRuinCount : 0;
+                SetEra4StatTile(2, LocalizationManager.Get("era4.stat.ruins"), $"{Mathf.Min(ruins, Scale3ChunkManager.TargetAssimilatedRuins)}/{Scale3ChunkManager.TargetAssimilatedRuins}", accent);
+            }
+            else
+            {
+                int awake = rig != null ? rig.AwakeMotherNodeCount : 0;
+                int totalNodes = rig != null ? rig.TotalMotherNodes : 7;
+                SetEra4StatTile(2, LocalizationManager.Get("era4.stat.nodes"), $"{awake}/{totalNodes}", accent);
+            }
+
+            SetEra4StatTile(3, LocalizationManager.Get("era4.stat.prey_hunted"), $"{predatorsHunted}", PrimordiaPalette.UiTextPrimary);
+            SetEra4StatTile(4, LocalizationManager.Get("era4.stat.colossi"), $"{colossiSlain}", PrimordiaPalette.UiTextPrimary);
+            SetEra4StatTile(5, LocalizationManager.Get("era4.stat.microplastics"), $"{microplastics}", PrimordiaPalette.Hex("#6BFF38"));
+            SetEra4StatTile(6, LocalizationManager.Get("era4.stat.ally_nutrients"), $"{allyNuts}", PrimordiaPalette.Hex("#1FE0D4"));
+            SetEra4StatTile(7, LocalizationManager.Get("era4.stat.codex"), $"{codexDisc}/{codexTot}", PrimordiaPalette.AnomalocarisGold);
+
+            _lastEra4StatHash = lvl + Mathf.FloorToInt(playSecs) * 31 + (hasFlight ? 997 : 0);
+        }
+
+        private void SetEra4StatTile(int idx, string header, string val, Color valColor)
+        {
+            if (idx < 0 || idx >= _era4StatHeaders.Length) return;
+            if (_era4StatHeaders[idx] != null) _era4StatHeaders[idx].text = header;
+            if (_era4StatValues[idx] != null)
+            {
+                _era4StatValues[idx].text = val;
+                _era4StatValues[idx].color = valColor;
+            }
         }
 
         // ------------------------------------------------------------------ Pestana MI ORGANISMO (Visor 3D en vivo + Mapa radial)
@@ -6862,24 +7634,27 @@ namespace Primordia.UI
             _myOrgLevelText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             ConfigureFitText(_myOrgLevelText, 9f, 11.5f);
 
-            // Mapa radial de 6 ramas pasivas (3 a izquierda, 3 a derecha) conectadas por filamentos al visor central
+            // Mapa de 6 habilidades en 3 filas horizontales por Vía Evolutiva y color:
+            // Fila 1 (Cian — Simbiótica): Fecundidad (izq) / Colonia Simbiótica (der)
+            // Fila 2 (Ámbar — Depredadora): Propulsión (izq) / Metabolismo (der)
+            // Fila 3 (Verde — Biomecánica): Resistencia (izq) / Quimiotaxis (der)
             _myOrgBranchNodes.Clear();
             UpgradeBranchId[] orderedBranches =
             {
+                UpgradeBranchId.Fecundity,
+                UpgradeBranchId.SymbioticColony,
                 UpgradeBranchId.Motility,
-                UpgradeBranchId.Chemotaxis,
                 UpgradeBranchId.Metabolism,
                 UpgradeBranchId.Resistance,
-                UpgradeBranchId.Fecundity,
-                UpgradeBranchId.SymbioticColony
+                UpgradeBranchId.Chemotaxis
             };
             Vector2[] nodePositions =
             {
                 new Vector2(-366f, 224f),
-                new Vector2(-384f, 136f),
-                new Vector2(-366f, 48f),
                 new Vector2(366f, 224f),
+                new Vector2(-384f, 136f),
                 new Vector2(384f, 136f),
+                new Vector2(-366f, 48f),
                 new Vector2(366f, 48f)
             };
 
@@ -6890,10 +7665,11 @@ namespace Primordia.UI
                 Vector2 dir = nPos - centerHub;
                 float len = Mathf.Max(40f, dir.magnitude - 135f);
                 float angDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                Color pathCol = EconomyManager.GetBranchAccentColor(UpgradeBranchDefinition.GetEvolutionPathway(orderedBranches[i]));
                 var lineImg = CreateRectImage($"FilamentConn_{i}", _myOrganismPanel.transform,
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                     Vector2.Lerp(centerHub, nPos, 0.52f), new Vector2(len, 2.5f),
-                    new Color(0.18f, 0.85f, 0.78f, 0.30f), _accentHorizSprite);
+                    new Color(pathCol.r, pathCol.g, pathCol.b, 0.42f), _accentHorizSprite);
                 lineImg.rectTransform.pivot = new Vector2(0.5f, 0.5f);
                 lineImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angDeg);
 
@@ -6983,44 +7759,28 @@ namespace Primordia.UI
             _myOrgDestinyLineText.rectTransform.pivot = new Vector2(1f, 1f);
             ConfigureFitText(_myOrgDestinyLineText, 8.8f, 10.5f);
 
-            // Columna Izquierda: 3 Barras de Progreso de Vía (por destino, cero "Afinidad")
-            CreateAffinityBar(genomeStrip.transform, "Sym", new Vector2(18f, -66f), EvolutionBranch.Symbiotic, out _myOrgSymLabel, out _myOrgSymFill);
-            CreateAffinityBar(genomeStrip.transform, "Sei", new Vector2(18f, -104f), EvolutionBranch.Seismic, out _myOrgSeiLabel, out _myOrgSeiFill);
-            CreateAffinityBar(genomeStrip.transform, "Rad", new Vector2(18f, -142f), EvolutionBranch.TechRadioactive, out _myOrgRadLabel, out _myOrgRadFill);
+            // Columna Izquierda: 3 Barras de Afinidad de Vías Evolutivas + contadores X/Y (2 columnas equilibradas, sin Sellos)
+            CreateAffinityBar(genomeStrip.transform, "Sym", new Vector2(24f, -60f), EvolutionBranch.Symbiotic, out _myOrgSymLabel, out _myOrgSymFill, out _myOrgSymCounterText);
+            CreateAffinityBar(genomeStrip.transform, "Sei", new Vector2(24f, -102f), EvolutionBranch.Seismic, out _myOrgSeiLabel, out _myOrgSeiFill, out _myOrgSeiCounterText);
+            CreateAffinityBar(genomeStrip.transform, "Rad", new Vector2(24f, -144f), EvolutionBranch.TechRadioactive, out _myOrgRadLabel, out _myOrgRadFill, out _myOrgRadCounterText);
 
-            // Columna Central: Rasgos Permanentes equipados
+            // Divisor vertical sutil entre ADN Permanente y Rasgos Permanentes
+            var vDiv = CreateRectImage("GenomeVertDivider", genomeStrip.transform,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(514f, -14f), new Vector2(1.5f, -72f),
+                new Color(0.28f, 0.52f, 0.62f, 0.36f), _solidSprite);
+            vDiv.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            vDiv.raycastTarget = false;
+
+            // Columna Derecha: Rasgos Permanentes equipados (amplio espacio legible)
             var ksHdr = BindLoc(CreateText("KeystonesHdr", genomeStrip.transform, string.Empty,
-                12f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
-                new Vector2(378f, -62f), new Vector2(336f, 20f), TextAlignmentOptions.Left),
+                12.5f, FontStyles.Bold, PrimordiaPalette.UiAccentCyan,
+                new Vector2(540f, -62f), new Vector2(464f, 22f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("myorg.genome.keystones_header"));
-            ConfigureFitText(ksHdr, 9.5f, 12f);
+            ConfigureFitText(ksHdr, 9.5f, 12.5f);
             _myOrgKeystonesListText = CreateText("KeystonesList", genomeStrip.transform, string.Empty,
-                12f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(378f, -86f), new Vector2(336f, 96f), TextAlignmentOptions.TopLeft);
-            ConfigureFitText(_myOrgKeystonesListText, 9.5f, 12f, wrap: true);
-
-            // Columna Derecha: Sellos de Maestría I/II/III + 4º Linaje Secreto
-            var sealsHdr = BindLoc(CreateText("SealsHdr", genomeStrip.transform, string.Empty,
-                12f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                new Vector2(732f, -62f), new Vector2(278f, 20f), TextAlignmentOptions.Left),
-                () => LocalizationManager.Get("myorg.genome.seals_header"));
-            ConfigureFitText(sealsHdr, 9.5f, 12f);
-            for (int s = 0; s < 3; s++)
-            {
-                var badge = CreateSciFiPanel($"SealBadge_{s}", genomeStrip.transform,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(732f, -88f - s * 28f), new Vector2(278f, 24f),
-                    out _myOrgSealBorders[s], pivot: new Vector2(0f, 1f));
-                badge.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.12f, 0.92f);
-                _myOrgSealTexts[s] = CreateText($"SealLbl_{s}", badge.transform, string.Empty,
-                    11f, FontStyles.Bold, PrimordiaPalette.UiTextSecondary,
-                    Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-                ConfigureFitText(_myOrgSealTexts[s], 8.8f, 11f);
-            }
-            _myOrgSecretLineageText = CreateText("SecretLineage", genomeStrip.transform, string.Empty,
-                11.5f, FontStyles.Bold, PrimordiaPalette.Hex("#B47CFF"),
-                new Vector2(732f, -172f), new Vector2(278f, 20f), TextAlignmentOptions.Center);
-            ConfigureFitText(_myOrgSecretLineageText, 9f, 11.5f);
+                13f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
+                new Vector2(540f, -88f), new Vector2(464f, 96f), TextAlignmentOptions.TopLeft);
+            ConfigureFitText(_myOrgKeystonesListText, 10f, 13f, wrap: true);
 
             // Habilidades Activas de esta Era (encima del divisor, y = 232..300)
             _myOrgDashCard = CreateSciFiPanel("MyOrgDashCard", _myOrganismPanel.transform,
@@ -7207,12 +7967,20 @@ namespace Primordia.UI
                 {
                     int vLvl = eco.VortexAbilityLevel;
                     bool era3Venom = activeScale >= 3;
-                    Color spaceCol = era3Venom ? PrimordiaPalette.Hex("#6BFF3B") : PrimordiaPalette.MedusaMagenta;
+                    EvolutionBranch spBr = era3Venom
+                        ? PlayerOrganismController.ResolveEra3Pathway(eco)
+                        : PlayerOrganismController.ResolveEra2SpacePathway(eco);
+                    string spSuf = spBr == EvolutionBranch.Seismic ? "sei" : (spBr == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                    Color spaceCol = spBr == EvolutionBranch.Seismic
+                        ? PrimordiaPalette.Hex("#D9534F")
+                        : (spBr == EvolutionBranch.TechRadioactive ? PrimordiaPalette.Hex("#6BFF38") : PrimordiaPalette.Hex("#1FE0D4"));
+                    string titleKey = era3Venom ? $"myorg.e3_{spSuf}_title" : $"myorg.space_{spSuf}_title";
+                    string statKey = era3Venom ? $"myorg.e3_{spSuf}_stat" : $"myorg.space_{spSuf}_stat";
                     if (_myOrgVortexBorder != null) _myOrgVortexBorder.color = spaceCol;
                     if (_myOrgVortexTitle != null)
                     {
                         _myOrgVortexTitle.color = spaceCol;
-                        string baseVTitle = LocalizationManager.Format(era3Venom ? "myorg.venom_title" : "myorg.vortex_title", vLvl, EconomyManager.MaxAbilityLevel);
+                        string baseVTitle = LocalizationManager.Format(titleKey, vLvl, EconomyManager.MaxAbilityLevel);
                         _myOrgVortexTitle.text = vLvl >= EconomyManager.MaxAbilityLevel ? $"{baseVTitle} · {abilityMaxSuffix}" : baseVTitle;
                     }
                     if (_myOrgVortexStat != null)
@@ -7220,18 +7988,17 @@ namespace Primordia.UI
                         if (era3Venom)
                         {
                             float lvlT = (Mathf.Clamp(vLvl, 1, EconomyManager.MaxAbilityLevel) - 1) / (float)(EconomyManager.MaxAbilityLevel - 1);
-                            float vRadius = Mathf.Lerp(6.0f, 12.5f, lvlT);
-                            float vDur = Mathf.Lerp(3.8f, 4.8f, lvlT);
-                            _myOrgVortexStat.text = LocalizationManager.Format("myorg.venom_stat",
-                                vRadius,
-                                vDur,
-                                eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
+                            if (spBr == EvolutionBranch.Symbiotic)
+                                _myOrgVortexStat.text = LocalizationManager.Format(statKey, Mathf.Clamp(3 + (vLvl - 1) / 2, 3, 5), eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
+                            else if (spBr == EvolutionBranch.Seismic)
+                                _myOrgVortexStat.text = LocalizationManager.Format(statKey, Mathf.Lerp(8.5f, 13.5f, lvlT), eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
+                            else
+                                _myOrgVortexStat.text = LocalizationManager.Format(statKey, Mathf.Lerp(9.5f, 12.5f, lvlT), eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
                         }
                         else
                         {
-                            _myOrgVortexStat.text = LocalizationManager.Format("myorg.vortex_stat",
+                            _myOrgVortexStat.text = LocalizationManager.Format(statKey,
                                 eco.VortexRadius,
-                                eco.VortexSpiralArms,
                                 eco.VortexBaseCooldown * eco.AbilityCooldownMultiplier);
                         }
                     }
@@ -7259,24 +8026,61 @@ namespace Primordia.UI
                         _myOrgLeapFill.fillAmount = lLvl / (float)EconomyManager.MaxAbilityLevel;
                 }
 
-                // Actualizar franja de ADN Permanente (Vía Dominante, Destino, Barras por destino, Rasgos y Sellos 100%)
+                // Actualizar franja de ADN Permanente (anti-spoilers: en Era I sin vía elegida muestra "Sin elegir" y "Destino: ???")
                 if (_myOrgDominantLineageText != null)
                 {
-                    EvolutionBranch dom = eco.DominantBranch;
-                    string domName = GetPathShortName(dom);
-                    _myOrgDominantLineageText.text = LocalizationManager.Format("myorg.genome.dominant_path", domName);
-                    _myOrgDominantLineageText.color = EconomyManager.GetBranchAccentColor(dom);
+                    if (eco.LockedEvolutionBranch == EvolutionBranch.None)
+                    {
+                        _myOrgDominantLineageText.text = LocalizationManager.Format("myorg.genome.definitive_path", LocalizationManager.Get("myorg.genome.not_chosen"));
+                        _myOrgDominantLineageText.color = PrimordiaPalette.UiTextSecondary;
+                    }
+                    else
+                    {
+                        string domName = GetPathShortName(eco.LockedEvolutionBranch);
+                        _myOrgDominantLineageText.text = LocalizationManager.Format("myorg.genome.definitive_path", domName);
+                        _myOrgDominantLineageText.color = EconomyManager.GetBranchAccentColor(eco.LockedEvolutionBranch);
+                    }
                 }
                 if (_myOrgDestinyLineText != null)
                 {
-                    EvolutionBranch dom = eco.DominantBranch;
-                    _myOrgDestinyLineText.text = dom == EvolutionBranch.None
-                        ? string.Empty
-                        : GetPathDestinyText(dom);
+                    if (eco.LockedEvolutionBranch == EvolutionBranch.None || eco.HighestScaleReached < 3)
+                        _myOrgDestinyLineText.text = LocalizationManager.Get("myorg.genome.destiny_unknown");
+                    else
+                        _myOrgDestinyLineText.text = GetPathDestinyText(eco.DominantBranch);
                 }
-                UpdateAffinityBar(_myOrgSymLabel, _myOrgSymFill, "myorg.genome.path_sym", eco.SymbioticAffinity);
-                UpdateAffinityBar(_myOrgSeiLabel, _myOrgSeiFill, "myorg.genome.path_sei", eco.SeismicAffinity);
-                UpdateAffinityBar(_myOrgRadLabel, _myOrgRadFill, "myorg.genome.path_rad", eco.TechRadAffinity);
+                UpdateAffinityBar(_myOrgSymLabel, _myOrgSymFill, "myorg.genome.path_sym_val", eco.SymbioticAffinity);
+                UpdateAffinityBar(_myOrgSeiLabel, _myOrgSeiFill, "myorg.genome.path_sei_val", eco.SeismicAffinity);
+                UpdateAffinityBar(_myOrgRadLabel, _myOrgRadFill, "myorg.genome.path_rad_val", eco.TechRadAffinity);
+                if (_myOrgSymCounterText != null)
+                {
+                    if (eco.CurrentScaleIndex >= 3)
+                    {
+                        var rig3 = Scale3MycorrhizalRig.Instance;
+                        int awake = rig3 != null ? rig3.AwakeMotherNodeCount : 0;
+                        int total = rig3 != null ? rig3.TotalMotherNodes : 7;
+                        _myOrgSymCounterText.text = LocalizationManager.Format("myorg.genome.cnt_sym_e3", eco.EraSymbioticSkillsMastered, awake, total);
+                    }
+                    else
+                    {
+                        _myOrgSymCounterText.text = eco.EraAllyAffinityGranted >= 2
+                            ? LocalizationManager.Format("myorg.genome.cnt_sym_early_max", eco.EraSymbioticSkillsMastered)
+                            : LocalizationManager.Format("myorg.genome.cnt_sym_early", eco.EraSymbioticSkillsMastered, eco.EraAllyHarvestProgress, eco.EraAllyAffinityGranted);
+                    }
+                }
+                if (_myOrgSeiCounterText != null)
+                {
+                    _myOrgSeiCounterText.text = eco.EraPredatorAffinityGranted >= 2
+                        ? LocalizationManager.Format("myorg.genome.cnt_sei_max", eco.EraPredatorySkillsMastered)
+                        : LocalizationManager.Format("myorg.genome.cnt_sei", eco.EraPredatorySkillsMastered, eco.EraPredatorHuntProgress, eco.EraPredatorAffinityGranted);
+                }
+                if (_myOrgRadCounterText != null)
+                {
+                    _myOrgRadCounterText.text = eco.CurrentScaleIndex >= 3
+                        ? LocalizationManager.Format("myorg.genome.cnt_bio_e3", eco.EraBiomechSkillsMastered, eco.Era3RadShardProgress)
+                        : (eco.EraMicroplasticAffinityGranted >= 2
+                            ? LocalizationManager.Format("myorg.genome.cnt_bio_early_max", eco.EraBiomechSkillsMastered)
+                            : LocalizationManager.Format("myorg.genome.cnt_bio_early", eco.EraBiomechSkillsMastered, eco.EraMicroplasticProgress, eco.EraMicroplasticAffinityGranted));
+                }
 
                 if (_myOrgKeystonesListText != null)
                 {
@@ -7301,50 +8105,45 @@ namespace Primordia.UI
                         _myOrgKeystonesListText.color = Color.white;
                     }
                 }
-
-                bool[] seals = { eco.Era1Mastery100, eco.Era2Mastery100, eco.Era3Mastery100 };
-                string[] sealKeys = { "seal.1.name", "seal.2.name", "seal.3.name" };
-                string[] numerals = { "I", "II", "III" };
-                for (int s = 0; s < 3; s++)
-                {
-                    if (_myOrgSealTexts[s] == null || _myOrgSealBorders[s] == null) continue;
-                    bool got = seals[s];
-                    _myOrgSealTexts[s].text = got
-                        ? $"{numerals[s]} · {LocalizationManager.Get(sealKeys[s])}"
-                        : LocalizationManager.Format("myorg.genome.seal_locked", numerals[s]);
-                    _myOrgSealTexts[s].color = got ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiTextSecondary;
-                    _myOrgSealBorders[s].color = got ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.UiBorderMuted;
-                }
-                if (_myOrgSecretLineageText != null)
-                {
-                    bool apex = eco.ApexFlightUnlocked;
-                    _myOrgSecretLineageText.text = LocalizationManager.Get(apex ? "myorg.genome.secret_unlocked" : "myorg.genome.secret_locked");
-                    _myOrgSecretLineageText.color = apex ? PrimordiaPalette.AnomalocarisGold : PrimordiaPalette.Hex("#9B8BBF");
-                }
             }
 
             SyncOrgPreviewSubject(eco);
         }
 
-        private void CreateAffinityBar(Transform parent, string suffix, Vector2 pos, EvolutionBranch branch, out TextMeshProUGUI label, out Image fill)
+        private void CreateAffinityBar(Transform parent, string suffix, Vector2 pos, EvolutionBranch branch, out TextMeshProUGUI label, out Image fill, out TextMeshProUGUI counter)
         {
             Color col = EconomyManager.GetBranchAccentColor(branch);
-            label = CreateText($"PathLabel_{suffix}", parent, string.Empty, 10.5f, FontStyles.Bold, col,
-                pos, new Vector2(180f, 18f), TextAlignmentOptions.Left);
-            ConfigureFitText(label, 8.5f, 10.5f, wrap: false, ellipsis: true);
+            label = CreateText($"PathLabel_{suffix}", parent, string.Empty, 12f, FontStyles.Bold, col,
+                pos, new Vector2(168f, 18f), TextAlignmentOptions.Left);
+            ConfigureFitText(label, 9.5f, 12f, wrap: false, ellipsis: true);
             var track = CreateRectImage($"PathTrack_{suffix}", parent,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(pos.x + 184f, pos.y - 4f), new Vector2(150f, 10f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(pos.x + 178f, pos.y - 4f), new Vector2(280f, 11f),
                 new Color(0.05f, 0.10f, 0.14f, 0.95f), _solidSprite);
             fill = CreateRectImage($"PathFill_{suffix}", track.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, col, _solidSprite);
             fill.type = Image.Type.Filled;
             fill.fillMethod = Image.FillMethod.Horizontal;
+            counter = CreateText($"PathCounter_{suffix}", parent, string.Empty, 10.5f, FontStyles.Normal,
+                new Color(0.68f, 0.80f, 0.86f, 0.92f),
+                new Vector2(pos.x, pos.y - 19f), new Vector2(458f, 16f), TextAlignmentOptions.Left);
+            ConfigureFitText(counter, 8.5f, 10.5f, wrap: false, ellipsis: true);
         }
 
         private static void UpdateAffinityBar(TextMeshProUGUI label, Image fill, string locKey, int affValue)
         {
-            if (label != null) label.text = LocalizationManager.Get(locKey);
-            if (fill != null) fill.fillAmount = Mathf.Clamp01(affValue / 6f);
+            if (label != null) label.text = LocalizationManager.Format(locKey, affValue);
+            if (fill != null) fill.fillAmount = Mathf.Clamp01(affValue / 9f);
+        }
+
+        private static string GetPathCompactBadge(EvolutionBranch branch)
+        {
+            return branch switch
+            {
+                EvolutionBranch.Symbiotic => LocalizationManager.Get("pathway.badge.symbiotic"),
+                EvolutionBranch.Seismic => LocalizationManager.Get("pathway.badge.seismic"),
+                EvolutionBranch.TechRadioactive => LocalizationManager.Get("pathway.badge.techrad"),
+                _ => LocalizationManager.Get("keystone.path.base")
+            };
         }
 
         private static string GetPathShortName(EvolutionBranch branch)
@@ -7438,7 +8237,7 @@ namespace Primordia.UI
             dim.color = new Color(0.008f, 0.016f, 0.036f, 0.90f);
 
             var modal = CreateSciFiPanel("KeystoneChoiceModal", _keystoneChoiceScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060f, 496f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060f, 514f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modal.GetComponent<Image>().color = new Color(0.016f, 0.031f, 0.078f, 0.98f);
             modalBorder.color = new Color(0.45f, 0.85f, 0.96f, 0.72f);
@@ -7450,56 +8249,30 @@ namespace Primordia.UI
             _keystoneTopStripImg.rectTransform.pivot = new Vector2(0.5f, 1f);
             _keystoneTopStripImg.raycastTarget = false;
 
-            // Grupo de cabecera (se atenúa al iniciar la animación de reescritura de ADN)
+            // Grupo de cabecera compacto (Título + 1 línea de subtítulo dinámico)
             var headerGo = new GameObject("KeystoneHeaderGroup", typeof(RectTransform), typeof(CanvasGroup));
             headerGo.transform.SetParent(modal.transform, false);
             var headerRt = headerGo.GetComponent<RectTransform>();
             headerRt.anchorMin = new Vector2(0f, 1f);
             headerRt.anchorMax = new Vector2(1f, 1f);
             headerRt.pivot = new Vector2(0.5f, 1f);
-            headerRt.anchoredPosition = new Vector2(0f, -14f);
-            headerRt.sizeDelta = new Vector2(0f, 102f);
+            headerRt.anchoredPosition = new Vector2(0f, -16f);
+            headerRt.sizeDelta = new Vector2(0f, 68f);
             _keystoneHeaderGroup = headerGo.GetComponent<CanvasGroup>();
 
             var title = BindLoc(CreateText("KeystoneTitle", headerGo.transform, string.Empty,
-                28f, FontStyles.Bold, Color.white,
-                new Vector2(0f, -2f), new Vector2(780f, 36f), TextAlignmentOptions.Center,
+                27f, FontStyles.Bold, Color.white,
+                new Vector2(0f, -2f), new Vector2(780f, 34f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("keystone.modal.title"));
             title.rectTransform.pivot = new Vector2(0.5f, 1f);
-            ConfigureFitText(title, 20f, 28f);
+            ConfigureFitText(title, 20f, 27f);
 
-            var badgeBg = CreateRectImage("KeystonePermBadgeBg", headerGo.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -42f), new Vector2(450f, 30f),
-                new Color(0.08f, 0.24f, 0.28f, 0.95f), _solidSprite);
-            badgeBg.rectTransform.pivot = new Vector2(0.5f, 1f);
-            // Borde completo de 4 lados para evitar cualquier recorte inferior del sprite sliced
-            Color goldBorder = PrimordiaPalette.AnomalocarisGold;
-            var bTop = CreateRectImage("BadgeBorderTop", badgeBg.transform,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 1.5f), goldBorder, _solidSprite);
-            bTop.rectTransform.pivot = new Vector2(0.5f, 1f); bTop.raycastTarget = false;
-            var bBot = CreateRectImage("BadgeBorderBot", badgeBg.transform,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1.5f), goldBorder, _solidSprite);
-            bBot.rectTransform.pivot = new Vector2(0.5f, 0f); bBot.raycastTarget = false;
-            var bLeft = CreateRectImage("BadgeBorderLeft", badgeBg.transform,
-                new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(1.5f, 0f), goldBorder, _solidSprite);
-            bLeft.rectTransform.pivot = new Vector2(0f, 0.5f); bLeft.raycastTarget = false;
-            var bRight = CreateRectImage("BadgeBorderRight", badgeBg.transform,
-                new Vector2(1f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(1.5f, 0f), goldBorder, _solidSprite);
-            bRight.rectTransform.pivot = new Vector2(1f, 0.5f); bRight.raycastTarget = false;
-
-            var badgeTxt = BindLoc(CreateText("KeystonePermBadgeTxt", badgeBg.transform, string.Empty,
-                11.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
-                () => LocalizationManager.Get("keystone.modal.permanent_badge"));
-            SetEdgeOffsets(badgeTxt.rectTransform, 10f, 3f, -10f, -3f);
-            ConfigureFitText(badgeTxt, 9f, 11.5f, wrap: false);
-
-            var sub = BindLoc(CreateText("KeystoneSub", headerGo.transform, string.Empty,
-                13f, FontStyles.Normal, new Color(0.76f, 0.89f, 0.96f, 0.94f),
-                new Vector2(0f, -78f), new Vector2(980f, 22f), TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("keystone.modal.subtitle"));
-            sub.rectTransform.pivot = new Vector2(0.5f, 1f);
-            ConfigureFitText(sub, 10f, 13f, wrap: false, ellipsis: true);
+            _keystoneSubtitleText = CreateText("KeystoneSub", headerGo.transform, string.Empty,
+                13.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
+                new Vector2(0f, -40f), new Vector2(920f, 22f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            _keystoneSubtitleText.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(_keystoneSubtitleText, 10.5f, 13.5f, wrap: false, ellipsis: true);
 
             _keystoneCards.Clear();
             float[] xOffsets = { -340f, 0f, 340f };
@@ -7507,7 +8280,7 @@ namespace Primordia.UI
             {
                 var cardGo = CreateSciFiPanel($"KeystoneCard_{i}", modal.transform,
                     new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(xOffsets[i], -124f), new Vector2(318f, 336f),
+                    new Vector2(xOffsets[i], -92f), new Vector2(318f, 322f),
                     out Image cBorder, pivot: new Vector2(0.5f, 1f));
                 cardGo.GetComponent<Image>().color = new Color(0.024f, 0.052f, 0.098f, 0.97f);
                 var cg = cardGo.AddComponent<CanvasGroup>();
@@ -7541,15 +8314,22 @@ namespace Primordia.UI
                 ConfigureFitText(kTitle, 14f, 20.5f, wrap: true);
 
                 var kDesc = CreateText("KsDesc", cardGo.transform, string.Empty, 14.5f, FontStyles.Normal, new Color(0.84f, 0.91f, 0.96f, 0.95f),
-                    new Vector2(18f, -122f), new Vector2(282f, 118f), TextAlignmentOptions.TopLeft);
+                    new Vector2(18f, -120f), new Vector2(282f, 108f), TextAlignmentOptions.TopLeft);
                 ConfigureFitText(kDesc, 11.5f, 14.5f, wrap: true);
 
-                // Puntos de progreso visual de vía (6 puntos, sin palabra "Afinidad")
+                var affLbl = CreateText("KsAffinity", cardGo.transform, string.Empty, 11f, FontStyles.Bold, new Color(0.78f, 0.90f, 0.96f, 0.92f),
+                    new Vector2(0f, 84f), new Vector2(260f, 18f), TextAlignmentOptions.Center,
+                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
+                affLbl.rectTransform.pivot = new Vector2(0.5f, 0f);
+                ConfigureFitText(affLbl, 9f, 11f, wrap: false);
+
+                // Puntos de progreso visual de vía (6 puntos)
                 var cardUi = new KeystoneCardUI
                 {
                     go = cardGo,
                     rt = cardGo.GetComponent<RectTransform>(),
                     canvasGroup = cg,
+                    button = btn,
                     borderImage = cBorder,
                     headerBgImage = headerBand,
                     keyBadgeText = null,
@@ -7558,6 +8338,7 @@ namespace Primordia.UI
                     titleText = kTitle,
                     powerHeaderText = null,
                     descText = kDesc,
+                    affinityLabelText = affLbl,
                     keptTagText = null
                 };
 
@@ -7583,9 +8364,86 @@ namespace Primordia.UI
                     Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
                     () => LocalizationManager.Get("keystone.modal.pick_hint"));
                 ConfigureFitText(pickLbl, 10.5f, 13.5f);
+                cardUi.pickHintBg = pickHint;
+                cardUi.pickHintText = pickLbl;
+
+                // Overlay de candado para vías no cultivadas o selladas definitivamente (sin emojis)
+                var lockObj = new GameObject("LockOverlay", typeof(RectTransform), typeof(Image));
+                lockObj.transform.SetParent(cardGo.transform, false);
+                var lockRt = lockObj.GetComponent<RectTransform>();
+                lockRt.anchorMin = Vector2.zero;
+                lockRt.anchorMax = Vector2.one;
+                lockRt.offsetMin = new Vector2(2f, 2f);
+                lockRt.offsetMax = new Vector2(-2f, -54f);
+                var lockDim = lockObj.GetComponent<Image>();
+                lockDim.sprite = _solidSprite;
+                lockDim.color = new Color(0.012f, 0.022f, 0.042f, 0.92f);
+                lockDim.raycastTarget = true;
+
+                // Icono de candado geométrico limpio (arco de 3 trazos + cuerpo sólido + cerradura)
+                Color steelCol = new Color(0.76f, 0.83f, 0.90f, 0.96f);
+                var shackleLeft = CreateRectImage("LockShackleL", lockObj.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-9f, 58f), new Vector2(4.5f, 20f),
+                    steelCol, _solidSprite);
+                shackleLeft.raycastTarget = false;
+                var shackleRight = CreateRectImage("LockShackleR", lockObj.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(9f, 58f), new Vector2(4.5f, 20f),
+                    steelCol, _solidSprite);
+                shackleRight.raycastTarget = false;
+                var shackleTop = CreateRectImage("LockShackleT", lockObj.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 67f), new Vector2(22.5f, 4.5f),
+                    steelCol, _solidSprite);
+                shackleTop.raycastTarget = false;
+
+                var lockBody = CreateRectImage("LockBody", lockObj.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 36f), new Vector2(38f, 28f),
+                    new Color(0.30f, 0.37f, 0.46f, 1f), _solidSprite);
+                lockBody.raycastTarget = false;
+                var lockRim = CreateRectImage("LockBodyTopRim", lockBody.transform,
+                    new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 2f),
+                    new Color(0.62f, 0.72f, 0.82f, 0.75f), _solidSprite);
+                lockRim.rectTransform.pivot = new Vector2(0.5f, 1f);
+                lockRim.raycastTarget = false;
+                var keyhole = CreateRectImage("LockKeyhole", lockBody.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 2f), new Vector2(6f, 6f),
+                    new Color(0.03f, 0.05f, 0.09f, 1f), _circleDiscSprite != null ? _circleDiscSprite : _solidSprite);
+                keyhole.raycastTarget = false;
+                var keyholeStem = CreateRectImage("LockKeyholeStem", lockBody.transform,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -4f), new Vector2(3.5f, 7f),
+                    new Color(0.03f, 0.05f, 0.09f, 1f), _solidSprite);
+                keyholeStem.raycastTarget = false;
+
+                var lockBadge = CreateText("LockBadge", lockObj.transform, string.Empty, 14f, FontStyles.Bold, PrimordiaPalette.Hex("#94A3B8"),
+                    new Vector2(0f, -4f), new Vector2(276f, 24f), TextAlignmentOptions.Center,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+                lockBadge.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                ConfigureFitText(lockBadge, 11f, 14f, wrap: false);
+
+                var lockReason = CreateText("LockReason", lockObj.transform, string.Empty, 13f, FontStyles.Normal, new Color(0.86f, 0.91f, 0.96f, 0.98f),
+                    new Vector2(0f, -52f), new Vector2(268f, 68f), TextAlignmentOptions.Center,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+                lockReason.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                ConfigureFitText(lockReason, 10.5f, 13f, wrap: true);
+
+                lockObj.SetActive(false);
+                cardUi.lockOverlayObj = lockObj;
+                cardUi.lockBadgeText = lockBadge;
+                cardUi.lockReasonText = lockReason;
 
                 _keystoneCards.Add(cardUi);
             }
+
+            // Boton SIEMPRE disponible para aplazar y seguir explorando
+            _keystoneContinueBtn = CreateSciFiButton("KeystoneContinueBtn", modal.transform,
+                LocalizationManager.Get("keystone.modal.continue_exploring"), 14.5f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 22f), new Vector2(316f, 44f),
+                out Image contBorder, out TextMeshProUGUI contLbl);
+            BindLoc(contLbl, () => LocalizationManager.Get("keystone.modal.continue_exploring"));
+            _keystoneContinueBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
+            _keystoneContinueBtn.GetComponent<Image>().color = new Color(0.05f, 0.14f, 0.19f, 0.96f);
+            contBorder.color = PrimordiaPalette.UiAccentCyan;
+            contLbl.color = Color.white;
+            _keystoneContinueBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.DeferKeystoneChoice());
 
             // Capa pre-alocada de animación de reescritura de ADN (0 GC por frame, unscaledDeltaTime)
             _dnaAnimRootObj = new GameObject("DnaMutationAnimOverlay", typeof(RectTransform), typeof(CanvasGroup));
@@ -7669,6 +8527,7 @@ namespace Primordia.UI
             _selectedKeystoneCardIndex = -1;
             if (_dnaAnimRootObj != null) _dnaAnimRootObj.SetActive(false);
             if (_keystoneHeaderGroup != null) _keystoneHeaderGroup.alpha = 1f;
+            if (_keystoneContinueBtn != null) _keystoneContinueBtn.gameObject.SetActive(true);
 
             int activeScale = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveScaleIndex : eco.CurrentScaleIndex;
             List<KeystoneDefinition> choices = eco.GetAvailableKeystoneChoices(activeScale);
@@ -7679,6 +8538,16 @@ namespace Primordia.UI
             {
                 PrimordiaGameController.Instance?.CompleteKeystoneChoice();
                 return;
+            }
+
+            if (_keystoneSubtitleText != null)
+            {
+                _keystoneSubtitleText.text = eco.LockedEvolutionBranch != EvolutionBranch.None
+                    ? LocalizationManager.Format("keystone.modal.subtitle_locked", GetPathShortName(eco.LockedEvolutionBranch))
+                    : LocalizationManager.Get("keystone.modal.subtitle");
+                _keystoneSubtitleText.color = eco.LockedEvolutionBranch != EvolutionBranch.None
+                    ? EconomyManager.GetBranchAccentColor(eco.LockedEvolutionBranch)
+                    : PrimordiaPalette.AnomalocarisGold;
             }
 
             int count = Mathf.Min(_currentKeystoneOffers.Count, _keystoneCards.Count);
@@ -7692,42 +8561,98 @@ namespace Primordia.UI
                 if (!show) continue;
 
                 KeystoneDefinition def = _currentKeystoneOffers[i];
-                ui.rt.anchoredPosition = new Vector2(xLayout[i], -124f);
+                bool eligible = eco.CanChooseEvolutionBranch(def.Branch);
+                bool isLockedToThis = eco.LockedEvolutionBranch == def.Branch;
+                bool isSealed = eco.LockedEvolutionBranch != EvolutionBranch.None && !isLockedToThis;
+
+                ui.rt.anchoredPosition = new Vector2(xLayout[i], -92f);
                 if (ui.canvasGroup != null)
                 {
                     ui.canvasGroup.alpha = 1f;
                     ui.canvasGroup.blocksRaycasts = true;
                 }
-                if (ui.go.TryGetComponent<Button>(out var cardBtn))
-                    cardBtn.interactable = true;
-                ui.borderImage.color = def.AccentColor;
+                if (ui.button != null)
+                    ui.button.interactable = eligible;
+                ui.borderImage.color = eligible ? def.AccentColor : new Color(0.32f, 0.38f, 0.44f, 0.65f);
                 if (ui.headerBgImage != null)
                 {
-                    Color darkBand = Color.Lerp(new Color(0.02f, 0.04f, 0.08f, 1f), def.AccentColor, 0.24f);
+                    Color darkBand = Color.Lerp(new Color(0.02f, 0.04f, 0.08f, 1f), eligible ? def.AccentColor : new Color(0.35f, 0.40f, 0.46f, 1f), 0.24f);
                     ui.headerBgImage.color = new Color(darkBand.r, darkBand.g, darkBand.b, 0.92f);
                 }
                 if (ui.keyBadgeText != null) ui.keyBadgeText.color = Color.white;
                 ui.branchTagText.text = GetPathShortName(def.Branch);
-                ui.branchTagText.color = Color.Lerp(def.AccentColor, Color.white, 0.58f);
+                ui.branchTagText.color = eligible ? Color.Lerp(def.AccentColor, Color.white, 0.58f) : new Color(0.68f, 0.74f, 0.80f, 0.85f);
                 if (ui.destinyText != null)
-                    ui.destinyText.text = GetPathDestinyText(def.Branch);
+                {
+                    if (isLockedToThis)
+                    {
+                        ui.destinyText.text = LocalizationManager.Get("keystone.state.active_definitive");
+                    }
+                    else if (activeScale <= 1)
+                    {
+                        string mottoKey = def.Branch switch
+                        {
+                            EvolutionBranch.Symbiotic => "keystone.era1_motto.symbiotic",
+                            EvolutionBranch.Seismic => "keystone.era1_motto.seismic",
+                            EvolutionBranch.TechRadioactive => "keystone.era1_motto.techrad",
+                            _ => "keystone.era1_motto.symbiotic"
+                        };
+                        ui.destinyText.text = LocalizationManager.Get(mottoKey);
+                    }
+                    else
+                    {
+                        ui.destinyText.text = GetPathDestinyText(def.Branch);
+                    }
+                }
                 ui.titleText.text = LocalizationManager.Get(def.TitleKey).ToUpperInvariant();
-                ui.titleText.color = Color.Lerp(def.AccentColor, Color.white, 0.42f);
+                ui.titleText.color = eligible ? Color.Lerp(def.AccentColor, Color.white, 0.42f) : new Color(0.50f, 0.56f, 0.62f, 0.70f);
                 ui.descText.text = LocalizationManager.Get(def.DescKey);
+                ui.descText.gameObject.SetActive(eligible);
 
                 int curAff = eco.GetAffinity(def.Branch);
-                int deltaAff = def.IsGeneticAmplification ? 1 : 2;
-                int afterAff = Mathf.Clamp(curAff + deltaAff, 0, 6);
+                if (ui.affinityLabelText != null)
+                {
+                    ui.affinityLabelText.text = LocalizationManager.Format("keystone.card.affinity", curAff);
+                    ui.affinityLabelText.color = eligible ? Color.Lerp(def.AccentColor, Color.white, 0.45f) : new Color(0.60f, 0.66f, 0.72f, 0.85f);
+                    ui.affinityLabelText.gameObject.SetActive(eligible);
+                }
+
+                int deltaAff = def.IsGeneticAmplification ? 1 : 0;
+                int afterAff = Mathf.Clamp(curAff + deltaAff, 0, 9);
                 for (int d = 0; d < ui.pathDots.Length; d++)
                 {
                     if (ui.pathDots[d] == null) continue;
+                    ui.pathDots[d].gameObject.SetActive(eligible);
                     if (d < curAff)
-                        ui.pathDots[d].color = def.AccentColor;
-                    else if (d < afterAff)
+                        ui.pathDots[d].color = eligible ? def.AccentColor : new Color(0.45f, 0.50f, 0.56f, 0.75f);
+                    else if (eligible && d < afterAff)
                         ui.pathDots[d].color = Color.Lerp(def.AccentColor, Color.white, 0.45f);
                     else
                         ui.pathDots[d].color = new Color(0.16f, 0.26f, 0.34f, 0.65f);
                 }
+
+                if (ui.lockOverlayObj != null)
+                    ui.lockOverlayObj.SetActive(!eligible);
+                if (!eligible)
+                {
+                    if (ui.lockBadgeText != null)
+                    {
+                        if (isSealed)
+                            ui.lockBadgeText.text = LocalizationManager.Get("keystone.card.sealed_badge");
+                        else
+                        {
+                            int minReq = eco.GetMinBranchAffinityThreshold(activeScale);
+                            int targetReq = curAff < minReq ? minReq : eco.GetMaxAffinity();
+                            ui.lockBadgeText.text = LocalizationManager.Format("keystone.card.locked_progress", curAff, targetReq);
+                        }
+                    }
+                    if (ui.lockReasonText != null)
+                        ui.lockReasonText.text = eco.GetBranchUnlockRequirementText(def.Branch);
+                }
+                if (ui.pickHintBg != null)
+                    ui.pickHintBg.gameObject.SetActive(eligible);
+                if (eligible && ui.pickHintText != null)
+                    ui.pickHintText.text = LocalizationManager.Get("keystone.modal.pick_hint");
             }
         }
 
@@ -7739,6 +8664,7 @@ namespace Primordia.UI
             if (eco == null) return;
 
             KeystoneDefinition def = _currentKeystoneOffers[index];
+            if (!eco.CanChooseEvolutionBranch(def.Branch)) return;
             EvolutionBranch prevBranch = eco.DominantBranch;
             Color prevColor = prevBranch == EvolutionBranch.None
                 ? new Color(0.60f, 0.86f, 0.91f, 1f)
@@ -7795,6 +8721,7 @@ namespace Primordia.UI
 
             if (_dnaAnimRootObj != null) _dnaAnimRootObj.SetActive(true);
             if (_dnaAnimCanvasGroup != null) _dnaAnimCanvasGroup.alpha = 0f;
+            if (_keystoneContinueBtn != null) _keystoneContinueBtn.gameObject.SetActive(false);
             for (int i = 0; i < _keystoneCards.Count; i++)
             {
                 KeystoneCardUI ui = _keystoneCards[i];
@@ -7913,11 +8840,22 @@ namespace Primordia.UI
             _selectedKeystoneCardIndex = -1;
             if (_dnaAnimRootObj != null) _dnaAnimRootObj.SetActive(false);
 
+            bool wasAscending = PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.IsAscensionKeystonePending;
             PrimordiaGameController.Instance?.CompleteKeystoneChoice();
             PlayerOrganismController.Instance?.TriggerDnaMutationEcho(echoCol);
             if (!string.IsNullOrEmpty(traitName))
             {
-                ShowCombatBanner(LocalizationManager.Format("keystone.banner.rewritten", traitName), echoCol);
+                string rewrittenMsg = LocalizationManager.Format("keystone.banner.rewritten", traitName);
+                if (wasAscending)
+                {
+                    _delayedCombatBannerTimer = 1.65f;
+                    _delayedCombatBannerText = rewrittenMsg;
+                    _delayedCombatBannerColor = echoCol;
+                }
+                else
+                {
+                    ShowCombatBanner(rewrittenMsg, echoCol);
+                }
             }
             RefreshAllData();
         }
@@ -8214,10 +9152,93 @@ namespace Primordia.UI
 
         // ------------------------------------------------------------------ Tutorial Interactivo y Discovery Spotlight (Vidrio Organico)
 
+        private void BuildPathwaysTutorialScreen(Transform parent)
+        {
+            _pathwaysTutorialScreen = CreateFullscreenLayer("PathwaysTutorialScreen", parent);
+            var dim = _pathwaysTutorialScreen.AddComponent<Image>();
+            dim.sprite = _solidSprite;
+            dim.color = new Color(0.01f, 0.025f, 0.05f, 0.86f);
+
+            var modal = CreateSciFiPanel("PathwaysTutorialModal", _pathwaysTutorialScreen.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(840f, 434f),
+                out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
+            modal.GetComponent<Image>().color = new Color(0.018f, 0.042f, 0.082f, 0.98f);
+            modalBorder.color = PrimordiaPalette.Hex("#1FE0D4");
+
+            var title = BindLoc(CreateText("PathTutTitle", modal.transform, string.Empty,
+                26f, FontStyles.Bold, Color.white,
+                new Vector2(0f, -22f), new Vector2(760f, 34f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("pathways.tut.title"));
+            title.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(title, 18f, 26f);
+
+            var intro = BindLoc(CreateText("PathTutIntro", modal.transform, string.Empty,
+                14f, FontStyles.Normal, new Color(0.80f, 0.90f, 0.96f, 0.95f),
+                new Vector2(0f, -60f), new Vector2(760f, 22f), TextAlignmentOptions.Center,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)), () => LocalizationManager.Get("pathways.tut.intro"));
+            intro.rectTransform.pivot = new Vector2(0.5f, 1f);
+            ConfigureFitText(intro, 10.5f, 14f, wrap: false);
+
+            void AddPathwayRow(string id, float yOffset, Color col, string titleKey, string bodyKey)
+            {
+                var row = CreateSciFiPanel($"PathTutRow_{id}", modal.transform,
+                    new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, yOffset), new Vector2(772f, 58f),
+                    out Image rBorder, pivot: new Vector2(0.5f, 1f));
+                Color darkBg = Color.Lerp(new Color(0.02f, 0.045f, 0.075f, 1f), col, 0.14f);
+                row.GetComponent<Image>().color = new Color(darkBg.r, darkBg.g, darkBg.b, 0.96f);
+                rBorder.color = new Color(col.r, col.g, col.b, 0.78f);
+
+                var strip = CreateRectImage("AccentStrip", row.transform,
+                    new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f),
+                    col, _solidSprite);
+                strip.rectTransform.pivot = new Vector2(0f, 0.5f);
+                strip.raycastTarget = false;
+
+                var rTitle = BindLoc(CreateText("RowTitle", row.transform, string.Empty,
+                    14.5f, FontStyles.Bold, Color.Lerp(col, Color.white, 0.25f),
+                    new Vector2(22f, -8f), new Vector2(728f, 20f), TextAlignmentOptions.Left),
+                    () => LocalizationManager.Get(titleKey));
+                ConfigureFitText(rTitle, 11.5f, 14.5f, wrap: false);
+
+                var rBody = BindLoc(CreateText("RowBody", row.transform, string.Empty,
+                    13.2f, FontStyles.Normal, new Color(0.88f, 0.93f, 0.97f, 0.96f),
+                    new Vector2(22f, -30f), new Vector2(728f, 22f), TextAlignmentOptions.Left),
+                    () => LocalizationManager.Get(bodyKey));
+                ConfigureFitText(rBody, 10f, 13.2f, wrap: false);
+            }
+
+            AddPathwayRow("Sym", -98f, PrimordiaPalette.Hex("#1FE0D4"), "pathways.tut.sym.title", "pathways.tut.sym.body");
+            AddPathwayRow("Sei", -166f, PrimordiaPalette.Hex("#D9534F"), "pathways.tut.sei.title", "pathways.tut.sei.body");
+            AddPathwayRow("Bio", -234f, PrimordiaPalette.Hex("#6BFF38"), "pathways.tut.bio.title", "pathways.tut.bio.body");
+
+            var noteBox = CreateSciFiPanel("PathTutNote", modal.transform,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 76f), new Vector2(772f, 40f),
+                out Image noteBorder, pivot: new Vector2(0.5f, 0f));
+            noteBox.GetComponent<Image>().color = new Color(0.12f, 0.09f, 0.02f, 0.94f);
+            noteBorder.color = PrimordiaPalette.AnomalocarisGold;
+            var noteTxt = BindLoc(CreateText("NoteTxt", noteBox.transform, string.Empty,
+                12.8f, FontStyles.Bold, new Color(1f, 0.93f, 0.72f, 0.98f),
+                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one),
+                () => LocalizationManager.Get("pathways.tut.note"));
+            SetEdgeOffsets(noteTxt.rectTransform, 14f, 4f, -14f, -4f);
+            ConfigureFitText(noteTxt, 9.5f, 12.8f, wrap: false);
+
+            var okBtn = CreateSciFiButton("PathTutOkBtn", modal.transform,
+                LocalizationManager.Get("pathways.tut.ok"), 15f,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 18f), new Vector2(288f, 44f),
+                out Image okBorder, out TextMeshProUGUI okLbl);
+            BindLoc(okLbl, () => LocalizationManager.Get("pathways.tut.ok"));
+            okBtn.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
+            okBorder.color = PrimordiaPalette.Hex("#1FE0D4");
+            okBtn.onClick.AddListener(() => PrimordiaGameController.Instance?.ClosePathwaysTutorial());
+
+            _pathwaysTutorialScreen.SetActive(false);
+        }
+
         private void BuildTutorialOverlay(Transform parent)
         {
             _tutorialPanelObj = CreateSciFiPanel("TutorialDialoguePanel", parent,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(680f, 138f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(680f, 120f),
                 out _tutorialAccentBar, pivot: new Vector2(0.5f, 1f));
             _tutorialPanelObj.GetComponent<Image>().color = new Color(0.02f, 0.06f, 0.09f, 0.90f);
             _tutorialCanvasGroup = _tutorialPanelObj.AddComponent<CanvasGroup>();
@@ -8238,8 +9259,8 @@ namespace Primordia.UI
 
             _tutorialBodyText = CreateText("TutorialBody", _tutorialPanelObj.transform, string.Empty,
                 13.5f, FontStyles.Normal, PrimordiaPalette.UiTextSecondary,
-                new Vector2(22f, -56f), new Vector2(636f, 44f), TextAlignmentOptions.TopLeft);
-            ConfigureFitText(_tutorialBodyText, 11f, 13.5f, wrap: true);
+                new Vector2(22f, -56f), new Vector2(636f, 26f), TextAlignmentOptions.Left);
+            ConfigureFitText(_tutorialBodyText, 11f, 13.5f, wrap: false);
 
             var objBg = CreateRectImage("TutorialObjectiveBg", _tutorialPanelObj.transform,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, Vector2.zero,
@@ -8274,7 +9295,7 @@ namespace Primordia.UI
             dim.color = new Color(0.01f, 0.03f, 0.05f, 0.84f);
 
             var modal = CreateSciFiPanel("EraAbilityRevealModal", _eraAbilityRevealScreen.transform,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(960f, 540f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(960f, 492f),
                 out Image modalBorder, pivot: new Vector2(0.5f, 0.5f));
             modal.GetComponent<Image>().color = PrimordiaPalette.UiPanelBgStrong;
             modalBorder.color = PrimordiaPalette.UiAccentCyan;
@@ -8293,8 +9314,10 @@ namespace Primordia.UI
 
             // Card 1
             var c1 = CreateSciFiPanel("AbCard1", modal.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(-225f, -108f), new Vector2(420f, 168f), out Image b1, pivot: new Vector2(0.5f, 1f));
-            c1.GetComponent<Image>().color = new Color(0.03f, 0.10f, 0.08f, 0.94f);
+                new Vector2(-225f, -108f), new Vector2(420f, 144f), out Image b1, pivot: new Vector2(0.5f, 1f));
+            _eraRevealAb1CardBg = c1.GetComponent<Image>();
+            _eraRevealAb1CardBg.color = new Color(0.03f, 0.10f, 0.08f, 0.94f);
+            _eraRevealAb1Border = b1;
             b1.color = PrimordiaPalette.Hex("#6BFF3B");
             _eraRevealAb1KeyText = CreateText("Key1", c1.transform, "", 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(18f, -14f), new Vector2(160f, 24f), TextAlignmentOptions.Left);
@@ -8307,7 +9330,7 @@ namespace Primordia.UI
 
             // Card 2
             var c2 = CreateSciFiPanel("AbCard2", modal.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(225f, -108f), new Vector2(420f, 168f), out Image b2, pivot: new Vector2(0.5f, 1f));
+                new Vector2(225f, -108f), new Vector2(420f, 144f), out Image b2, pivot: new Vector2(0.5f, 1f));
             c2.GetComponent<Image>().color = new Color(0.04f, 0.09f, 0.14f, 0.94f);
             b2.color = PrimordiaPalette.UiAccentCyan;
             _eraRevealAb2KeyText = CreateText("Key2", c2.transform, "", 15f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
@@ -8320,31 +9343,20 @@ namespace Primordia.UI
             ConfigureFitText(_eraRevealAb2DescText, 11.5f, 14f, wrap: true);
 
             _eraRevealAb3NoteText = CreateText("Ab3Note", modal.transform, "", 13f, FontStyles.Italic, PrimordiaPalette.UiTextSecondary,
-                new Vector2(0f, -286f), new Vector2(860f, 22f), TextAlignmentOptions.Center,
+                new Vector2(0f, -264f), new Vector2(860f, 22f), TextAlignmentOptions.Center,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             _eraRevealAb3NoteText.rectTransform.pivot = new Vector2(0.5f, 1f);
 
             var tipsBox = CreateSciFiPanel("TipsBox", modal.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -314f), new Vector2(870f, 102f), out Image tipsBorder, pivot: new Vector2(0.5f, 1f));
+                new Vector2(0f, -290f), new Vector2(870f, 88f), out Image tipsBorder, pivot: new Vector2(0.5f, 1f));
             tipsBox.GetComponent<Image>().color = new Color(0.03f, 0.08f, 0.11f, 0.90f);
             tipsBorder.color = PrimordiaPalette.AnomalocarisGold;
             BindLoc(CreateText("TipsHdr", tipsBox.transform, "", 13f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
                 new Vector2(20f, -10f), new Vector2(830f, 20f), TextAlignmentOptions.Left),
                 () => LocalizationManager.Get("ability_reveal.tips_header"));
             _eraRevealTipsText = CreateText("TipsBody", tipsBox.transform, "", 12.5f, FontStyles.Normal, PrimordiaPalette.UiTextPrimary,
-                new Vector2(20f, -32f), new Vector2(830f, 64f), TextAlignmentOptions.TopLeft);
+                new Vector2(20f, -32f), new Vector2(830f, 50f), TextAlignmentOptions.TopLeft);
             ConfigureFitText(_eraRevealTipsText, 10.5f, 12.5f, wrap: true);
-
-            _eraRevealAnomalyBannerObj = CreateSciFiPanel("EraRevealAnomalyBanner", modal.transform,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -424f), new Vector2(870f, 34f),
-                out Image anomBorder, pivot: new Vector2(0.5f, 1f));
-            _eraRevealAnomalyBannerObj.GetComponent<Image>().color = new Color(0.16f, 0.11f, 0.02f, 0.94f);
-            anomBorder.color = PrimordiaPalette.AnomalocarisGold;
-            _eraRevealAnomalyText = CreateText("AnomalyText", _eraRevealAnomalyBannerObj.transform, string.Empty,
-                12.5f, FontStyles.Bold, PrimordiaPalette.AnomalocarisGold,
-                Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
-            ConfigureFitText(_eraRevealAnomalyText, 9.5f, 12.5f);
-            _eraRevealAnomalyBannerObj.SetActive(false);
 
             var okBtn = CreateSciFiButton("EraRevealOkBtn", modal.transform, "", 16f,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(290f, 46f),
@@ -8359,7 +9371,28 @@ namespace Primordia.UI
         private void PopulateEraAbilityRevealModal(int scaleIndex)
         {
             if (_eraAbilityRevealScreen == null) return;
-            string p = scaleIndex >= 3 ? "ability_reveal.e3" : "ability_reveal.e2";
+            string p;
+            Color card1Accent;
+            if (scaleIndex >= 3)
+            {
+                EvolutionBranch e3Br = PlayerOrganismController.ResolveEra3Pathway(EconomyManager.Instance);
+                string suf = e3Br == EvolutionBranch.Seismic ? "sei" : (e3Br == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                p = $"ability_reveal.e3_{suf}";
+                card1Accent = e3Br == EvolutionBranch.Seismic
+                    ? PrimordiaPalette.Hex("#D9534F")
+                    : (e3Br == EvolutionBranch.TechRadioactive ? PrimordiaPalette.Hex("#6BFF38") : PrimordiaPalette.Hex("#1FE0D4"));
+            }
+            else
+            {
+                EvolutionBranch e2Br = PlayerOrganismController.ResolveEra2SpacePathway(EconomyManager.Instance);
+                string suf = e2Br == EvolutionBranch.Seismic ? "sei" : (e2Br == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                p = $"ability_reveal.e2_{suf}";
+                card1Accent = e2Br == EvolutionBranch.Seismic
+                    ? PrimordiaPalette.Hex("#D9534F")
+                    : (e2Br == EvolutionBranch.TechRadioactive ? PrimordiaPalette.Hex("#6BFF38") : PrimordiaPalette.Hex("#1FE0D4"));
+            }
+            if (_eraRevealAb1Border != null) _eraRevealAb1Border.color = card1Accent;
+            if (_eraRevealAb1CardBg != null) _eraRevealAb1CardBg.color = Color.Lerp(new Color(0.02f, 0.05f, 0.08f, 0.95f), card1Accent, 0.16f);
             if (_eraRevealSubtitleText != null) _eraRevealSubtitleText.text = LocalizationManager.Get($"{p}.subtitle");
             if (_eraRevealAb1KeyText != null) _eraRevealAb1KeyText.text = LocalizationManager.Get($"{p}.ab1_key");
             if (_eraRevealAb1TitleText != null) _eraRevealAb1TitleText.text = LocalizationManager.Get($"{p}.ab1_title");
@@ -8369,32 +9402,16 @@ namespace Primordia.UI
             if (_eraRevealAb2DescText != null) _eraRevealAb2DescText.text = LocalizationManager.Get($"{p}.ab2_desc");
             if (_eraRevealAb3NoteText != null)
             {
-                bool hasNote = scaleIndex >= 3 && LocalizationManager.HasKey($"{p}.ab3_note");
+                bool hasNote = LocalizationManager.HasKey($"{p}.ab3_note");
                 _eraRevealAb3NoteText.gameObject.SetActive(hasNote);
                 if (hasNote) _eraRevealAb3NoteText.text = LocalizationManager.Get($"{p}.ab3_note");
             }
             if (_eraRevealTipsText != null)
             {
                 string tips = $"{LocalizationManager.Get($"{p}.tip1")}\n{LocalizationManager.Get($"{p}.tip2")}";
-                if (scaleIndex >= 3 && LocalizationManager.HasKey($"{p}.tip3"))
+                if (LocalizationManager.HasKey($"{p}.tip3"))
                     tips += $"\n{LocalizationManager.Get($"{p}.tip3")}";
                 _eraRevealTipsText.text = tips;
-            }
-            if (_eraRevealAnomalyBannerObj != null && _eraRevealAnomalyText != null)
-            {
-                EconomyManager eco = EconomyManager.Instance;
-                bool showAnom = false;
-                if (eco != null && scaleIndex == 2 && eco.Era1Mastery100)
-                {
-                    _eraRevealAnomalyText.text = LocalizationManager.Get("seal.1.anomaly");
-                    showAnom = true;
-                }
-                else if (eco != null && scaleIndex == 3 && eco.Era2Mastery100)
-                {
-                    _eraRevealAnomalyText.text = LocalizationManager.Get("seal.2.anomaly");
-                    showAnom = true;
-                }
-                _eraRevealAnomalyBannerObj.SetActive(showAnom);
             }
         }
 

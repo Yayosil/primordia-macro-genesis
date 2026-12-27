@@ -42,7 +42,31 @@ namespace Primordia.Scales
         public const float WorldHalfExtent = 160f;
         public const float RuinCoreRadius = 11.0f;
         public const float RuinAcidSoilRadius = 19.5f;
+        public const float BiomechRuinScaleMultiplier = 1.4f;
+        public const int TargetAssimilatedRuins = 3;
+        public const int ShardsRequiredPerRuin = 8;
         public const float PurifiedInfluenceRadius = 52.0f;
+
+        public static bool IsBiomechActiveInEra3 =>
+            ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveScaleIndex >= 3
+            && Primordia.Player.PlayerOrganismController.ResolveEra3Pathway(Primordia.Economy.EconomyManager.Instance) == Primordia.Economy.EvolutionBranch.TechRadioactive;
+        public float EffectiveRuinCoreRadius => IsBiomechActiveInEra3 ? RuinCoreRadius * BiomechRuinScaleMultiplier : RuinCoreRadius;
+        public float EffectiveRuinAcidSoilRadius => IsBiomechActiveInEra3 ? RuinAcidSoilRadius * BiomechRuinScaleMultiplier : RuinAcidSoilRadius;
+
+        private readonly int[] _ruinShardsCollected = new int[6];
+        private readonly bool[] _ruinAssimilated = new bool[6];
+        public int AssimilatedRuinCount
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _ruinAssimilated.Length; i++)
+                    if (_ruinAssimilated[i]) c++;
+                return c;
+            }
+        }
+        public event Action<int, int> RuinAssimilated;
+        private bool _lastBiomechZoneVisualState;
 
         private static readonly Vector2Int[] SanctuaryChunks =
         {
@@ -116,6 +140,7 @@ namespace Primordia.Scales
             public CapsuleCollider stemOrLogCollider;
             public MeshRenderer[] renderers;
             public ParticleSystem ruinHazePs;
+            public GameObject ruinBeaconGo;
             public Vector3 baseScale;
             public Vector2 worldXZ;
             public bool hasObsA;
@@ -197,6 +222,11 @@ namespace Primordia.Scales
             if (_matRuinRust != null) Destroy(_matRuinRust);
             if (_matRuinGlow != null) Destroy(_matRuinGlow);
             if (_matRuinHaze != null) Destroy(_matRuinHaze);
+            if (_matRuinBeacon != null) Destroy(_matRuinBeacon);
+            if (_ruinBeaconMesh != null) Destroy(_ruinBeaconMesh);
+            foreach (var kv in _ruinEmissiveMatCache)
+                if (kv.Value != null) Destroy(kv.Value);
+            _ruinEmissiveMatCache.Clear();
             if (_hazeTex != null) Destroy(_hazeTex);
             if (_fernClusterMat != null) Destroy(_fernClusterMat);
             if (_fernClusterMesh != null) Destroy(_fernClusterMesh);
@@ -291,12 +321,7 @@ namespace Primordia.Scales
             BuildPools(reg);
 
             // Actualizar zonas radiactivas globales para el shader MycelialTerrain
-            for (int i = 0; i < RuinChunks.Length && i < 6; i++)
-            {
-                Vector3 rp = GetRuinWorldPosition(i);
-                _ruinShaderZones[i] = new Vector4(rp.x, rp.z, RuinAcidSoilRadius, 1f);
-            }
-            Shader.SetGlobalVectorArray("_PrimordiaRuinZones", _ruinShaderZones);
+            RefreshRuinZoneVisualsForPathway(force: true);
 
             RuntimeChunkInstantiationsDebug = 0;
             PoolReusesDebug = 0;
@@ -777,8 +802,98 @@ namespace Primordia.Scales
             return h;
         }
 
+        private Material _matRuinBeacon;
+        private Mesh _ruinBeaconMesh;
+        private readonly Dictionary<Material, Material> _ruinEmissiveMatCache = new Dictionary<Material, Material>();
+
+        private void EnsureRuinBeaconAssets()
+        {
+            if (_ruinBeaconMesh == null)
+                _ruinBeaconMesh = Primordia.Visuals.ProceduralMeshFactory.CreateDiscMesh(1.0f, 24);
+            if (_matRuinBeacon == null)
+            {
+                Shader sh = Shader.Find("Primordia/ShockwavePulse");
+                if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+                _matRuinBeacon = new Material(sh) { enableInstancing = true };
+                if (_matRuinBeacon.HasProperty("_Color"))
+                {
+                    _matRuinBeacon.SetColor("_Color", PrimordiaPalette.Hex("#6BFF38"));
+                    _matRuinBeacon.SetFloat("_Alpha", 0.55f);
+                }
+                else
+                {
+                    _matRuinBeacon.SetColor("_BaseColor", new Color(0.42f, 1.0f, 0.22f, 0.45f));
+                }
+                _matRuinBeacon.renderQueue = 3010;
+            }
+        }
+
+        private void ApplyRuinAssimilatedVisual(PooledItem ruin, bool assimilated)
+        {
+            if (ruin == null) return;
+            if (ruin.ruinBeaconGo != null)
+            {
+                ruin.ruinBeaconGo.SetActive(assimilated);
+                if (assimilated && ruin.tf != null)
+                {
+                    float invSX = 1f / Mathf.Max(0.1f, ruin.tf.localScale.x);
+                    float invSY = 1f / Mathf.Max(0.1f, ruin.tf.localScale.y);
+                    ruin.ruinBeaconGo.transform.localScale = new Vector3(invSX * 7.8f, invSY * 0.22f, invSX * 7.8f);
+                    ruin.ruinBeaconGo.transform.localPosition = new Vector3(0f, 0.35f * invSY, 0f);
+                }
+            }
+            if (ruin.renderers != null)
+            {
+                if (assimilated)
+                {
+                    Color neon = Color.Lerp(PrimordiaPalette.Hex("#6BFF38"), PrimordiaPalette.Hex("#38E8FF"), 0.42f);
+                    _propMpb.Clear();
+                    _propMpb.SetColor("_EmissionColor", neon * 1.65f);
+                    for (int i = 0; i < ruin.renderers.Length; i++)
+                    {
+                        if (ruin.renderers[i] != null && ruin.renderers[i].gameObject != ruin.ruinBeaconGo)
+                            ruin.renderers[i].SetPropertyBlock(_propMpb);
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < ruin.renderers.Length; i++)
+                    {
+                        if (ruin.renderers[i] != null && ruin.renderers[i].gameObject != ruin.ruinBeaconGo)
+                            ruin.renderers[i].SetPropertyBlock(null);
+                    }
+                }
+            }
+            if (ruin.ruinHazePs != null)
+            {
+                var main = ruin.ruinHazePs.main;
+                main.startColor = assimilated
+                    ? new ParticleSystem.MinMaxGradient(new Color(0.42f, 1.0f, 0.22f, 0.42f), new Color(0.22f, 0.91f, 1.0f, 0.46f))
+                    : new ParticleSystem.MinMaxGradient(new Color(0.42f, 0.92f, 0.24f, 0.20f), new Color(0.22f, 0.78f, 0.52f, 0.18f));
+                var em = ruin.ruinHazePs.emission;
+                em.rateOverTime = assimilated ? 9.5f : 3.5f;
+            }
+        }
+
+        private void RefreshActiveRuinVisuals()
+        {
+            for (int p = (int)PoolKind.RuinBattery; p <= (int)PoolKind.RuinPipe; p++)
+            {
+                List<PooledItem> list = _pools[p];
+                for (int i = 0; i < list.Count; i++)
+                {
+                    PooledItem item = list[i];
+                    if (!item.inUse) continue;
+                    int rIdx = FindRuinIndex(item.ownerChunk);
+                    bool assimilated = rIdx >= 0 && rIdx < _ruinAssimilated.Length && _ruinAssimilated[rIdx];
+                    ApplyRuinAssimilatedVisual(item, assimilated);
+                }
+            }
+        }
+
         private void BuildRuinPool(PoolKind kind, PostHumanRuinArchetype archetype, GameObject optionalPrefab, int count)
         {
+            EnsureRuinBeaconAssets();
             Bounds measured = optionalPrefab != null ? MeasureLocalBounds(optionalPrefab) : new Bounds(Vector3.zero, Vector3.one);
             bool alongZ = measured.size.z >= measured.size.x;
             float uH = Mathf.Max(0.25f, measured.size.y);
@@ -798,8 +913,27 @@ namespace Primordia.Scales
                     for (int c = 0; c < cols.Length; c++) if (cols[c] != null) Destroy(cols[c]);
                     MeshRenderer[] mrs = go.GetComponentsInChildren<MeshRenderer>(true);
                     for (int m = 0; m < mrs.Length; m++)
-                        if (mrs[m] != null && mrs[m].sharedMaterial != null && !mrs[m].sharedMaterial.enableInstancing)
-                            mrs[m].sharedMaterial.enableInstancing = true;
+                    {
+                        if (mrs[m] != null && mrs[m].sharedMaterial != null)
+                        {
+                            Material src = mrs[m].sharedMaterial;
+                            if (!src.IsKeywordEnabled("_EMISSION") && src.HasProperty("_EmissionColor"))
+                            {
+                                if (!_ruinEmissiveMatCache.TryGetValue(src, out Material cloned))
+                                {
+                                    cloned = new Material(src) { enableInstancing = true };
+                                    cloned.EnableKeyword("_EMISSION");
+                                    cloned.SetColor("_EmissionColor", Color.black);
+                                    _ruinEmissiveMatCache[src] = cloned;
+                                }
+                                mrs[m].sharedMaterial = cloned;
+                            }
+                            else if (!src.enableInstancing)
+                            {
+                                src.enableInstancing = true;
+                            }
+                        }
+                    }
                     hazePs = AttachRadioactiveHaze(go.transform);
                 }
                 else
@@ -807,6 +941,15 @@ namespace Primordia.Scales
                     go = BuildProceduralRuin(archetype, out hazePs);
                     go.transform.SetParent(_poolRoot, false);
                 }
+                GameObject beaconGo = new GameObject("AssimilatedBeacon");
+                beaconGo.transform.SetParent(go.transform, false);
+                beaconGo.AddComponent<MeshFilter>().sharedMesh = _ruinBeaconMesh;
+                MeshRenderer beaconMr = beaconGo.AddComponent<MeshRenderer>();
+                beaconMr.sharedMaterial = _matRuinBeacon;
+                beaconMr.shadowCastingMode = ShadowCastingMode.Off;
+                beaconMr.receiveShadows = false;
+                beaconGo.SetActive(false);
+
                 go.name = $"Pool_{kind}_{i}";
                 go.SetActive(false);
                 _pools[(int)kind].Add(new PooledItem
@@ -820,7 +963,8 @@ namespace Primordia.Scales
                     unitFoot = uFoot,
                     longAlongZ = alongZ,
                     renderers = go.GetComponentsInChildren<MeshRenderer>(true),
-                    ruinHazePs = hazePs
+                    ruinHazePs = hazePs,
+                    ruinBeaconGo = beaconGo
                 });
             }
         }
@@ -968,6 +1112,9 @@ namespace Primordia.Scales
                         item.hasObbB = false;
                         item.hasCap = false;
                         if (item.ruinHazePs != null) item.ruinHazePs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                        if (item.ruinBeaconGo != null) item.ruinBeaconGo.SetActive(false);
+                        if (p >= (int)PoolKind.RuinBattery && p <= (int)PoolKind.RuinPipe)
+                            ApplyRuinAssimilatedVisual(item, false);
                         item.go.SetActive(false);
                     }
                 }
@@ -1131,6 +1278,7 @@ namespace Primordia.Scales
                     }
 
                     ruin.go.SetActive(true);
+                    ApplyRuinAssimilatedVisual(ruin, ruinIdx >= 0 && ruinIdx < _ruinAssimilated.Length && _ruinAssimilated[ruinIdx]);
                     // Posicionar emisor de bruma radiactiva en escala mundo estable fuera de la malla solida
                     if (ruin.ruinHazePs != null)
                     {
@@ -1139,7 +1287,8 @@ namespace Primordia.Scales
                         ruin.ruinHazePs.transform.localScale = new Vector3(invSX, invSY, invSX);
                         ruin.ruinHazePs.transform.localPosition = new Vector3(0f, 0.70f * invSY, 0f);
                         var sh = ruin.ruinHazePs.shape;
-                        sh.radius = slot == 0 ? 5.8f : (slot == 1 ? 6.5f : 7.5f);
+                        float baseHazeR = slot == 0 ? 5.8f : (slot == 1 ? 6.5f : 7.5f);
+                        sh.radius = IsBiomechActiveInEra3 ? baseHazeR * BiomechRuinScaleMultiplier : baseHazeR;
                         ruin.ruinHazePs.Play();
                     }
 
@@ -1789,20 +1938,155 @@ namespace Primordia.Scales
             }
         }
 
-        public bool IsInRadioactiveCore(Vector3 worldPos, out float intensity01)
+        public void RefreshRuinZoneVisualsForPathway(bool force = false)
         {
-            intensity01 = 0f;
-            float rSq = RuinCoreRadius * RuinCoreRadius;
+            bool bio = IsBiomechActiveInEra3;
+            if (!force && bio == _lastBiomechZoneVisualState) return;
+            _lastBiomechZoneVisualState = bio;
+            float acidR = EffectiveRuinAcidSoilRadius;
+            for (int i = 0; i < RuinChunks.Length && i < 6; i++)
+            {
+                Vector3 rp = GetRuinWorldPosition(i);
+                _ruinShaderZones[i] = new Vector4(rp.x, rp.z, acidR, 1f);
+            }
+            Shader.SetGlobalVectorArray("_PrimordiaRuinZones", _ruinShaderZones);
+            for (int slot = 0; slot < 3; slot++)
+            {
+                PoolKind kind = slot switch { 0 => PoolKind.RuinBattery, 1 => PoolKind.RuinSolar, _ => PoolKind.RuinPipe };
+                List<PooledItem> list = _pools[(int)kind];
+                if (list == null) continue;
+                float baseHazeR = slot == 0 ? 5.8f : (slot == 1 ? 6.5f : 7.5f);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i].ruinHazePs == null) continue;
+                    var sh = list[i].ruinHazePs.shape;
+                    sh.radius = bio ? baseHazeR * BiomechRuinScaleMultiplier : baseHazeR;
+                }
+            }
+            Primordia.Gameplay.ResourceNodeManager.Instance?.SyncRadioactiveShardsForActiveChunks(_activeRuinWorldCenters);
+        }
+
+        public bool IsRuinAssimilated(int ruinIndex) => ruinIndex >= 0 && ruinIndex < _ruinAssimilated.Length && _ruinAssimilated[ruinIndex];
+        public int GetRuinShardProgress(int ruinIndex) => (ruinIndex >= 0 && ruinIndex < _ruinShardsCollected.Length) ? _ruinShardsCollected[ruinIndex] : 0;
+
+        public int GetNearestRuinIndex(Vector3 worldPos)
+        {
+            int bestIdx = -1;
+            float bestD = float.MaxValue;
             for (int i = 0; i < RuinChunks.Length; i++)
             {
-                Vector3 rp = ChunkCenterWorld(RuinChunks[i], 0f);
+                Vector3 p = GetRuinWorldPosition(i);
+                float d = Vector2.Distance(new Vector2(worldPos.x, worldPos.z), new Vector2(p.x, p.z));
+                if (d < bestD) { bestD = d; bestIdx = i; }
+            }
+            return bestIdx;
+        }
+
+        public bool RecordRadioactiveShardAt(Vector3 worldPos)
+        {
+            int idx = GetNearestRuinIndex(worldPos);
+            if (idx < 0 || idx >= _ruinShardsCollected.Length) return false;
+            if (_ruinAssimilated[idx]) return false;
+            _ruinShardsCollected[idx] = Mathf.Min(ShardsRequiredPerRuin, _ruinShardsCollected[idx] + 1);
+            if (_ruinShardsCollected[idx] >= ShardsRequiredPerRuin)
+            {
+                _ruinAssimilated[idx] = true;
+                int total = AssimilatedRuinCount;
+                Vector3 rp = GetRuinWorldPosition(idx);
+                Primordia.Visuals.ShockwavePulseEffect.Instance?.SpawnPulse(rp, 14f);
+                Primordia.Visuals.ShockwavePulseEffect.Instance?.EmitOrganicAreaSpores(
+                    rp + Vector3.up * 1.2f, 5.5f,
+                    PrimordiaPalette.Hex("#6BFF38"), PrimordiaPalette.Hex("#38E8FF"), 28, 3.0f, 9.5f);
+                Primordia.UI.PrimordiaHUD.Instance?.ShowCombatBanner(
+                    LocalizationManager.Format("era3.banner.ruin_assimilated", Mathf.Min(total, TargetAssimilatedRuins), TargetAssimilatedRuins),
+                    PrimordiaPalette.Hex("#6BFF38"));
+                RefreshActiveRuinVisuals();
+                RuinAssimilated?.Invoke(idx, total);
+                return true;
+            }
+            return false;
+        }
+
+        public void ForceAssimilateRuinForQA(int ruinIndex)
+        {
+            if (ruinIndex < 0 || ruinIndex >= _ruinAssimilated.Length || _ruinAssimilated[ruinIndex]) return;
+            _ruinShardsCollected[ruinIndex] = ShardsRequiredPerRuin;
+            _ruinAssimilated[ruinIndex] = true;
+            RefreshActiveRuinVisuals();
+            RuinAssimilated?.Invoke(ruinIndex, AssimilatedRuinCount);
+        }
+
+        public void ResetRuinAssimilation()
+        {
+            Array.Clear(_ruinShardsCollected, 0, _ruinShardsCollected.Length);
+            Array.Clear(_ruinAssimilated, 0, _ruinAssimilated.Length);
+            RefreshActiveRuinVisuals();
+        }
+
+        public List<int> ExportAssimilatedRuinIndices()
+        {
+            var list = new List<int>(6);
+            for (int i = 0; i < _ruinAssimilated.Length; i++)
+                if (_ruinAssimilated[i]) list.Add(i);
+            return list;
+        }
+
+        public void RestoreAssimilatedRuinIndices(List<int> indices)
+        {
+            ResetRuinAssimilation();
+            if (indices == null) return;
+            for (int i = 0; i < indices.Count; i++)
+            {
+                int idx = indices[i];
+                if (idx >= 0 && idx < _ruinAssimilated.Length)
+                {
+                    _ruinAssimilated[idx] = true;
+                    _ruinShardsCollected[idx] = ShardsRequiredPerRuin;
+                }
+            }
+            RefreshActiveRuinVisuals();
+        }
+
+        public bool TryGetNearestUnassimilatedRuin(Vector3 fromPos, out Vector3 worldPos, out float dist, out int ruinIdx)
+        {
+            worldPos = Vector3.zero;
+            dist = float.MaxValue;
+            ruinIdx = -1;
+            for (int i = 0; i < RuinChunks.Length; i++)
+            {
+                if (_ruinAssimilated[i]) continue;
+                Vector3 p = GetRuinWorldPosition(i);
+                float d = Vector2.Distance(new Vector2(fromPos.x, fromPos.z), new Vector2(p.x, p.z));
+                if (d < dist) { dist = d; worldPos = p; ruinIdx = i; }
+            }
+            return ruinIdx >= 0;
+        }
+
+        public bool IsInRadioactiveCore(Vector3 worldPos, out float intensity01)
+            => IsInRadioactiveCore(worldPos, out intensity01, out _, out _);
+
+        public bool IsInRadioactiveCore(Vector3 worldPos, out float intensity01, out Vector3 nearestRuinCenter, out int nearestRuinIndex)
+        {
+            intensity01 = 0f;
+            nearestRuinCenter = Vector3.zero;
+            nearestRuinIndex = -1;
+            float effR = EffectiveRuinCoreRadius;
+            float rSq = effR * effR;
+            for (int i = 0; i < RuinChunks.Length; i++)
+            {
+                Vector3 rp = ChunkCenterWorld(RuinChunks[i], _groundBaseY);
                 float dx = worldPos.x - rp.x;
                 float dz = worldPos.z - rp.z;
                 float dSq = dx * dx + dz * dz;
                 if (dSq < rSq)
                 {
-                    float t = 1f - Mathf.Sqrt(dSq) / RuinCoreRadius;
-                    if (t > intensity01) intensity01 = t;
+                    float t = 1f - Mathf.Sqrt(dSq) / effR;
+                    if (t > intensity01)
+                    {
+                        intensity01 = t;
+                        nearestRuinCenter = rp;
+                        nearestRuinIndex = i;
+                    }
                 }
             }
             return intensity01 > 0f;

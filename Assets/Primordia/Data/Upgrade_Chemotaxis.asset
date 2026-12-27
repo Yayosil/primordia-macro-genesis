@@ -15,13 +15,13 @@ MonoBehaviour:
   id: 1
   scale1Name: "Campo Quimiot\xE1ctico"
   scale1Description: "Expande notablemente el radio de atracci\xF3n hacia ATP y ARN."
-  scale1AccentHex: '#38BDF8'
+  scale1AccentHex: '#6BFF38'
   scale2Name: "Red de Absorci\xF3n"
   scale2Description: "Ampl\xEDa tu campo sensorial para atraer ATP, ARN y pl\xE1smidos."
-  scale2AccentHex: '#38BDF8'
+  scale2AccentHex: '#6BFF38'
   scale3Name: Antenas Quimiosensoriales
   scale3Description: "Extiende el radio de absorci\xF3n para esporas, hifas y trufas bajo el mantillo."
-  scale3AccentHex: '#2DD4BF'
+  scale3AccentHex: '#6BFF38'
   maxLevel: 5
   scale1BaseCost: 24
   scale2BaseCost: 240

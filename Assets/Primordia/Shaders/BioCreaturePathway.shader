@@ -12,6 +12,9 @@ Shader "Primordia/BioCreaturePathway"
         _EmissionMap ("Emission Mask (Luminance)", 2D) = "black" {}
         _PathwayGlowColor ("Pathway Glow Color", Color) = (0.18, 0.90, 0.82, 1)
         _PathwayGlowGain ("Pathway Glow Gain", Float) = 2.0
+        _CreatureScale ("Object Space Scale Norm", Float) = 1.0
+        _VolcanicAmount ("Volcanic Crust Amount", Range(0, 1)) = 0.0
+        _ApexAmount ("Apex Silver/Gold Amount", Range(0, 1)) = 0.0
     }
 
     SubShader
@@ -53,11 +56,14 @@ Shader "Primordia/BioCreaturePathway"
                 half   _BumpScale;
                 half   _Metallic;
                 half   _Smoothness;
+                float  _CreatureScale;
             CBUFFER_END
 
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _PathwayGlowColor)
                 UNITY_DEFINE_INSTANCED_PROP(float,  _PathwayGlowGain)
+                UNITY_DEFINE_INSTANCED_PROP(float,  _VolcanicAmount)
+                UNITY_DEFINE_INSTANCED_PROP(float,  _ApexAmount)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             float4 _PrimordiaWorldCenter;
@@ -79,8 +85,55 @@ Shader "Primordia/BioCreaturePathway"
                 float4 tangentWS  : TEXCOORD2;
                 float2 uv         : TEXCOORD3;
                 float  fogFactor  : TEXCOORD4;
+                float3 positionOS : TEXCOORD5;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
+
+            float3 Hash33(float3 p3)
+            {
+                p3 = frac(p3 * float3(0.1031, 0.1030, 0.0973));
+                p3 += dot(p3, p3.yxz + 33.33);
+                return frac((p3.xxy + p3.yxx) * p3.zyx);
+            }
+
+            // Distancia euclidea real al borde de celda Voronoi 3D (cero texturas, cero costuras UV)
+            float VoronoiEdge3D(float3 x, out float cellId)
+            {
+                float3 n = floor(x);
+                float3 f = frac(x);
+                float d1 = 8.0;
+                float d2 = 8.0;
+                float3 bestId = float3(0.0, 0.0, 0.0);
+
+                [unroll]
+                for (int k = -1; k <= 1; k++)
+                {
+                    [unroll]
+                    for (int j = -1; j <= 1; j++)
+                    {
+                        [unroll]
+                        for (int i = -1; i <= 1; i++)
+                        {
+                            float3 g = float3((float)i, (float)j, (float)k);
+                            float3 rnd = Hash33(n + g);
+                            float3 r = g + rnd - f;
+                            float d = dot(r, r);
+                            if (d < d1)
+                            {
+                                d2 = d1;
+                                d1 = d;
+                                bestId = rnd;
+                            }
+                            else if (d < d2)
+                            {
+                                d2 = d;
+                            }
+                        }
+                    }
+                }
+                cellId = bestId.x;
+                return sqrt(max(0.0, d2)) - sqrt(max(0.0, d1));
+            }
 
             Varyings vert(Attributes IN)
             {
@@ -98,6 +151,7 @@ Shader "Primordia/BioCreaturePathway"
                 OUT.tangentWS = float4(normInputs.tangentWS, sign);
                 OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 OUT.fogFactor = ComputeFogFactor(OUT.positionCS.z);
+                OUT.positionOS = IN.positionOS.xyz;
                 return OUT;
             }
 
@@ -107,11 +161,12 @@ Shader "Primordia/BioCreaturePathway"
 
                 half4 baseSample = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
                 half3 albedo = baseSample.rgb * _BaseColor.rgb;
+                float rawLum = dot(baseSample.rgb, float3(0.299, 0.587, 0.114));
 
                 half4 emTex = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, IN.uv);
                 float emMask = saturate(max(emTex.r, max(emTex.g, emTex.b)));
 
-                // Captura venas/crestas cian pintadas en el albedo original para que no quede azul residual en Ambar/Verde
+                // Captura venas/crestas cian pintadas en el albedo original para que no quede azul residual en Ambar/Verde/Oro
                 float chromaCyan = max(0.0, min(baseSample.g, baseSample.b) - baseSample.r * 1.15);
                 float autoMask = smoothstep(0.10, 0.30, chromaCyan) * smoothstep(0.22, 0.55, max(baseSample.g, baseSample.b));
                 emMask = max(emMask, autoMask);
@@ -119,6 +174,8 @@ Shader "Primordia/BioCreaturePathway"
                 float4 glowCol = UNITY_ACCESS_INSTANCED_PROP(Props, _PathwayGlowColor);
                 float glowGain = UNITY_ACCESS_INSTANCED_PROP(Props, _PathwayGlowGain);
                 if (glowGain <= 0.001) glowGain = 2.0;
+                float volcanicAmt = saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _VolcanicAmount));
+                float apexAmt = saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _ApexAmount));
 
                 // Retinte limpio del pigmento cian subyacente hacia la via activa
                 float baseLum = dot(albedo, float3(0.299, 0.587, 0.114));
@@ -133,6 +190,67 @@ Shader "Primordia/BioCreaturePathway"
                 float3 T = normalize(IN.tangentWS.xyz);
                 float3 B = normalize(cross(Nbase, T) * IN.tangentWS.w);
                 float3 N = normalize(T * normalTS.x + B * normalTS.y + Nbase * normalTS.z);
+
+                // FIX 2 — Forma Sismica volcanica cicatrizada (basalto oscuro + fisuras Voronoi de magma ambar-naranja)
+                float3 magmaEm = float3(0.0, 0.0, 0.0);
+                if (volcanicAmt > 0.001)
+                {
+                    float3 p = IN.positionOS * max(0.1, _CreatureScale) * 3.1;
+                    float3 warp = float3(
+                        sin(p.y * 2.5 + p.z * 1.9) * 0.28 + cos(p.z * 5.2) * 0.11,
+                        sin(p.z * 2.3 + p.x * 2.1) * 0.26 + cos(p.x * 5.6) * 0.10,
+                        sin(p.x * 2.6 + p.y * 2.0) * 0.28 + cos(p.y * 5.3) * 0.11);
+                    float cellId = 0.0;
+                    float edgeDist = VoronoiEdge3D(p + warp, cellId);
+                    float crustNoise = 0.5 + 0.5 * sin(p.x * 6.2 + sin(p.y * 4.7 + p.z * 5.5) * 1.8);
+                    // Variacion regional para que unas grietas ardan vivas y otras parezcan cicatrices de lava enfriada
+                    float scarActivity = smoothstep(0.18, 0.72, 0.5 + 0.5 * sin(p.x * 1.9 - p.z * 1.7 + cellId * 5.2));
+                    float heatVar = lerp(0.55, 1.05, scarActivity);
+
+                    float crackMask = (1.0 - smoothstep(0.012, 0.070 * heatVar, edgeDist)) * lerp(0.28, 1.0, scarActivity);
+                    float coreMask  = (1.0 - smoothstep(0.003, 0.028 * heatVar, edgeDist)) * scarActivity;
+                    float scarLip   = smoothstep(0.036, 0.098, edgeDist) * (1.0 - smoothstep(0.098, 0.22, edgeDist));
+                    float lavaPulse = 0.78 + 0.22 * sin(_Time.y * 1.65 + cellId * 6.2831 + p.y * 1.8);
+
+                    half3 basaltCol = lerp(half3(0.045h, 0.038h, 0.036h), half3(0.185h, 0.145h, 0.128h), saturate(baseLum * 1.45 + crustNoise * 0.28));
+                    basaltCol *= lerp(1.0h, 0.34h, (half)scarLip);
+                    albedo = lerp(albedo, basaltCol, (half)(volcanicAmt * 0.92));
+                    smoothness = lerp(smoothness, (half)(lerp(0.20, 0.38, crustNoise) + scarLip * 0.18), (half)(volcanicAmt * 0.88));
+                    metallic = lerp(metallic, 0.18h, (half)(volcanicAmt * 0.68));
+
+                    // Perturbacion sutil de normal en pantalla para bisel fisico de cicatrices cuarteadas
+                    float hField = smoothstep(0.0, 0.11, edgeDist);
+                    float dhx = ddx(hField);
+                    float dhy = ddy(hField);
+                    float3 dpx = ddx(IN.positionWS);
+                    float3 dpy = ddy(IN.positionWS);
+                    float3 r1 = cross(dpy, N);
+                    float3 r2 = cross(N, dpx);
+                    float det = dot(dpx, r1);
+                    if (abs(det) > 1e-6)
+                    {
+                        float3 surfGrad = (r1 * dhx + r2 * dhy) / det;
+                        float gradLen = length(surfGrad);
+                        if (gradLen > 0.0001)
+                            surfGrad *= min(gradLen, 1.5) / gradLen;
+                        N = normalize(N - surfGrad * (0.58 * volcanicAmt));
+                    }
+
+                    float3 magmaOuter = float3(0.60, 0.17, 0.19);
+                    float3 magmaCore  = float3(0.86, 0.36, 0.34);
+                    magmaEm = lerp(magmaOuter, magmaCore, coreMask) * (crackMask * (1.18 + 0.62 * coreMask) * lavaPulse * volcanicAmt);
+                }
+
+                // FIX 3 — Forma Apice: conservar textura oscura original + detalles plateados metalicos selectivos (~25-30%)
+                float apexPlateMask = 0.0;
+                if (apexAmt > 0.001)
+                {
+                    float3 Nup = normalize(IN.normalWS);
+                    apexPlateMask = saturate(max(smoothstep(0.32, 0.72, mg.r), smoothstep(0.46, 0.74, rawLum) * smoothstep(0.35, 0.75, Nup.y)) * (1.0 - emMask));
+                    albedo = lerp(albedo, half3(0.80h, 0.85h, 0.92h), (half)(apexPlateMask * 0.58 * apexAmt));
+                    metallic = lerp(metallic, 0.88h, (half)(apexPlateMask * apexAmt));
+                    smoothness = lerp(smoothness, 0.86h, (half)(apexPlateMask * apexAmt));
+                }
 
                 float3 V = normalize(_WorldSpaceCameraPos - IN.positionWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
@@ -153,13 +271,29 @@ Shader "Primordia/BioCreaturePathway"
 
                 float hemi = N.y * 0.5 + 0.5;
                 half3 ambient = max(lerp(unity_AmbientGround.rgb, unity_AmbientSky.rgb, hemi) * 1.50h, half3(0.11h, 0.14h, 0.15h));
-                half3 rim = glowCol.rgb * pow(1.0 - ndotv, 3.6) * 0.22;
+                half3 baseRim = glowCol.rgb * pow(1.0 - ndotv, 3.6) * 0.22;
+                half3 apexRim = lerp(half3(0.82h, 0.88h, 0.96h), (half3)glowCol.rgb, 0.55h) * pow(1.0 - ndotv, 3.6) * 0.28h;
+                half3 rim = lerp(baseRim, apexRim, (half)apexAmt);
 
                 half3 color = diffuseCol * (ambient + mainLight.color * (ndotl * atten * 0.92 + 0.12)) + specular + rim;
 
-                // Emision monocroma pura x _PathwayGlowColor (cero contaminacion cian)
+                // Reflexion metalica selectiva sobre placas plateadas de Forma Apice
+                if (apexAmt > 0.001)
+                {
+                    float3 R = reflect(-V, N);
+                    half3 envSky = lerp(half3(0.22h, 0.26h, 0.32h), half3(0.78h, 0.88h, 0.99h), (half)saturate(R.y * 0.5 + 0.5));
+                    envSky += half3(0.30h, 0.24h, 0.12h) * (half)exp(-abs(R.y) * 5.2);
+                    float fresnel = pow(1.0 - ndotv, 4.0);
+                    half3 envSpec = specCol * envSky * (half)(lerp(0.34, 1.15, fresnel) * (0.45 + 0.55 * smoothness));
+                    color += envSpec * ((half)(apexPlateMask * 0.88 + 0.12) * metallic * (half)apexAmt);
+                }
+
+                // Emision monocroma pura x _PathwayGlowColor + fisuras volcanicas de magma
+                // En Volcanico moderar cresta (0.30) para que mande el basalto; en Apice mantener neon dorado nitido (0.85)
+                float emScale = lerp(1.0, 0.30, volcanicAmt);
+                emScale = lerp(emScale, 0.85, apexAmt);
                 float pulse = 0.90 + 0.10 * sin(_Time.y * 2.8);
-                color += glowCol.rgb * (emMask * glowGain * pulse);
+                color += glowCol.rgb * (emMask * glowGain * emScale * pulse) + magmaEm;
 
                 color = MixFog(color, IN.fogFactor);
 

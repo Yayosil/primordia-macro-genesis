@@ -93,6 +93,11 @@ namespace Primordia.Audio
         private AudioClip _rockImpactThudClip;
         private AudioClip _venomSprayClip;
         private AudioClip _propCrushClip;
+        private AudioClip _spineVolleyCrackClip;
+        private AudioClip _bleedKillSnapClip;
+        private AudioClip _broodDispatchChimeClip;
+        private AudioClip _electrolyticZapClip;
+        private AudioClip _sanctuaryBloomChimeClip;
 
         private int _activeScaleIndex = 1;
         private float _lastPopTime;
@@ -625,6 +630,41 @@ namespace Primordia.Audio
             _sfxSource.PlayOneShot(_propCrushClip, Mathf.Lerp(0.28f, 0.95f, att) * sfxVolume);
         }
 
+        public void PlaySpineVolleyCrack()
+        {
+            if (_muted || _sfxSource == null || _spineVolleyCrackClip == null) return;
+            _sfxSource.pitch = Random.Range(0.95f, 1.07f);
+            _sfxSource.PlayOneShot(_spineVolleyCrackClip, 0.88f * sfxVolume);
+        }
+
+        public void PlayBleedKillImpact()
+        {
+            if (_muted || _sfxSource == null || _bleedKillSnapClip == null) return;
+            _sfxSource.pitch = Random.Range(0.90f, 1.05f);
+            _sfxSource.PlayOneShot(_bleedKillSnapClip, 0.82f * sfxVolume);
+        }
+
+        public void PlayBroodDispatchChime()
+        {
+            if (_muted || _sfxSource == null || _broodDispatchChimeClip == null) return;
+            _sfxSource.pitch = Random.Range(0.98f, 1.04f);
+            _sfxSource.PlayOneShot(_broodDispatchChimeClip, 0.72f * sfxVolume);
+        }
+
+        public void PlayElectrolyticZap(bool isOverload = false)
+        {
+            if (_muted || _sfxSource == null || _electrolyticZapClip == null) return;
+            _sfxSource.pitch = isOverload ? Random.Range(0.86f, 0.95f) : Random.Range(1.02f, 1.14f);
+            _sfxSource.PlayOneShot(_electrolyticZapClip, (isOverload ? 0.92f : 0.76f) * sfxVolume);
+        }
+
+        public void PlaySanctuaryBloomChime()
+        {
+            if (_muted || _sfxSource == null || _sanctuaryBloomChimeClip == null) return;
+            _sfxSource.pitch = Random.Range(0.98f, 1.03f);
+            _sfxSource.PlayOneShot(_sanctuaryBloomChimeClip, 0.68f * sfxVolume);
+        }
+
         private void SynthesizeClips()
         {
             const int sr = 44100;
@@ -700,6 +740,11 @@ namespace Primordia.Audio
             _rockImpactThudClip = CreateRockImpactThudClip("Primordia_RockImpactThud", sr, 0.38f);
             _venomSprayClip = CreateVenomSprayClip("Primordia_VenomSpray", sr, 1.35f);
             _propCrushClip = CreatePropCrushClip("Primordia_PropCrush", sr, 0.52f);
+            _spineVolleyCrackClip = CreateSpineVolleyCrackClip("Primordia_SpineVolleyCrack", sr, 0.24f);
+            _bleedKillSnapClip = CreateBleedKillSnapClip("Primordia_BleedKillSnap", sr, 0.30f);
+            _broodDispatchChimeClip = CreateBroodDispatchChimeClip("Primordia_BroodDispatchChime", sr, 0.52f);
+            _electrolyticZapClip = CreateElectrolyticZapClip("Primordia_ElectrolyticZap", sr, 0.32f);
+            _sanctuaryBloomChimeClip = CreateHarmonicPad("Primordia_SanctuaryBloom", sr, new[] { 261.63f, 392.00f, 523.25f, 659.25f }, 0.72f);
         }
 
         private static AudioClip CreatePentatonicDroplet(string name, int sr, float freq, float dur, bool warm)
@@ -1647,6 +1692,116 @@ namespace Primordia.Audio
                 data[i] = Mathf.Clamp(thud + rumble + crackle, -0.95f, 0.95f);
             }
 
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateSpineVolleyCrackClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x51A7E21Fu;
+            double whipPhase = 0.0;
+            float bpLow = 0f, bpBand = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                float fBand = 2f * Mathf.Sin(Mathf.PI * Mathf.Lerp(3400f, 1600f, u) / sr);
+                float hp = white - bpLow - 0.75f * bpBand;
+                bpBand += fBand * hp;
+                bpLow += fBand * bpBand;
+                float crack = bpBand * Mathf.Exp(-u * 18f) * 1.15f;
+
+                float fWhip = Mathf.Lerp(620f, 125f, Mathf.Sqrt(u));
+                whipPhase += (2.0 * System.Math.PI * fWhip) / sr;
+                float body = Mathf.Sin((float)whipPhase) * Mathf.Clamp01(u / 0.02f) * Mathf.Exp(-u * 11f) * 0.58f;
+                data[i] = Mathf.Clamp(crack + body, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateBleedKillSnapClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x3C6EF372u;
+            double subPhase = 0.0;
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                lp = Mathf.Lerp(lp, white, 0.16f);
+                float fSub = Mathf.Lerp(150f, 44f, Mathf.Pow(u, 0.55f));
+                subPhase += (2.0 * System.Math.PI * fSub) / sr;
+                float thud = Mathf.Sin((float)subPhase) * Mathf.Clamp01(u / 0.02f) * Mathf.Exp(-u * 8.5f) * 0.85f;
+                float bite = (white - lp) * Mathf.Exp(-u * 22f) * 0.42f;
+                data[i] = Mathf.Clamp(thud + bite, -0.95f, 0.95f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateBroodDispatchChimeClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            float[] notes = { 523.25f, 659.25f, 783.99f };
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float mix = 0f;
+                for (int k = 0; k < notes.Length; k++)
+                {
+                    float dly = k * 0.065f;
+                    if (t >= dly)
+                    {
+                        float lt = t - dly;
+                        float env = Mathf.Clamp01(lt / 0.018f) * Mathf.Exp(-lt * 6.2f);
+                        float f = notes[k] * (1f + 0.025f * Mathf.Exp(-lt * 18f));
+                        mix += (Mathf.Sin(2f * Mathf.PI * f * lt) * 0.72f + Mathf.Sin(4f * Mathf.PI * f * lt) * 0.16f) * env * 0.34f;
+                    }
+                }
+                data[i] = Mathf.Clamp(mix, -0.92f, 0.92f);
+            }
+            AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateElectrolyticZapClip(string name, int sr, float dur)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
+            float[] data = new float[n];
+            uint rng = 0x8F4C2A9Bu;
+            double fmPhase = 0.0;
+            float bpLow = 0f, bpBand = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float u = (float)i / n;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng & 0xFFFFu) / 32767.5f) - 1f;
+                float gate = 0.45f + 0.55f * Mathf.Abs(Mathf.Sin(2f * Mathf.PI * 92f * t));
+                float mod = Mathf.Sin(2f * Mathf.PI * 190f * t) * 420f;
+                float fInst = Mathf.Lerp(1750f, 780f, u) + mod;
+                fmPhase += (2.0 * System.Math.PI * fInst) / sr;
+                float zap = Mathf.Sin((float)fmPhase) * gate * Mathf.Clamp01(u / 0.015f) * Mathf.Exp(-u * 6.8f) * 0.46f;
+
+                float fB = 2f * Mathf.Sin(Mathf.PI * 2900f / sr);
+                float hp = white - bpLow - 0.65f * bpBand;
+                bpBand += fB * hp;
+                bpLow += fB * bpBand;
+                float crackle = bpBand * gate * Mathf.Exp(-u * 7.8f) * 0.68f;
+                data[i] = Mathf.Clamp(zap + crackle, -0.95f, 0.95f);
+            }
             AudioClip clip = AudioClip.Create(name, n, 1, sr, false);
             clip.SetData(data, 0);
             return clip;
