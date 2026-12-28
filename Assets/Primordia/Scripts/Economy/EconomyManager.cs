@@ -107,6 +107,7 @@ namespace Primordia.Economy
         private const float AdaptiveWindowSeconds = 60.0f;
         private const float FlowWindowSeconds = 2.8f;
         private const float MaxFlowMultiplier = 2.5f;
+        public const int AllyHarvestAffinityThreshold = 200;
 
         [SerializeField] private List<UpgradeBranchDefinition> branches = new List<UpgradeBranchDefinition>();
 
@@ -214,7 +215,8 @@ namespace Primordia.Economy
         public float LeapDamage => Mathf.Lerp(180f, 460f, LeapLevelT) * SeismicAmpMultiplier;
 
         public float ExternalSpeedMultiplier { get; private set; } = 1.0f;
-        public void SetExternalSpeedMultiplier(float mult) => ExternalSpeedMultiplier = Mathf.Clamp(mult, 0.35f, 1.85f);
+        public void SetExternalSpeedMultiplier(float mult) => ExternalSpeedMultiplier = Mathf.Clamp(mult, 0.35f, 2.60f);
+        public bool HasSymbioticFoodSpeedBoost => CurrentScaleIndex >= 2 && HasKeystone("ks_sym_venom_swarm");
 
         public double GetDashUpgradeCost() => DashAbilityLevel >= MaxAbilityLevel ? 0.0 : 1.0;
         public double GetVortexUpgradeCost() => VortexAbilityLevel >= MaxAbilityLevel ? 0.0 : 1.0;
@@ -428,6 +430,15 @@ namespace Primordia.Economy
         public bool Era1Mastery100 => false;
         public bool Era2Mastery100 => false;
         public bool Era3Mastery100 => false;
+        public int Era1MaxedBranches { get; private set; }
+        public int Era2MaxedBranches { get; private set; }
+        public int Era3MaxedBranches => Mathf.Clamp(GetMaxedPassiveCountForScale(3), 0, TotalBranches);
+        public bool HasEra3FinalForm => CurrentScaleIndex >= 3 && CurrentTaxonomicStage >= 3;
+        public bool HasEra3ThirdMutation => PathwayMutationCount >= 3;
+        public bool HasAll6BranchesInAll3Eras =>
+            Era1MaxedBranches >= TotalBranches
+            && Era2MaxedBranches >= TotalBranches
+            && Era3MaxedBranches >= TotalBranches;
         private bool _secretFlightUnlocked;
         public bool ApexFlightUnlocked => _secretFlightUnlocked;
         public bool SecretFlightUnlocked => _secretFlightUnlocked;
@@ -436,16 +447,35 @@ namespace Primordia.Economy
         public float AscensionStayElapsedSeconds { get; private set; }
         public event Action<int> TechAssimilationMilestoneReached;
 
+        public void CaptureEraMaxedBranchesOnAscension(int completedEraScaleIndex)
+        {
+            int maxed = Mathf.Clamp(GetMaxedPassiveCountForScale(completedEraScaleIndex), 0, TotalBranches);
+            if (completedEraScaleIndex == 1)
+                Era1MaxedBranches = Mathf.Max(Era1MaxedBranches, maxed);
+            else if (completedEraScaleIndex == 2)
+                Era2MaxedBranches = Mathf.Max(Era2MaxedBranches, maxed);
+            GenomeUpdated?.Invoke();
+            EconomyUpdated?.Invoke();
+        }
+
+        public void SetEraMaxedBranches(int era1, int era2)
+        {
+            Era1MaxedBranches = Mathf.Clamp(era1, 0, TotalBranches);
+            Era2MaxedBranches = Mathf.Clamp(era2, 0, TotalBranches);
+            GenomeUpdated?.Invoke();
+            EconomyUpdated?.Invoke();
+        }
+
         public bool EvaluateSecretFormUnlockOnClimax()
         {
             if (_secretFlightUnlocked) return true;
-            if (!HasAllThreePathwayMutations) return false;
+            if (!HasAll6BranchesInAll3Eras) return false;
             return UnlockApexFlightInternal(deferEvent: false);
         }
 
         public bool TryUnlockSecretFormLiveAfterClimax(bool deferCelebrationEvent = false)
         {
-            if (!Era3ClimaxSeen || _secretFlightUnlocked || !HasAllThreePathwayMutations)
+            if (!Era3ClimaxSeen || _secretFlightUnlocked || !HasAll6BranchesInAll3Eras)
                 return false;
             return UnlockApexFlightInternal(deferEvent: deferCelebrationEvent);
         }
@@ -460,7 +490,7 @@ namespace Primordia.Economy
         public void UnlockApexFlightFromEra3Climax(bool forceDev = false)
         {
             if (_secretFlightUnlocked) return;
-            if (!forceDev && !HasAllThreePathwayMutations) return;
+            if (!forceDev && !HasAll6BranchesInAll3Eras) return;
             UnlockApexFlightInternal(deferEvent: false);
         }
 
@@ -515,7 +545,7 @@ namespace Primordia.Economy
         public int EraBiomechSkillsMastered =>
             (GetLevel(UpgradeBranchId.Resistance) >= MaxPassiveBranchLevel ? 1 : 0) +
             (GetLevel(UpgradeBranchId.Chemotaxis) >= MaxPassiveBranchLevel ? 1 : 0);
-        public int EraAllyHarvestProgress => _eraAllyAffinityGranted >= 2 ? 30 : (_allyHarvestCounter % 30);
+        public int EraAllyHarvestProgress => _eraAllyAffinityGranted >= 2 ? AllyHarvestAffinityThreshold : (_allyHarvestCounter % AllyHarvestAffinityThreshold);
         public int EraPredatorHuntProgress => _eraPredatorAffinityGranted >= 2 ? 3 : (_predatorHuntCounter % 3);
         public int EraMicroplasticProgress => _eraMicroplasticAffinityGranted >= 2 ? 4 : (_eraMicroplasticCounter % 4);
         public int EraAllyAffinityGranted => _eraAllyAffinityGranted;
@@ -523,7 +553,7 @@ namespace Primordia.Economy
         public int EraMicroplasticAffinityGranted => _eraMicroplasticAffinityGranted;
         public int Era3RadShardProgress => TechAssimilationPoints % 5;
         public bool CanOpenEra3FinalBifurcation =>
-            CurrentScaleIndex >= 3 && EraLevel >= AscensionTargetLevel && _unlockedKeystones.Count < 3 && HasAvailableKeystoneChoices(3);
+            CurrentScaleIndex >= 3 && EraLevel >= AscensionTargetLevel && PathwayMutationCount < 3 && HasAvailableKeystoneChoices(3);
 
         public void AddTechAssimilation(int delta = 1)
         {
@@ -1710,10 +1740,10 @@ namespace Primordia.Economy
                 if (CurrentScaleIndex <= 2 && SymbioticColonyLevel >= 1)
                 {
                     _allyHarvestCounter++;
-                    if (_allyHarvestCounter % 30 == 0 && _eraAllyAffinityGranted < 2)
+                    if (_allyHarvestCounter % AllyHarvestAffinityThreshold == 0 && _eraAllyAffinityGranted < 2)
                     {
                         _eraAllyAffinityGranted++;
-                        AddBranchAffinity(EvolutionBranch.Symbiotic, 1, LocalizationManager.Format("toast.affinity.allies", 30, 30));
+                        AddBranchAffinity(EvolutionBranch.Symbiotic, 1, LocalizationManager.Format("toast.affinity.allies", AllyHarvestAffinityThreshold, AllyHarvestAffinityThreshold));
                     }
                 }
             }
@@ -2065,6 +2095,11 @@ namespace Primordia.Economy
             {
                 AddBranchAffinity(UpgradeBranchDefinition.GetEvolutionPathway(id), 2,
                     LocalizationManager.Format("toast.affinity.skill_max", def.GetDisplayName(CurrentScaleIndex)));
+                if (CurrentScaleIndex >= 3)
+                {
+                    bool deferSecretToast = PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.LevelUpChoice;
+                    TryUnlockSecretFormLiveAfterClimax(deferCelebrationEvent: deferSecretToast);
+                }
                 BranchMastered?.Invoke(id, def.GetDisplayName(CurrentScaleIndex));
             }
             UpgradePurchased?.Invoke(id, next);
@@ -2123,6 +2158,11 @@ namespace Primordia.Economy
             {
                 AddBranchAffinity(UpgradeBranchDefinition.GetEvolutionPathway(id), 2,
                     LocalizationManager.Format("toast.affinity.skill_max", def.GetDisplayName(CurrentScaleIndex)));
+                if (CurrentScaleIndex >= 3)
+                {
+                    bool deferSecretToast = PrimordiaGameController.Instance != null && PrimordiaGameController.Instance.Mode == PrimordiaMode.LevelUpChoice;
+                    TryUnlockSecretFormLiveAfterClimax(deferCelebrationEvent: deferSecretToast);
+                }
                 BranchMastered?.Invoke(id, def.GetDisplayName(CurrentScaleIndex));
             }
             UpgradePurchased?.Invoke(id, next);
@@ -2750,6 +2790,8 @@ namespace Primordia.Economy
             _unlockedKeystones.Clear();
             _secretFlightUnlocked = false;
             Era3ClimaxSeen = false;
+            Era1MaxedBranches = 0;
+            Era2MaxedBranches = 0;
             _eraStates.Clear();
             GetEraState(1);
             GetEraState(2);

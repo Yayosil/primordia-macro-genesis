@@ -1988,6 +1988,23 @@ namespace Primordia.Gameplay
         public void TriggerSporeCurrentEvent() => TriggerSporeCurrentInternal(null);
         public void TriggerDetritusFallEvent() => TriggerDetritusFallInternal(null);
 
+        public Vector3 CurrentCystPosDebug => _cystPos;
+        public bool IsCystActiveDebug => _cystActive;
+        public void SpawnCystAtPosForQADebug(Vector3 worldPos)
+        {
+            ScaleRig activeRig = ScaleSpaceManager.Instance != null ? ScaleSpaceManager.Instance.ActiveRig : null;
+            ScaleConfig cfg = activeRig != null ? activeRig.Config : null;
+            TriggerNutrientCystInternal(null);
+            bool isEra3 = cfg != null && cfg.scaleIndex >= 3;
+            float baseH = cfg != null ? cfg.playPlaneHeight : 0.35f;
+            _cystPos = isEra3
+                ? new Vector3(worldPos.x, baseH + TerrainRelief.SampleHeight(worldPos.x, worldPos.z), worldPos.z)
+                : new Vector3(worldPos.x, baseH + 0.55f, worldPos.z);
+            _cystDrainTimer = 0f;
+            if (_cystGo != null)
+                _cystGo.transform.position = _cystPos;
+        }
+
         public bool TryTriggerEventWithCooldown(EcosystemEventType type)
         {
             if (IsGlobalEventCooldownActive) return false;
@@ -2311,7 +2328,14 @@ namespace Primordia.Gameplay
 
                 ShockwavePulseEffect.Instance?.SpawnPulse(_cystPos, 8.5f);
                 PrimordiaAudio.Instance?.PlayCystBurst();
-                ResourceNodeManager.Instance?.SpawnBurstNodesAround(_cystPos, 20, minTier: 2, maxTier: 3, spreadRadius: 6.0f);
+                EconomyManager eco = EconomyManager.Instance;
+                if (eco != null)
+                {
+                    double cystMult = _cystIsEra3 ? 4.5 : 3.5;
+                    double gained = eco.CollectResource(3, _cystPos, collectedByPlayer: true, extraMultiplier: cystMult, isColossalSource: true);
+                    ResourceNodeManager.Instance?.EmitExternalResourcePopup(gained, _cystPos + Vector3.up * 0.85f, 3);
+                }
+                ResourceNodeManager.Instance?.SpawnBurstNodesAround(_cystPos, 20, minTier: 2, maxTier: 3, spreadRadius: 5.5f, allowNearPlayer: true);
             }
         }
 

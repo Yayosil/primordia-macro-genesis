@@ -432,7 +432,7 @@ namespace Primordia.UI
             if (eco != null)
             {
                 if (!eco.SecretFlightUnlocked)
-                    eco.UnlockApexFlightFromEra3Climax();
+                    eco.UnlockApexFlightFromEra3Climax(forceDev: true);
                 eco.SetDevEraStageAndLevel(3, 17);
             }
             if (p != null)

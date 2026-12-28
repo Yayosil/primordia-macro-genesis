@@ -343,6 +343,13 @@ namespace Primordia.Core
             string titleKey = $"spotlight.{def.Id}.title";
             string whatKey = $"spotlight.{def.Id}.what";
             string todoKey = $"spotlight.{def.Id}.todo";
+            if (def.Id == "Leviathan_Era2")
+            {
+                Primordia.Economy.EvolutionBranch e2Br = PlayerOrganismController.ResolveEra2SpacePathway(Primordia.Economy.EconomyManager.Instance);
+                string suf = e2Br == Primordia.Economy.EvolutionBranch.Seismic ? "sei" : (e2Br == Primordia.Economy.EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                string brTodoKey = $"{todoKey}_{suf}";
+                if (LocalizationManager.HasKey(brTodoKey)) todoKey = brTodoKey;
+            }
             if (scale >= 3)
             {
                 if (LocalizationManager.HasKey($"{titleKey}_e3")) titleKey += "_e3";

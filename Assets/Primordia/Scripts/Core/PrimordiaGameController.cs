@@ -180,16 +180,11 @@ namespace Primordia.Core
                 EconomyManager.Instance?.SetEraPlayTimes(save.era1PlayTimeSeconds, save.era2PlayTimeSeconds, save.era3PlayTimeSeconds);
                 EconomyManager.Instance?.SetHighestScaleReached(save.highestScaleReached);
                 EconomyManager.Instance?.SetEraMutationIds(save.eraMutationIds);
+                EconomyManager.Instance?.SetEraMaxedBranches(save.era1MaxedBranches, save.era2MaxedBranches);
                 HasPendingKeystoneChoice = false;
                 _pendingAscensionAfterKeystone = false;
                 EcosystemEventManager.Instance?.RestoreMutagenicStep(save.mutagenicPityStep);
                 PredatorManager.Instance?.RestoreRunStats(save.totalPredatorsDevoured, save.totalLeviathansDefeated, save.era3ColossiDefeated, save.era3PredatorsSlain);
-                if (PrimordiaAudio.Instance != null)
-                {
-                    PrimordiaAudio.Instance.SetAmbientVolume(save.ambientVolume);
-                    PrimordiaAudio.Instance.SetSfxVolume(save.sfxVolume);
-                    PrimordiaAudio.Instance.SetMuted(save.isMuted);
-                }
             }
 
             if (EconomyManager.Instance != null)
@@ -254,6 +249,7 @@ namespace Primordia.Core
             if (TutorialDirector.Instance != null && TutorialDirector.Instance.ShouldRunTutorial)
                 TutorialDirector.Instance.PrepareIsolatedArenaOnStart();
             GraphicsSettingsManager.Instance?.ApplyAllToSceneControllers();
+            UI.PrimordiaHUD.Instance?.SyncAudioControlsFromSettings();
         }
 
         private void OnScaleChangedForAbilityModal(int newScaleIndex)
@@ -520,6 +516,8 @@ namespace Primordia.Core
             EconomyManager.Instance?.FlushPendingSecretFlightCelebration();
             if (shouldAscend)
                 ExecuteAscensionToNextScale();
+            else
+                CheckTriggerEra3Climax();
         }
 
         public void OpenMutagenicChoiceModal()
@@ -583,31 +581,36 @@ namespace Primordia.Core
 
         public void EvaluateEra3ClimaxNowForQA() => CheckTriggerEra3Climax();
 
+        public bool IsEra3PathwayGoalMet(EconomyManager eco)
+        {
+            if (eco == null || eco.CurrentScaleIndex < 3) return false;
+            EvolutionBranch path = PlayerOrganismController.ResolveEra3Pathway(eco);
+            if (path == EvolutionBranch.Seismic)
+            {
+                PredatorManager pm = PredatorManager.Instance;
+                return pm != null && pm.Era3ColossiDefeated >= 1 && pm.Era3PredatorsSlain >= 10;
+            }
+            if (path == EvolutionBranch.Symbiotic)
+            {
+                Scale3MycorrhizalRig rig = Scale3MycorrhizalRig.Instance;
+                return rig != null && rig.TotalMotherNodes > 0 && rig.AwakeMotherNodeCount >= rig.TotalMotherNodes;
+            }
+            if (path == EvolutionBranch.TechRadioactive)
+            {
+                Scale3ChunkManager cm = Scale3ChunkManager.Instance;
+                return cm != null && cm.AssimilatedRuinCount >= Scale3ChunkManager.TargetAssimilatedRuins;
+            }
+            return false;
+        }
+
         private void CheckTriggerEra3Climax()
         {
             if (Mode != PrimordiaMode.Playing) return;
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null || eco.CurrentScaleIndex < 3 || eco.Era3ClimaxSeen) return;
 
-            EvolutionBranch path = PlayerOrganismController.ResolveEra3Pathway(eco);
-            if (path == EvolutionBranch.Seismic)
-            {
-                PredatorManager pm = PredatorManager.Instance;
-                if (pm != null && pm.Era3ColossiDefeated >= 1 && pm.Era3PredatorsSlain >= 10)
-                    BeginEra3Climax();
-            }
-            else if (path == EvolutionBranch.Symbiotic)
-            {
-                Scale3MycorrhizalRig rig = Scale3MycorrhizalRig.Instance;
-                if (rig != null && rig.TotalMotherNodes > 0 && rig.AwakeMotherNodeCount >= rig.TotalMotherNodes)
-                    BeginEra3Climax();
-            }
-            else if (path == EvolutionBranch.TechRadioactive)
-            {
-                Scale3ChunkManager cm = Scale3ChunkManager.Instance;
-                if (cm != null && cm.AssimilatedRuinCount >= Scale3ChunkManager.TargetAssimilatedRuins)
-                    BeginEra3Climax();
-            }
+            if (IsEra3PathwayGoalMet(eco) && eco.HasEra3FinalForm && eco.HasEra3ThirdMutation)
+                BeginEra3Climax();
         }
 
         public void BeginEra3Climax(bool force = false)
@@ -701,6 +704,8 @@ namespace Primordia.Core
             Mode = PrimordiaMode.Playing;
             Time.timeScale = 1f;
             ModeChanged?.Invoke(Mode);
+            EconomyManager.Instance?.FlushPendingSecretFlightCelebration();
+            CheckTriggerEra3Climax();
         }
 
         private void Update()
@@ -1005,6 +1010,7 @@ namespace Primordia.Core
         {
             EconomyManager eco = EconomyManager.Instance;
             if (eco == null || ScaleSpaceManager.Instance == null || !eco.CanAscendNextEra) return;
+            eco.CaptureEraMaxedBranchesOnAscension(eco.CurrentScaleIndex);
             eco.ConsumeAscensionCost();
             ScaleSpaceManager.Instance.AdvanceToNextScale();
             SaveSystem.Instance?.SaveNow();

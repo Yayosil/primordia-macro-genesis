@@ -111,7 +111,7 @@ namespace Primordia.Core
                 StageIndex = 2,
                 Header = "NUEVA EVOLUCIÓN",
                 SpeciesName = "NUDIBRANQUIO ABISAL",
-                BenefitSummary = "Devora depredadores. En Era II solo la Vía Depredadora hiere al Coloso Eurípterido.",
+                BenefitSummary = "Mayor alcance y presencia en la zona abisal.",
                 AccentColor = PrimordiaPalette.S2AlgaeBio,
                 FocusDistance = 10.8f,
                 IsApex = false
@@ -231,6 +231,14 @@ namespace Primordia.Core
 
             if (Catalog.TryGetValue(key, out EvolutionShowcaseDefinition def))
             {
+                string benefitKey = $"{locPrefix}.benefit";
+                if (s == 2 && f == 3)
+                {
+                    EvolutionBranch e2Br = PlayerOrganismController.ResolveEra2SpacePathway(EconomyManager.Instance);
+                    string suf = e2Br == EvolutionBranch.Seismic ? "sei" : (e2Br == EvolutionBranch.TechRadioactive ? "bio" : "sym");
+                    string brKey = $"{benefitKey}_{suf}";
+                    if (LocalizationManager.HasKey(brKey)) benefitKey = brKey;
+                }
                 return new EvolutionShowcaseDefinition
                 {
                     Key = def.Key,
@@ -238,7 +246,7 @@ namespace Primordia.Core
                     StageIndex = def.StageIndex,
                     Header = header,
                     SpeciesName = LocalizationManager.GetOrFallback($"{locPrefix}.species", def.SpeciesName),
-                    BenefitSummary = LocalizationManager.GetOrFallback($"{locPrefix}.benefit", def.BenefitSummary),
+                    BenefitSummary = LocalizationManager.GetOrFallback(benefitKey, def.BenefitSummary),
                     AccentColor = def.AccentColor,
                     FocusDistance = def.FocusDistance,
                     IsApex = def.IsApex

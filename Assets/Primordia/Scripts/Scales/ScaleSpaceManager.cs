@@ -138,7 +138,8 @@ namespace Primordia.Scales
             if (_isTransitioning) return;
             int nextScale = Mathf.Clamp(_activeScaleIndex + 1, 2, MaxRegisteredScaleIndex);
             if (nextScale == _activeScaleIndex) return;
-            // Evaluar y registrar el Sello de Maestría 100% justo antes de transicionar
+            // Evaluar y registrar ramas maximizadas (0..6) antes de transicionar
+            EconomyManager.Instance?.CaptureEraMaxedBranchesOnAscension(_activeScaleIndex);
             EconomyManager.Instance?.EvaluateAndRecordMasterySealForScale(_activeScaleIndex);
             TransitionToScale(nextScale);
         }

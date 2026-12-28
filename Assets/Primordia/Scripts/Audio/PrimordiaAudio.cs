@@ -180,9 +180,15 @@ namespace Primordia.Audio
             float muteFactor = _muted ? 0f : 1f;
             AudioListener.volume = masterVolume * muteFactor;
             if (_ambientSource != null)
+            {
+                _ambientSource.mute = _muted;
                 _ambientSource.volume = 0.26f * ambientVolume * muteFactor;
+            }
             if (_sfxSource != null)
+            {
+                _sfxSource.mute = _muted;
                 _sfxSource.volume = 0.85f * sfxVolume * muteFactor;
+            }
         }
 
         private void SetupSources()

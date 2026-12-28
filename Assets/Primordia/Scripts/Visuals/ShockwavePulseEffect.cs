@@ -655,6 +655,96 @@ namespace Primordia.Visuals
             }
         }
 
+        public void SpawnElectromagneticLandingWave(Vector3 worldPos, float radius = 9.0f)
+        {
+            Color acid = PrimordiaPalette.Hex("#6BFF38");
+            Color neon = PrimordiaPalette.Hex("#38E8FF");
+            SpawnPathwayAbilityRing(worldPos, radius, acid, 0.48f, inwardEaseIn: false, delay: 0f, yOffset: 0.14f);
+            SpawnPathwayAbilityRing(worldPos, radius * 0.82f, neon, 0.38f, inwardEaseIn: false, delay: 0.05f, yOffset: 0.20f);
+            if (_burstParticles == null) return;
+            for (int i = 0; i < 24; i++)
+            {
+                float ang = (i / 24f) * Mathf.PI * 2f + Random.Range(-0.12f, 0.12f);
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Color col = (i % 2 == 0) ? neon : acid;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.22f + dir * 0.55f,
+                    velocity = dir * Random.Range(3.2f, 7.2f) + Vector3.up * Random.Range(0.8f, 2.8f),
+                    startSize = Random.Range(0.14f, 0.26f),
+                    startLifetime = Random.Range(0.28f, 0.48f),
+                    startColor = new Color(col.r, col.g, col.b, 0.92f)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
+        public void SpawnWorkerCallPulse(Vector3 worldPos, float radius = 6.0f)
+        {
+            Color cyan = PrimordiaPalette.Hex("#1FE0D4");
+            SpawnPathwayAbilityRing(worldPos, radius, cyan, 0.55f, inwardEaseIn: false, delay: 0f, yOffset: 0.10f);
+            if (_burstParticles == null) return;
+            for (int i = 0; i < 8; i++)
+            {
+                float ang = (i / 8f) * Mathf.PI * 2f;
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.16f + dir * 0.45f,
+                    velocity = dir * Random.Range(1.8f, 3.6f) + Vector3.up * Random.Range(0.4f, 1.1f),
+                    startSize = Random.Range(0.10f, 0.18f),
+                    startLifetime = Random.Range(0.32f, 0.55f),
+                    startColor = new Color(cyan.r, cyan.g, cyan.b, 0.78f)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
+        public void SpawnWebTearBurst(Vector3 worldPos)
+        {
+            if (_burstParticles == null) return;
+            Color silkLight = PrimordiaPalette.Hex("#F1F5F9");
+            Color silkMid = PrimordiaPalette.Hex("#CBD5E1");
+            for (int i = 0; i < 18; i++)
+            {
+                float ang = (i / 18f) * Mathf.PI * 2f + Random.Range(-0.2f, 0.2f);
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Color col = (i % 2 == 0) ? silkLight : silkMid;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.25f + dir * Random.Range(0.15f, 0.75f),
+                    velocity = dir * Random.Range(2.4f, 5.8f) + Vector3.up * Random.Range(0.6f, 2.2f),
+                    startSize = Random.Range(0.12f, 0.24f),
+                    startLifetime = Random.Range(0.28f, 0.52f),
+                    startColor = new Color(col.r, col.g, col.b, 0.88f)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
+        public void SpawnIonizedBrushSparks(Vector3 worldPos, int count = 6)
+        {
+            if (_burstParticles == null) return;
+            Color neon = PrimordiaPalette.Hex("#38E8FF");
+            Color ice = PrimordiaPalette.Hex("#A5F3FC");
+            int n = Mathf.Clamp(count, 1, 16);
+            for (int i = 0; i < n; i++)
+            {
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Color col = (i % 2 == 0) ? neon : ice;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = worldPos + Vector3.up * 0.25f + dir * Random.Range(0.08f, 0.35f),
+                    velocity = dir * Random.Range(1.6f, 4.2f) + Vector3.up * Random.Range(0.7f, 2.4f),
+                    startSize = Random.Range(0.10f, 0.20f),
+                    startLifetime = Random.Range(0.22f, 0.38f),
+                    startColor = new Color(col.r, col.g, col.b, 0.92f)
+                };
+                _burstParticles.Emit(ep, 1);
+            }
+        }
+
         private ActivePathwayRing AcquirePathwayRing()
         {
             for (int i = 0; i < _pathwayRingPool.Count; i++)

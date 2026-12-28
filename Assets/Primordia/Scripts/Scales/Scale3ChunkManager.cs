@@ -40,9 +40,10 @@ namespace Primordia.Scales
         public const float PlayableHalfExtent = 160f;
         public const float WorldSoftBorder = 144f;
         public const float WorldHalfExtent = 160f;
-        public const float RuinCoreRadius = 11.0f;
-        public const float RuinAcidSoilRadius = 19.5f;
-        public const float BiomechRuinScaleMultiplier = 1.4f;
+        public const float RuinCoreRadius = 15.2f;
+        public const float RuinAcidSoilRadius = 26.8f;
+        public const float BiomechRuinScaleMultiplier = 1.25f;
+        public const float SolarPanelScaleMultiplier = 3.0f;
         public const int TargetAssimilatedRuins = 3;
         public const int ShardsRequiredPerRuin = 8;
         public const float PurifiedInfluenceRadius = 52.0f;
@@ -115,7 +116,8 @@ namespace Primordia.Scales
             MicroRock = 9,
             MicroTwig = 10,
             FernCluster = 11,
-            CreepingRoot = 12
+            CreepingRoot = 12,
+            TrampolineMushroom = 13
         }
 
         private sealed class PooledItem
@@ -143,6 +145,7 @@ namespace Primordia.Scales
             public GameObject ruinBeaconGo;
             public Vector3 baseScale;
             public Vector2 worldXZ;
+            public float bounceAnimTimer;
             public bool hasObsA;
             public Vector3 obsA;
             public bool hasObsB;
@@ -155,12 +158,61 @@ namespace Primordia.Scales
             public Scale3MycorrhizalRig.GiantMushroomCapData capData;
         }
 
+        private enum MicroFaunaReactState
+        {
+            Idle = 0,
+            Curious = 1,
+            Flee = 2,
+            ZapDart = 3
+        }
+
+        private sealed class MicroFaunaActor
+        {
+            public GameObject go;
+            public Transform tf;
+            public MeshRenderer mr;
+            public Vector3 pos;
+            public Vector3 vel;
+            public float flutterPhase;
+            public float stateTimer;
+            public float orbitAngle;
+            public float sparkCooldown;
+            public MicroFaunaReactState reactState;
+        }
+
+        private const int MicroFaunaPoolSize = 14;
+        private readonly List<MicroFaunaActor> _microFauna = new List<MicroFaunaActor>(MicroFaunaPoolSize);
+        private Transform _microFaunaRoot;
+        private Mesh _microFaunaMesh;
+        private Material _microFaunaMat;
+        private MaterialPropertyBlock _microFaunaMpb;
+        private float _microFaunaNutrientCooldown;
+        public int ActiveMicroFaunaCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _microFauna.Count; i++)
+                    if (_microFauna[i].go != null && _microFauna[i].go.activeSelf) c++;
+                return c;
+            }
+        }
+        public int MicroFaunaSymCuriousCountDebug { get; private set; }
+        public int MicroFaunaPredFleeCountDebug { get; private set; }
+        public int MicroFaunaBioSparkCountDebug { get; private set; }
+        public void ResetMicroFaunaDebugCounters()
+        {
+            MicroFaunaSymCuriousCountDebug = 0;
+            MicroFaunaPredFleeCountDebug = 0;
+            MicroFaunaBioSparkCountDebug = 0;
+        }
+
         private Scale3MycorrhizalRig _rig;
         private Transform _poolRoot;
         private bool _initialized;
         private Vector2Int _currentChunk = new Vector2Int(999, 999);
         private readonly HashSet<Vector2Int> _activeChunks = new HashSet<Vector2Int>();
-        private readonly List<PooledItem>[] _pools = new List<PooledItem>[13];
+        private readonly List<PooledItem>[] _pools = new List<PooledItem>[14];
         private readonly List<Vector3> _activeObstacles = new List<Vector3>(128);
         private readonly List<ScaleRig.OrientedBoxObstacle> _activeObbObstacles = new List<ScaleRig.OrientedBoxObstacle>(32);
         private readonly List<Scale3MycorrhizalRig.GiantMushroomCapData> _activeCaps = new List<Scale3MycorrhizalRig.GiantMushroomCapData>(32);
@@ -230,6 +282,9 @@ namespace Primordia.Scales
             if (_hazeTex != null) Destroy(_hazeTex);
             if (_fernClusterMat != null) Destroy(_fernClusterMat);
             if (_fernClusterMesh != null) Destroy(_fernClusterMesh);
+            if (_microFaunaMesh != null) Destroy(_microFaunaMesh);
+            if (_microFaunaMat != null) Destroy(_microFaunaMat);
+            if (_microFaunaRoot != null) Destroy(_microFaunaRoot.gameObject);
             if (Instance == this)
                 Instance = null;
         }
@@ -319,6 +374,8 @@ namespace Primordia.Scales
             Era3AssetRegistry reg = Era3AssetRegistry.Load();
             EnsureRuinMaterials();
             BuildPools(reg);
+            BuildTrampolinePool(reg);
+            BuildMicroFaunaPool();
 
             // Actualizar zonas radiactivas globales para el shader MycelialTerrain
             RefreshRuinZoneVisualsForPathway(force: true);
@@ -1036,22 +1093,22 @@ namespace Primordia.Scales
             main.loop = true;
             main.playOnAwake = true;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 14;
+            main.maxParticles = 32;
             main.startLifetime = new ParticleSystem.MinMaxCurve(2.2f, 3.8f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.65f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 1.05f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.55f, 1.25f);
             main.startColor = new ParticleSystem.MinMaxGradient(
                 new Color(0.42f, 1.00f, 0.22f, 0.48f),
                 new Color(0.92f, 0.56f, 0.16f, 0.38f));
 
             var em = ps.emission;
             em.enabled = true;
-            em.rateOverTime = 4.5f;
+            em.rateOverTime = 5.5f;
 
             var shape = ps.shape;
             shape.enabled = true;
             shape.shapeType = ParticleSystemShapeType.Circle;
-            shape.radius = 3.2f;
+            shape.radius = 8.5f;
             shape.radiusThickness = 0.35f;
             shape.rotation = new Vector3(-90f, 0f, 0f);
 
@@ -1213,9 +1270,9 @@ namespace Primordia.Scales
 
                     if (!isPbr)
                     {
-                        ruin.tf.localScale = Vector3.one;
+                        ruin.tf.localScale = Vector3.one * (slot == 1 ? SolarPanelScaleMultiplier : 1.0f);
                         ruin.hasObsA = true;
-                        ruin.obsA = new Vector3(center.x, center.z, 2.4f);
+                        ruin.obsA = new Vector3(center.x, center.z, slot == 1 ? 3.2f : 2.4f);
                     }
                     else if (slot == 0) // BatteryCell COLOSAL: altura ~12.2m, colisión estrictamente en el tambor metálico central (4.60-5.05m)
                     {
@@ -1226,11 +1283,12 @@ namespace Primordia.Scales
                         ruin.hasObsA = true;
                         ruin.obsA = new Vector3(center.x, center.z, colR);
                     }
-                    else if (slot == 1) // SolarPanel COLOSAL: ancho ~20.0m, alto ~10-11.5m; 2 patas traseras estrechas -> área bajo el panel navegable
+                    else if (slot == 1) // SolarPanel 3.0x COLOSAL: ancho ~60m, pilares asentados en pendientes, area bajo el panel navegable
                     {
-                        float sc = 20.0f / Mathf.Max(0.25f, ruin.unitLen);
-                        float hScaled = ruin.unitH * sc;
-                        if (hScaled > 11.50f) sc *= (11.50f / hScaled);
+                        float baseSc = 20.0f / Mathf.Max(0.25f, ruin.unitLen);
+                        float baseH = ruin.unitH * baseSc;
+                        if (baseH > 11.50f) baseSc *= (11.50f / baseH);
+                        float sc = baseSc * SolarPanelScaleMultiplier;
                         ruin.tf.localScale = Vector3.one * sc;
                         float worldWidth = ruin.unitLen * sc;
                         float worldDepth = ruin.unitShort * sc;
@@ -1240,11 +1298,17 @@ namespace Primordia.Scales
                         Vector2 dAxis = new Vector2(depthAxis3.x, depthAxis3.z).normalized;
                         Vector2 legOffset = wAxis * (worldWidth * 0.35f);
                         Vector2 backOffset = -dAxis * (worldDepth * 0.16f);
-                        float legR = Mathf.Clamp(worldWidth * 0.072f, 1.10f, 1.60f);
+                        Vector2 pA = new Vector2(center.x - legOffset.x + backOffset.x, center.z - legOffset.y + backOffset.y);
+                        Vector2 pB = new Vector2(center.x + legOffset.x + backOffset.x, center.z + legOffset.y + backOffset.y);
+                        float minSupportH = Mathf.Min(
+                            SampleMinHeightAround(center.x, center.z, 20.0f),
+                            Mathf.Min(TerrainRelief.SampleHeight(pA.x, pA.y), TerrainRelief.SampleHeight(pB.x, pB.y)));
+                        ruin.tf.position = new Vector3(center.x, _groundBaseY + minSupportH - 0.65f, center.z);
+                        float legR = Mathf.Clamp(worldWidth * 0.048f, 2.20f, 3.80f);
                         ruin.hasObsA = true;
-                        ruin.obsA = new Vector3(center.x - legOffset.x + backOffset.x, center.z - legOffset.y + backOffset.y, legR);
+                        ruin.obsA = new Vector3(pA.x, pA.y, legR);
                         ruin.hasObsB = true;
-                        ruin.obsB = new Vector3(center.x + legOffset.x + backOffset.x, center.z + legOffset.y + backOffset.y, legR);
+                        ruin.obsB = new Vector3(pB.x, pB.y, legR);
                     }
                     else // PipeDebris COLOSAL: largo ~22.0m, alto ~4.90m (plano en XZ), 2 OBBs cruzados fieles al cuerpo de tuberías
                     {
@@ -1287,7 +1351,7 @@ namespace Primordia.Scales
                         ruin.ruinHazePs.transform.localScale = new Vector3(invSX, invSY, invSX);
                         ruin.ruinHazePs.transform.localPosition = new Vector3(0f, 0.70f * invSY, 0f);
                         var sh = ruin.ruinHazePs.shape;
-                        float baseHazeR = slot == 0 ? 5.8f : (slot == 1 ? 6.5f : 7.5f);
+                        float baseHazeR = slot == 0 ? 8.2f : (slot == 1 ? 9.2f : 10.6f);
                         sh.radius = IsBiomechActiveInEra3 ? baseHazeR * BiomechRuinScaleMultiplier : baseHazeR;
                         ruin.ruinHazePs.Play();
                     }
@@ -1376,8 +1440,10 @@ namespace Primordia.Scales
                 {
                     centerXZ = wp,
                     capTopY = gy + targetH,
-                    walkableRadius = Mathf.Clamp(targetH * 0.68f, 1.55f, 2.55f),
-                    isActive = true
+                    walkableRadius = Mathf.Clamp(targetH * 0.72f, 1.65f, 2.65f),
+                    isActive = true,
+                    isColossalCanopy = false,
+                    isTrampoline = false
                 };
                 m.go.SetActive(true);
                 SpawnPropContactFoliage(chunk, wp, stemR * 1.25f, stemR * 2.00f, 2, rng, 0.65f, 1.18f, 8f, 16f, tintMode: 0);
@@ -1527,7 +1593,16 @@ namespace Primordia.Scales
                 }
                 cm.hasObsA = true;
                 cm.obsA = new Vector3(wp.x, wp.y, stemR);
-                cm.hasCap = false; // El jugador camina libremente bajo el sombrero colosal
+                cm.hasCap = true; // Plataforma one-way: libre por debajo, aterrizable al volar con Apice [E]
+                cm.capData = new Scale3MycorrhizalRig.GiantMushroomCapData
+                {
+                    centerXZ = wp,
+                    capTopY = gy + targetH,
+                    walkableRadius = Mathf.Clamp(targetH * 0.42f, 4.2f, 6.8f),
+                    isActive = true,
+                    isColossalCanopy = true,
+                    isTrampoline = false
+                };
                 cm.go.SetActive(true);
 
                 // Raices rastreras semienterradas (75-85% hundidas) y anillo organico de vegetacion visible fuera de los contrafuertes
@@ -1552,6 +1627,71 @@ namespace Primordia.Scales
                 mr.tf.localScale = Vector3.one * (diam / mr.unitFoot);
                 mr.worldXZ = wp;
                 mr.go.SetActive(true);
+            }
+
+            // Hongo Trampolin elastico (bio-ambar/esmeralda suave)
+            if (sector != Era3SectorType.PostHumanRuins)
+            {
+                List<PooledItem> trPool = _pools[(int)PoolKind.TrampolineMushroom];
+                if (trPool != null)
+                {
+                    int poolIdx = -1;
+                    PooledItem tr = null;
+                    for (int ti = 0; ti < trPool.Count; ti++)
+                    {
+                        if (!trPool[ti].inUse) { tr = trPool[ti]; poolIdx = ti; break; }
+                    }
+                    if (tr != null)
+                    {
+                        tr.inUse = true;
+                        tr.ownerChunk = chunk;
+                        tr.hasObsA = false;
+                        tr.hasObsB = false;
+                        tr.hasObb = false;
+                        tr.hasObbB = false;
+                        tr.hasCap = false;
+                        tr.bounceAnimTimer = 0f;
+                        PoolReusesDebug++;
+                        Vector2 wp = PickOffset(sector == Era3SectorType.StarterClearing ? 9.5f : clearCenterR + 1.5f);
+                        float gy = _groundBaseY + SampleMinHeightAround(wp.x, wp.y, 0.75f) - 0.06f;
+                        float targetH = 1.60f + (float)rng.NextDouble() * 0.35f;
+                        float sc = targetH / Mathf.Max(0.25f, tr.unitH);
+                        tr.tf.position = new Vector3(wp.x, gy, wp.y);
+                        tr.tf.rotation = Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f);
+                        tr.baseScale = new Vector3(sc * 1.42f, sc * 0.72f, sc * 1.42f);
+                        tr.tf.localScale = tr.baseScale;
+                        tr.worldXZ = wp;
+                        float stemR = Mathf.Clamp(tr.unitLowerStemR * sc * 0.65f, 0.36f, 0.54f);
+                        tr.hasObsA = true;
+                        tr.obsA = new Vector3(wp.x, wp.y, stemR);
+                        tr.hasCap = true;
+                        tr.capData = new Scale3MycorrhizalRig.GiantMushroomCapData
+                        {
+                            centerXZ = wp,
+                            capTopY = gy + targetH * 0.72f,
+                            walkableRadius = Mathf.Clamp(targetH * 1.05f, 1.95f, 2.55f),
+                            isActive = true,
+                            isColossalCanopy = false,
+                            isTrampoline = true,
+                            poolItemIndex = poolIdx
+                        };
+                        if (_propMpb == null) _propMpb = new MaterialPropertyBlock();
+                        _propMpb.Clear();
+                        _propMpb.SetColor("_BaseColor", PrimordiaPalette.Hex("#D9B84A"));
+                        if (tr.renderers != null)
+                        {
+                            for (int r = 0; r < tr.renderers.Length; r++)
+                            {
+                                MeshRenderer tmr = tr.renderers[r];
+                                if (tmr == null) continue;
+                                if (tmr.sharedMaterial != null && tmr.sharedMaterial.HasProperty("_EmissionColor"))
+                                    _propMpb.SetColor("_EmissionColor", PrimordiaPalette.Hex("#38D98A") * 0.65f);
+                                tmr.SetPropertyBlock(_propMpb);
+                            }
+                        }
+                        tr.go.SetActive(true);
+                    }
+                }
             }
 
             for (int i = 0; i < microTwigCount; i++)
@@ -1918,7 +2058,7 @@ namespace Primordia.Scales
             float boost = Mathf.Lerp(1.0f, 1.32f, ratio);
             for (int p = 0; p < _pools.Length; p++)
             {
-                if ((p >= 5 && p <= 7) || p == (int)PoolKind.FernCluster || p == (int)PoolKind.CreepingRoot) continue; // No sobrescribir MPB de ruinas, helechos ni raices rastreras
+                if ((p >= 5 && p <= 7) || p == (int)PoolKind.FernCluster || p == (int)PoolKind.CreepingRoot || p == (int)PoolKind.TrampolineMushroom) continue; // No sobrescribir MPB de ruinas, helechos, raices ni trampolines
                 List<PooledItem> list = _pools[p];
                 for (int i = 0; i < list.Count; i++)
                 {
@@ -1955,7 +2095,7 @@ namespace Primordia.Scales
                 PoolKind kind = slot switch { 0 => PoolKind.RuinBattery, 1 => PoolKind.RuinSolar, _ => PoolKind.RuinPipe };
                 List<PooledItem> list = _pools[(int)kind];
                 if (list == null) continue;
-                float baseHazeR = slot == 0 ? 5.8f : (slot == 1 ? 6.5f : 7.5f);
+                float baseHazeR = slot == 0 ? 8.2f : (slot == 1 ? 9.2f : 10.6f);
                 for (int i = 0; i < list.Count; i++)
                 {
                     if (list[i].ruinHazePs == null) continue;
@@ -2062,6 +2202,56 @@ namespace Primordia.Scales
             return ruinIdx >= 0;
         }
 
+        public bool TryGetNearestRadioactiveZoneInfo(
+            Vector3 worldPos,
+            Vector3 moveDir,
+            out Vector3 nearestCenter,
+            out float distToCenter,
+            out float effectiveAcidRadius,
+            out float effectiveCoreRadius,
+            out bool isNearPerimeter,
+            out bool isHeadingToward)
+        {
+            nearestCenter = Vector3.zero;
+            distToCenter = float.MaxValue;
+            effectiveAcidRadius = EffectiveRuinAcidSoilRadius;
+            effectiveCoreRadius = EffectiveRuinCoreRadius;
+            isNearPerimeter = false;
+            isHeadingToward = false;
+
+            bool found = false;
+            for (int i = 0; i < RuinChunks.Length; i++)
+            {
+                Vector3 rp = ChunkCenterWorld(RuinChunks[i], _groundBaseY);
+                float dx = rp.x - worldPos.x;
+                float dz = rp.z - worldPos.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < distToCenter * distToCenter)
+                {
+                    distToCenter = Mathf.Sqrt(dSq);
+                    nearestCenter = rp;
+                    found = true;
+                }
+            }
+            if (!found) return false;
+
+            isNearPerimeter = distToCenter <= effectiveAcidRadius + 14.0f;
+            float distFromEdge = Mathf.Max(0f, distToCenter - effectiveAcidRadius);
+            if (moveDir.sqrMagnitude > 0.04f && distFromEdge <= 40.0f)
+            {
+                float toX = nearestCenter.x - worldPos.x;
+                float toZ = nearestCenter.z - worldPos.z;
+                float toLen = Mathf.Sqrt(toX * toX + toZ * toZ);
+                float mLen = Mathf.Sqrt(moveDir.x * moveDir.x + moveDir.z * moveDir.z);
+                if (toLen > 0.001f && mLen > 0.001f)
+                {
+                    float dot = (moveDir.x * toX + moveDir.z * toZ) / (mLen * toLen);
+                    isHeadingToward = dot >= 0.65f;
+                }
+            }
+            return true;
+        }
+
         public bool IsInRadioactiveCore(Vector3 worldPos, out float intensity01)
             => IsInRadioactiveCore(worldPos, out intensity01, out _, out _);
 
@@ -2120,6 +2310,7 @@ namespace Primordia.Scales
                 _ => PoolKind.RuinPipe
             };
             List<PooledItem> list = _pools[(int)kind];
+            if (slot == 1) return 6.2f; // SolarPanel 3x: fragmentos accesibles bajo el panel y cerca de pilares
             for (int i = 0; i < list.Count; i++)
             {
                 PooledItem item = list[i];
@@ -2209,6 +2400,356 @@ namespace Primordia.Scales
                 }
             }
             return found;
+        }
+
+        private void BuildTrampolinePool(Era3AssetRegistry reg)
+        {
+            if (_pools[(int)PoolKind.TrampolineMushroom] == null)
+                _pools[(int)PoolKind.TrampolineMushroom] = new List<PooledItem>(18);
+
+            GameObject srcPrefab = reg != null ? reg.propGiantMushroom : null;
+            Bounds b = srcPrefab != null ? MeasureLocalBounds(srcPrefab) : new Bounds(new Vector3(0f, 0.5f, 0f), new Vector3(1.4f, 1.0f, 1.4f));
+            float lowerStemR = srcPrefab != null ? MeasureLowerStemRadiusNormalized(srcPrefab, 0.28f) : 0.22f;
+
+            for (int i = 0; i < 18; i++)
+            {
+                GameObject go;
+                if (srcPrefab != null)
+                {
+                    go = Instantiate(srcPrefab, _poolRoot);
+                    go.name = $"Pool_TrampolineMushroom_{i}";
+                    SetShadows(go, false);
+                    EnsureMaterialsInstancing(go);
+                    Collider[] cols = go.GetComponentsInChildren<Collider>(true);
+                    for (int c = 0; c < cols.Length; c++) if (cols[c] != null) Destroy(cols[c]);
+                }
+                else
+                {
+                    go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    go.name = $"Pool_TrampolineMushroom_{i}";
+                    go.transform.SetParent(_poolRoot, false);
+                    Destroy(go.GetComponent<Collider>());
+                }
+                go.SetActive(false);
+                _pools[(int)PoolKind.TrampolineMushroom].Add(new PooledItem
+                {
+                    kind = PoolKind.TrampolineMushroom,
+                    go = go,
+                    tf = go.transform,
+                    unitH = Mathf.Max(0.25f, b.size.y),
+                    unitLowerStemR = lowerStemR,
+                    renderers = go.GetComponentsInChildren<MeshRenderer>(true)
+                });
+            }
+        }
+
+        private void BuildMicroFaunaPool()
+        {
+            if (_microFaunaRoot != null) return;
+            var rootGo = new GameObject("__Era3MicroFaunaPool");
+            rootGo.transform.SetParent(_rig != null ? _rig.transform : transform, false);
+            _microFaunaRoot = rootGo.transform;
+
+            // Polilla / micro-insecto ligero de 2 alas (4 tris por ala = 8 tris)
+            _microFaunaMesh = new Mesh { name = "Mesh_MicroFaunaMoth_8tris" };
+            _microFaunaMesh.vertices = new[]
+            {
+                new Vector3(0f, 0f, 0.14f),
+                new Vector3(0f, 0f, -0.14f),
+                new Vector3(-0.22f, 0.06f, 0.10f),
+                new Vector3(-0.18f, 0.02f, -0.12f),
+                new Vector3(0.22f, 0.06f, 0.10f),
+                new Vector3(0.18f, 0.02f, -0.12f)
+            };
+            _microFaunaMesh.triangles = new[]
+            {
+                0, 2, 1, 1, 2, 3,
+                0, 1, 4, 1, 5, 4
+            };
+            _microFaunaMesh.RecalculateNormals();
+            _microFaunaMesh.RecalculateBounds();
+
+            Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            _microFaunaMat = new Material(sh) { enableInstancing = true };
+            _microFaunaMat.SetColor("_BaseColor", new Color(0.75f, 0.96f, 0.92f, 1f));
+            _microFaunaMpb = new MaterialPropertyBlock();
+
+            _microFauna.Clear();
+            for (int i = 0; i < MicroFaunaPoolSize; i++)
+            {
+                var go = new GameObject($"MicroFauna_{i}");
+                go.transform.SetParent(_microFaunaRoot, false);
+                var mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = _microFaunaMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _microFaunaMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                go.SetActive(false);
+                _microFauna.Add(new MicroFaunaActor
+                {
+                    go = go,
+                    tf = go.transform,
+                    mr = mr,
+                    flutterPhase = i * 1.17f,
+                    orbitAngle = i * (Mathf.PI * 2f / MicroFaunaPoolSize)
+                });
+            }
+        }
+
+        public void TriggerTrampolineBounceAnim(int poolItemIndex)
+        {
+            List<PooledItem> trPool = _pools[(int)PoolKind.TrampolineMushroom];
+            if (trPool == null || poolItemIndex < 0 || poolItemIndex >= trPool.Count) return;
+            trPool[poolItemIndex].bounceAnimTimer = 0.65f;
+        }
+
+        public bool IsPointBlockedByRuinPillar(Vector2 xz, float clearance)
+        {
+            for (int slot = 0; slot < 3; slot++)
+            {
+                PoolKind kind = slot switch { 0 => PoolKind.RuinBattery, 1 => PoolKind.RuinSolar, _ => PoolKind.RuinPipe };
+                List<PooledItem> list = _pools[(int)kind];
+                if (list == null) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    PooledItem item = list[i];
+                    if (!item.inUse) continue;
+                    if (item.hasObsA)
+                    {
+                        float r = item.obsA.z + clearance;
+                        float dx = xz.x - item.obsA.x;
+                        float dz = xz.y - item.obsA.y;
+                        if (dx * dx + dz * dz <= r * r) return true;
+                    }
+                    if (item.hasObsB)
+                    {
+                        float r = item.obsB.z + clearance;
+                        float dx = xz.x - item.obsB.x;
+                        float dz = xz.y - item.obsB.y;
+                        if (dx * dx + dz * dz <= r * r) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public bool IsBrushingEra3VegetationOrMushroom(Vector3 worldPos, float radius)
+        {
+            float rSq = radius * radius;
+            for (int k = 0; k < 4; k++)
+            {
+                PoolKind pk = k switch
+                {
+                    0 => PoolKind.FernCluster,
+                    1 => PoolKind.MushroomCluster,
+                    2 => PoolKind.GiantMushroom,
+                    _ => PoolKind.TrampolineMushroom
+                };
+                List<PooledItem> list = _pools[(int)pk];
+                if (list == null) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    PooledItem item = list[i];
+                    if (!item.inUse) continue;
+                    float dx = worldPos.x - item.worldXZ.x;
+                    float dz = worldPos.z - item.worldXZ.y;
+                    if (dx * dx + dz * dz <= rSq) return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TryGetActiveWalkableCapForQADebug(bool colossal, bool trampoline, out Scale3MycorrhizalRig.GiantMushroomCapData cap)
+        {
+            cap = null;
+            for (int i = 0; i < _activeCaps.Count; i++)
+            {
+                var c = _activeCaps[i];
+                if (c == null || !c.isActive) continue;
+                if (c.isColossalCanopy == colossal && c.isTrampoline == trampoline)
+                {
+                    cap = c;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TryGetActiveSolarPanelInfoDebug(out Vector3 center, out Vector3 boundsSize, out Vector3 pillarA, out Vector3 pillarB, out float appliedScale)
+        {
+            center = Vector3.zero;
+            boundsSize = Vector3.zero;
+            pillarA = Vector3.zero;
+            pillarB = Vector3.zero;
+            appliedScale = 0f;
+            List<PooledItem> list = _pools[(int)PoolKind.RuinSolar];
+            if (list == null) return false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                PooledItem item = list[i];
+                if (!item.inUse) continue;
+                center = item.tf.position;
+                pillarA = item.hasObsA ? new Vector3(item.obsA.x, _groundBaseY, item.obsA.y) : center;
+                pillarB = item.hasObsB ? new Vector3(item.obsB.x, _groundBaseY, item.obsB.y) : center;
+                appliedScale = SolarPanelScaleMultiplier;
+                if (item.renderers != null && item.renderers.Length > 0)
+                {
+                    Bounds b = item.renderers[0].bounds;
+                    for (int r = 1; r < item.renderers.Length; r++)
+                        if (item.renderers[r] != null) b.Encapsulate(item.renderers[r].bounds);
+                    boundsSize = b.size;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private void Update()
+        {
+            if (!_initialized) return;
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            // Animacion elastica de Hongos Trampolin
+            List<PooledItem> trPool = _pools[(int)PoolKind.TrampolineMushroom];
+            if (trPool != null)
+            {
+                for (int i = 0; i < trPool.Count; i++)
+                {
+                    PooledItem tr = trPool[i];
+                    if (!tr.inUse || tr.bounceAnimTimer <= 0f) continue;
+                    tr.bounceAnimTimer = Mathf.Max(0f, tr.bounceAnimTimer - dt);
+                    float elapsed = 0.65f - tr.bounceAnimTimer;
+                    float osc = Mathf.Sin(elapsed * 20f) * Mathf.Exp(-4.5f * elapsed);
+                    float sy = tr.baseScale.y * (1f - 0.36f * osc);
+                    float sxz = tr.baseScale.x * (1f + 0.24f * osc);
+                    tr.tf.localScale = new Vector3(sxz, sy, sxz);
+                    if (tr.bounceAnimTimer <= 0f)
+                        tr.tf.localScale = tr.baseScale;
+                }
+            }
+
+            // Micro-fauna ambiental reactiva (0 PointLights, 0 allocs)
+            if (_microFauna.Count == 0 || Primordia.Player.PlayerOrganismController.Instance == null) return;
+            if (_microFaunaNutrientCooldown > 0f) _microFaunaNutrientCooldown = Mathf.Max(0f, _microFaunaNutrientCooldown - dt);
+            Vector3 pPos = Primordia.Player.PlayerOrganismController.Instance.transform.position;
+            Primordia.Economy.EvolutionBranch path = Primordia.Player.PlayerOrganismController.ResolveEra3Pathway(Primordia.Economy.EconomyManager.Instance);
+            float tNow = Time.time;
+
+            for (int i = 0; i < _microFauna.Count; i++)
+            {
+                MicroFaunaActor m = _microFauna[i];
+                if (!m.go.activeSelf)
+                {
+                    float ang = (i / (float)MicroFaunaPoolSize) * Mathf.PI * 2f;
+                    float dist = 9.0f + (i % 4) * 3.8f;
+                    m.pos = new Vector3(
+                        Mathf.Clamp(pPos.x + Mathf.Cos(ang) * dist, -152f, 152f),
+                        _groundBaseY + TerrainRelief.SampleHeight(pPos.x, pPos.z) + 1.25f + (i % 3) * 0.45f,
+                        Mathf.Clamp(pPos.z + Mathf.Sin(ang) * dist, -152f, 152f));
+                    m.vel = Vector3.zero;
+                    m.reactState = MicroFaunaReactState.Idle;
+                    m.stateTimer = 0f;
+                    m.tf.position = m.pos;
+                    m.go.SetActive(true);
+                }
+
+                float dx = m.pos.x - pPos.x;
+                float dz = m.pos.z - pPos.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq > 34f * 34f)
+                {
+                    float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                    float dist = UnityEngine.Random.Range(10f, 22f);
+                    m.pos = new Vector3(
+                        Mathf.Clamp(pPos.x + Mathf.Cos(ang) * dist, -152f, 152f),
+                        _groundBaseY + TerrainRelief.SampleHeight(pPos.x, pPos.z) + 1.4f,
+                        Mathf.Clamp(pPos.z + Mathf.Sin(ang) * dist, -152f, 152f));
+                    m.reactState = MicroFaunaReactState.Idle;
+                    m.stateTimer = 0f;
+                }
+
+                if (m.sparkCooldown > 0f) m.sparkCooldown = Mathf.Max(0f, m.sparkCooldown - dt);
+
+                if (m.stateTimer > 0f)
+                {
+                    m.stateTimer -= dt;
+                    if (m.stateTimer <= 0f) m.reactState = MicroFaunaReactState.Idle;
+                }
+                else if (dSq <= 7.5f * 7.5f)
+                {
+                    if (path == Primordia.Economy.EvolutionBranch.Symbiotic)
+                    {
+                        m.reactState = MicroFaunaReactState.Curious;
+                        m.stateTimer = 4.0f;
+                        MicroFaunaSymCuriousCountDebug++;
+                        if (_microFaunaNutrientCooldown <= 0f)
+                        {
+                            _microFaunaNutrientCooldown = 14.0f;
+                            Primordia.Gameplay.ResourceNodeManager.Instance?.TrySpawnSymbioticBloomNutrient(m.pos);
+                        }
+                    }
+                    else if (path == Primordia.Economy.EvolutionBranch.Seismic)
+                    {
+                        m.reactState = MicroFaunaReactState.Flee;
+                        m.stateTimer = 2.2f;
+                        MicroFaunaPredFleeCountDebug++;
+                    }
+                    else if (path == Primordia.Economy.EvolutionBranch.TechRadioactive)
+                    {
+                        m.reactState = MicroFaunaReactState.ZapDart;
+                        m.stateTimer = 1.6f;
+                        MicroFaunaBioSparkCountDebug++;
+                        if (m.sparkCooldown <= 0f)
+                        {
+                            m.sparkCooldown = 0.35f;
+                            Primordia.Visuals.ShockwavePulseEffect.Instance?.SpawnIonizedBrushSparks(m.pos, 2);
+                        }
+                    }
+                }
+
+                Vector3 desiredVel;
+                if (m.reactState == MicroFaunaReactState.Curious)
+                {
+                    m.orbitAngle += dt * 2.4f;
+                    Vector3 goal = pPos + new Vector3(Mathf.Cos(m.orbitAngle) * 2.9f, 1.45f + Mathf.Sin(tNow * 3f + m.flutterPhase) * 0.45f, Mathf.Sin(m.orbitAngle) * 2.9f);
+                    desiredVel = (goal - m.pos) * 3.2f;
+                }
+                else if (m.reactState == MicroFaunaReactState.Flee)
+                {
+                    Vector3 away = new Vector3(dx, 0.35f, dz);
+                    if (away.sqrMagnitude < 0.01f) away = Vector3.right;
+                    desiredVel = away.normalized * 11.5f;
+                }
+                else if (m.reactState == MicroFaunaReactState.ZapDart)
+                {
+                    Vector3 away = new Vector3(dx, 0.25f, dz);
+                    if (away.sqrMagnitude < 0.01f) away = Vector3.right;
+                    away.Normalize();
+                    Vector3 side = new Vector3(-away.z, 0f, away.x) * ((i % 2 == 0) ? 1f : -1f);
+                    desiredVel = (away * 0.65f + side * 0.75f).normalized * 10.5f;
+                }
+                else
+                {
+                    float swayX = Mathf.Cos(tNow * 0.85f + m.flutterPhase) * 1.4f;
+                    float swayZ = Mathf.Sin(tNow * 1.15f + m.flutterPhase * 1.3f) * 1.4f;
+                    float targetY = _groundBaseY + TerrainRelief.SampleHeight(m.pos.x, m.pos.z) + 1.35f + Mathf.Sin(tNow * 2.1f + m.flutterPhase) * 0.35f;
+                    desiredVel = new Vector3(swayX, (targetY - m.pos.y) * 2.0f, swayZ);
+                }
+
+                m.vel = Vector3.Lerp(m.vel, desiredVel, 1f - Mathf.Exp(-5.5f * dt));
+                m.pos += m.vel * dt;
+                m.tf.position = m.pos;
+                float flap = 0.70f + 0.45f * Mathf.Sin(tNow * (m.reactState == MicroFaunaReactState.Idle ? 14f : 24f) + m.flutterPhase);
+                m.tf.localScale = new Vector3(1.1f, flap, 1.1f);
+                if (m.vel.sqrMagnitude > 0.04f)
+                {
+                    Vector3 flat = new Vector3(m.vel.x, 0f, m.vel.z);
+                    if (flat.sqrMagnitude > 0.01f)
+                        m.tf.rotation = Quaternion.LookRotation(flat.normalized, Vector3.up);
+                }
+            }
         }
 
         private static void SetShadows(GameObject go, bool cast)

@@ -29,6 +29,9 @@ namespace Primordia.Scales
             public float capTopY;
             public float walkableRadius;
             public bool isActive = true;
+            public bool isColossalCanopy;
+            public bool isTrampoline;
+            public int poolItemIndex = -1;
         }
 
         public enum Era3PropKind
@@ -161,8 +164,45 @@ namespace Primordia.Scales
         private readonly List<MeshRenderer> _motherNodeRingRenderers = new List<MeshRenderer>(8);
         private readonly List<ParticleSystem> _motherNodeSporeSystems = new List<ParticleSystem>(8);
         private readonly List<ParticleSystem> _motherNodeMistSystems = new List<ParticleSystem>(8);
+        private readonly List<ParticleSystem> _motherNodeRainSystems = new List<ParticleSystem>(8);
+        private readonly float[] _motherNodeRainBlend = new float[8];
+        private readonly float[] _motherNodeRainCooldown = new float[8];
+        private Material _motherNodeRainMat;
         private readonly List<Mesh> _motherNodeRingMeshes = new List<Mesh>(8);
         private Material _motherNodeMistMat;
+
+        public const float MotherNodeRainRadius = 15.5f;
+        public const float MotherNodeRainCooldownSeconds = 40.0f;
+        public float MaxActiveMotherNodeRainBlendDebug { get; private set; }
+        public void StartMotherNodeRainCooldown(int nodeIndex)
+        {
+            if (nodeIndex >= 0 && nodeIndex < _motherNodeRainCooldown.Length)
+                _motherNodeRainCooldown[nodeIndex] = MotherNodeRainCooldownSeconds;
+        }
+        public float GetMotherNodeRainCooldownDebug(int index)
+        {
+            if (index >= 0 && index < _motherNodeRainCooldown.Length)
+                return _motherNodeRainCooldown[index];
+            return 0f;
+        }
+        public void AdvanceMotherNodeRainCooldownForQADebug(int index, float seconds)
+        {
+            if (index >= 0 && index < _motherNodeRainCooldown.Length && seconds > 0f)
+                _motherNodeRainCooldown[index] = Mathf.Max(0f, _motherNodeRainCooldown[index] - seconds);
+        }
+        public int ActiveMotherNodeRainParticleCountDebug
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < _motherNodeRainSystems.Count; i++)
+                {
+                    if (_motherNodeRainSystems[i] != null && _motherNodeRainSystems[i].gameObject.activeInHierarchy)
+                        total += _motherNodeRainSystems[i].particleCount;
+                }
+                return total;
+            }
+        }
         private readonly Vector4[] _motherNodeShaderPositions = new Vector4[7];
         private MaterialPropertyBlock _ringMpb;
         private Transform _backdropDomeTf;
@@ -297,6 +337,29 @@ namespace Primordia.Scales
             return false;
         }
 
+        public bool TryGetWalkableCapSurfaceAt(Vector2 xz, float currentPlayerY, float stepTolerance, out GiantMushroomCapData hitCap, out int capIndex)
+        {
+            hitCap = null;
+            capIndex = -1;
+            float bestY = float.MinValue;
+            for (int i = 0; i < mushroomCaps.Count; i++)
+            {
+                GiantMushroomCapData c = mushroomCaps[i];
+                if (c == null || !c.isActive) continue;
+                if (currentPlayerY < c.capTopY - stepTolerance) continue;
+                float r = Mathf.Max(0.4f, c.walkableRadius);
+                float dx = xz.x - c.centerXZ.x;
+                float dz = xz.y - c.centerXZ.y;
+                if (dx * dx + dz * dz <= r * r && c.capTopY > bestY)
+                {
+                    bestY = c.capTopY;
+                    hitCap = c;
+                    capIndex = i;
+                }
+            }
+            return hitCap != null;
+        }
+
         public Vector3 GetMotherNodePosition(int index)
         {
             if (index < 0 || index >= motherNodes.Count) return Vector3.zero;
@@ -381,6 +444,7 @@ namespace Primordia.Scales
             if (_motherNodeRingMat != null) Destroy(_motherNodeRingMat);
             if (_motherNodeSporeMat != null) Destroy(_motherNodeSporeMat);
             if (_motherNodeMistMat != null) Destroy(_motherNodeMistMat);
+            if (_motherNodeRainMat != null) Destroy(_motherNodeRainMat);
             for (int i = 0; i < _motherNodeRingMeshes.Count; i++)
                 if (_motherNodeRingMeshes[i] != null) Destroy(_motherNodeRingMeshes[i]);
             _motherNodeRingMeshes.Clear();
@@ -551,6 +615,8 @@ namespace Primordia.Scales
                     _motherNodeSporeSystems[n].transform.position = new Vector3(np.x, np.y + 0.35f, np.z);
                 if (n < _motherNodeMistSystems.Count && _motherNodeMistSystems[n] != null)
                     _motherNodeMistSystems[n].transform.position = new Vector3(np.x, np.y + 0.45f, np.z);
+                if (n < _motherNodeRainSystems.Count && _motherNodeRainSystems[n] != null)
+                    _motherNodeRainSystems[n].transform.position = new Vector3(np.x, np.y + 8.5f, np.z);
             }
             PushMotherNodesToTerrainShader();
         }
@@ -644,6 +710,9 @@ namespace Primordia.Scales
             _motherNodeRingRenderers.Clear();
             _motherNodeSporeSystems.Clear();
             _motherNodeMistSystems.Clear();
+            _motherNodeRainSystems.Clear();
+            Array.Clear(_motherNodeRainBlend, 0, _motherNodeRainBlend.Length);
+            Array.Clear(_motherNodeRainCooldown, 0, _motherNodeRainCooldown.Length);
             EnsureMotherNodeVfxAssets();
             PbrMotherNodesCount = 0;
             if (reg.propMotherNode != null)
@@ -858,6 +927,18 @@ namespace Primordia.Scales
                         _motherNodeMistMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                         _motherNodeMistMat.renderQueue = 3012;
                     }
+                    if (_motherNodeRainMat == null)
+                    {
+                        _motherNodeRainMat = new Material(psSh);
+                        _motherNodeRainMat.SetTexture("_BaseMap", _airSporeTex);
+                        _motherNodeRainMat.SetColor("_BaseColor", Color.white);
+                        _motherNodeRainMat.SetFloat("_Surface", 1f);
+                        _motherNodeRainMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                        _motherNodeRainMat.SetInt("_DstBlend", (int)BlendMode.One);
+                        _motherNodeRainMat.SetInt("_ZWrite", 0);
+                        _motherNodeRainMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _motherNodeRainMat.renderQueue = 3024;
+                    }
                 }
             }
         }
@@ -1013,6 +1094,55 @@ namespace Primordia.Scales
                 if (_motherNodeMistMat != null) mpr.sharedMaterial = _motherNodeMistMat;
             }
             _motherNodeMistSystems.Add(mps);
+
+            // Lluvia suave de brillos azules (#4DC9FF) y plateados (#E4F0FF) exclusiva para Simbiotica cercana (0 PointLights)
+            var rainGo = new GameObject($"MotherNodeRain_{index}");
+            rainGo.transform.SetParent(parent, false);
+            rainGo.transform.position = new Vector3(np.x, np.y + 8.5f, np.z);
+            var rps = rainGo.AddComponent<ParticleSystem>();
+            var rMain = rps.main;
+            rMain.loop = true;
+            rMain.playOnAwake = true;
+            rMain.simulationSpace = ParticleSystemSimulationSpace.World;
+            rMain.maxParticles = 72;
+            rMain.startLifetime = new ParticleSystem.MinMaxCurve(1.6f, 2.5f);
+            rMain.startSpeed = new ParticleSystem.MinMaxCurve(2.8f, 4.4f);
+            rMain.startSize = new ParticleSystem.MinMaxCurve(0.16f, 0.34f);
+            var rainColorMinMax = new ParticleSystem.MinMaxGradient(
+                new Color(0.302f, 0.788f, 1.0f, 0.92f),
+                new Color(0.894f, 0.941f, 1.0f, 0.92f));
+            rainColorMinMax.mode = ParticleSystemGradientMode.TwoColors;
+            rMain.startColor = rainColorMinMax;
+            var rEm = rps.emission;
+            rEm.enabled = true;
+            rEm.rateOverTime = 0f;
+            var rSh = rps.shape;
+            rSh.enabled = true;
+            rSh.shapeType = ParticleSystemShapeType.Circle;
+            rSh.radius = 10.2f;
+            rSh.radiusThickness = 0.85f;
+            rSh.rotation = new Vector3(90f, 0f, 0f);
+            var rNoise = rps.noise;
+            rNoise.enabled = true;
+            rNoise.strength = 0.35f;
+            rNoise.frequency = 0.75f;
+            rNoise.scrollSpeed = 0.40f;
+            var rColLife = rps.colorOverLifetime;
+            rColLife.enabled = true;
+            var rGrad = new Gradient();
+            rGrad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.84f, 0.93f, 1.0f), 0.55f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.95f, 0.18f), new GradientAlphaKey(1.0f, 0.55f), new GradientAlphaKey(0f, 1f) });
+            rColLife.color = rGrad;
+            var rpr = rainGo.GetComponent<ParticleSystemRenderer>();
+            if (rpr != null)
+            {
+                rpr.shadowCastingMode = ShadowCastingMode.Off;
+                rpr.receiveShadows = false;
+                if (_motherNodeRainMat != null) rpr.sharedMaterial = _motherNodeRainMat;
+            }
+            rainGo.SetActive(false);
+            _motherNodeRainSystems.Add(rps);
         }
 
         private static readonly Color[] DesaturatedFernTints =
@@ -1260,9 +1390,41 @@ namespace Primordia.Scales
             for (int i = 0; i < motherNodes.Count; i++)
                 motherNodes[i].awake = false;
             Array.Clear(_motherNodePulseAccum, 0, _motherNodePulseAccum.Length);
+            Array.Clear(_motherNodeRainCooldown, 0, _motherNodeRainCooldown.Length);
             _networkDiscovered = false;
             IsPlayerOnLitVeinNow = false;
             RefreshVeinVisuals();
+        }
+
+        public bool TryGetNearestMotherNodeProximityForSymbiotic(Vector3 worldPos, float maxRadius, out Vector3 nodeCenter, out float proximity01)
+            => TryGetNearestMotherNodeProximityForSymbiotic(worldPos, maxRadius, out nodeCenter, out proximity01, out _);
+
+        public bool TryGetNearestMotherNodeProximityForSymbiotic(Vector3 worldPos, float maxRadius, out Vector3 nodeCenter, out float proximity01, out int nodeIndex)
+        {
+            nodeCenter = Vector3.zero;
+            proximity01 = 0f;
+            nodeIndex = -1;
+            if (!AreMotherNodesInteractiveForCurrentPathway) return false;
+            float bestDist = float.MaxValue;
+            float maxSq = maxRadius * maxRadius;
+            for (int i = 0; i < motherNodes.Count; i++)
+            {
+                if (i < _motherNodeRainCooldown.Length && _motherNodeRainCooldown[i] > 0f) continue;
+                MotherNodeData node = motherNodes[i];
+                if (node == null) continue;
+                float dx = worldPos.x - node.position.x;
+                float dz = worldPos.z - node.position.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq <= maxSq && dSq < bestDist * bestDist)
+                {
+                    bestDist = Mathf.Sqrt(dSq);
+                    nodeCenter = node.position;
+                    nodeIndex = i;
+                }
+            }
+            if (nodeIndex < 0 || bestDist > maxRadius) return false;
+            proximity01 = Mathf.Clamp01(1f - Mathf.Max(0f, bestDist - 4.0f) / Mathf.Max(0.1f, maxRadius - 4.0f));
+            return true;
         }
 
         public bool IsPositionInPurifiedSanctuary(Vector3 worldPos, out Vector3 sanctuaryCenter, out float sanctuaryRadius)
@@ -2731,11 +2893,46 @@ namespace Primordia.Scales
         {
             if (_nodeMpb == null) return;
             float t = Time.time;
+            float dt = Time.deltaTime;
             bool nodesInteractive = AreMotherNodesInteractiveForCurrentPathway;
+            Vector3 playerPos = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+            bool hasPlayer = PlayerOrganismController.Instance != null;
+            float maxRainBlend = 0f;
             for (int i = 0; i < motherNodes.Count; i++)
             {
                 MotherNodeData node = motherNodes[i];
                 float pulse = 0.5f + 0.5f * Mathf.Sin(t * (node.awake ? 2.4f : 1.8f) + i * 1.1f);
+
+                if (i < _motherNodeRainCooldown.Length && _motherNodeRainCooldown[i] > 0f)
+                    _motherNodeRainCooldown[i] = Mathf.Max(0f, _motherNodeRainCooldown[i] - Mathf.Max(0f, dt));
+
+                if (i < _motherNodeRainSystems.Count && _motherNodeRainSystems[i] != null && i < _motherNodeRainBlend.Length)
+                {
+                    bool onCooldown = i < _motherNodeRainCooldown.Length && _motherNodeRainCooldown[i] > 0f;
+                    float targetBlend = 0f;
+                    if (nodesInteractive && hasPlayer && !onCooldown)
+                    {
+                        float dx = playerPos.x - node.position.x;
+                        float dz = playerPos.z - node.position.z;
+                        float distSq = dx * dx + dz * dz;
+                        if (distSq <= MotherNodeRainRadius * MotherNodeRainRadius)
+                        {
+                            float dist = Mathf.Sqrt(distSq);
+                            targetBlend = Mathf.Clamp01(1f - Mathf.Max(0f, dist - 4.0f) / (MotherNodeRainRadius - 4.0f));
+                        }
+                    }
+                    _motherNodeRainBlend[i] = Mathf.MoveTowards(_motherNodeRainBlend[i], targetBlend, Mathf.Max(0.001f, dt) * 1.8f);
+                    if (_motherNodeRainBlend[i] > maxRainBlend) maxRainBlend = _motherNodeRainBlend[i];
+                    ParticleSystem rps = _motherNodeRainSystems[i];
+                    bool shouldRun = _motherNodeRainBlend[i] > 0.001f || rps.particleCount > 0;
+                    if (rps.gameObject.activeSelf != shouldRun)
+                        rps.gameObject.SetActive(shouldRun);
+                    if (shouldRun)
+                    {
+                        var rEm = rps.emission;
+                        rEm.rateOverTime = _motherNodeRainBlend[i] * 30f;
+                    }
+                }
 
                 // Anillo bioluminiscente organico pulsante y esporas del Santuario (solo interactivo en Via Simbiotica)
                 if (i < _motherNodeRingTransforms.Count && _motherNodeRingTransforms[i] != null)
@@ -2802,6 +2999,7 @@ namespace Primordia.Scales
                 _nodeMpb.SetFloat("_InstanceEmission", node.awake ? 0.90f : 0.04f);
                 node.nodeMr.SetPropertyBlock(_nodeMpb);
             }
+            MaxActiveMotherNodeRainBlendDebug = maxRainBlend;
 
             // Brotes organicos suaves en segmentos micorrizicos despiertos (sin cables laser ni orbes de pista)
             for (int i = 0; i < veinSegments.Count; i++)

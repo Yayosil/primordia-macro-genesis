@@ -85,6 +85,15 @@ namespace Primordia.Gameplay
             public float prevYaw;
             public int appliedVisualTier = -1;
             public float swarmBiteCooldown;
+            public bool carryingFood;
+            public int carriedTier;
+            public Color carriedColor;
+            public double carriedExtraMult = 1.0;
+            public bool carriedColossalSrc;
+            public GameObject carryVisualGo;
+            public MeshFilter carryMf;
+            public MeshRenderer carryMr;
+            public MaterialPropertyBlock carryMpb;
         }
 
         private readonly Mesh[] _e3PickupMeshes = new Mesh[3];
@@ -121,6 +130,13 @@ namespace Primordia.Gameplay
             public MaterialPropertyBlock mpb;
             public float baseScale = 0.90f;
             public TrailRenderer trail;
+            public bool carryingFood;
+            public int carriedTier;
+            public Color carriedColor;
+            public GameObject carryVisualGo;
+            public MeshFilter carryMf;
+            public MeshRenderer carryMr;
+            public MaterialPropertyBlock carryMpb;
         }
         private readonly List<BroodlingActor> _broodlings = new List<BroodlingActor>(MaxBroodlings);
         private Transform _broodlingRoot;
@@ -139,6 +155,39 @@ namespace Primordia.Gameplay
         }
         public int TotalBroodlingsDispatchedDebug { get; private set; }
         public int TotalBroodlingNutrientsCollectedDebug { get; private set; }
+        public double LastAllyDeliveryGainedDebug { get; private set; }
+        public double LastBroodlingDeliveryGainedDebug { get; private set; }
+        public int TotalAllyDeliveriesDebug { get; private set; }
+        public int TotalBroodlingDeliveriesDebug { get; private set; }
+        public int ActiveAllyCarryCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _allies.Count; i++)
+                    if (_allies[i].go != null && _allies[i].go.activeSelf && _allies[i].carryingFood && _allies[i].carryVisualGo != null && _allies[i].carryVisualGo.activeSelf)
+                        c++;
+                return c;
+            }
+        }
+        public int ActiveBroodlingCarryCountDebug
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < _broodlings.Count; i++)
+                    if (_broodlings[i].active && _broodlings[i].carryingFood && _broodlings[i].carryVisualGo != null && _broodlings[i].carryVisualGo.activeSelf)
+                        c++;
+                return c;
+            }
+        }
+        public void ResetWorkerDebugCounters()
+        {
+            LastAllyDeliveryGainedDebug = 0.0;
+            LastBroodlingDeliveryGainedDebug = 0.0;
+            TotalAllyDeliveriesDebug = 0;
+            TotalBroodlingDeliveriesDebug = 0;
+        }
 
         private sealed class MicroplasticNode
         {
@@ -214,6 +263,7 @@ namespace Primordia.Gameplay
             public bool active;
             public bool pulled;
             public float pullSpeed;
+            public float baseScale = 0.68f;
             public Vector3 ruinCenter;
             public Vector3 homePos;
             public float respawnCooldown;
@@ -310,7 +360,14 @@ namespace Primordia.Gameplay
         public bool AutoSpawnsPaused { get; private set; }
         public int TotalCanopyTrufflesCollectedDebug { get; private set; }
         public event Action<double, Vector3, int> ResourcePopupRequested;
+        public event Action<double, Vector3, int> BroodlingResourcePopupRequested;
         public event Action<string, Vector3, Color> SpecialPopupRequested;
+
+        public void EmitExternalResourcePopup(double amount, Vector3 worldPos, int tier)
+        {
+            if (amount > 0.0)
+                ResourcePopupRequested?.Invoke(amount, worldPos, tier);
+        }
 
         private float GroundYAt(float x, float z)
         {
@@ -674,6 +731,7 @@ namespace Primordia.Gameplay
                     trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
                     go.SetActive(false);
+                    CreateCarryVisualProp(go.transform, out GameObject allyCarryGo, out MeshFilter allyCarryMf, out MeshRenderer allyCarryMr, out MaterialPropertyBlock allyCarryMpb);
                     _allies.Add(new SymbioticAlly
                     {
                         go = go,
@@ -683,6 +741,10 @@ namespace Primordia.Gameplay
                         miteVisualRoot = miteVisualTf,
                         trail = trail,
                         mpb = mpb,
+                        carryVisualGo = allyCarryGo,
+                        carryMf = allyCarryMf,
+                        carryMr = allyCarryMr,
+                        carryMpb = allyCarryMpb,
                         wanderDir = UnityEngine.Random.onUnitSphere,
                         phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f),
                         freqScale = UnityEngine.Random.Range(0.84f, 1.18f)
@@ -747,6 +809,11 @@ namespace Primordia.Gameplay
                 if (_suctionFilaments[f] != null && _suctionFilaments[f].gameObject.activeSelf)
                     _suctionFilaments[f].gameObject.SetActive(false);
             }
+            for (int i = 0; i < _allies.Count; i++)
+            {
+                _allies[i].carryingFood = false;
+                if (_allies[i].carryVisualGo != null) _allies[i].carryVisualGo.SetActive(false);
+            }
             DeactivateAllMicroplastics();
             DeactivateAllBroodlings();
         }
@@ -796,6 +863,64 @@ namespace Primordia.Gameplay
             return spawned;
         }
 
+        /// <summary>
+        /// Consulta sin alocaciones si existe comida recolectable (excluye Microplásticos y Fragmentos Radiactivos)
+        /// dentro del cono frontal horizontal del jugador.
+        /// </summary>
+        public bool HasCollectibleFoodInForwardCone(Vector3 origin, Vector3 forwardDir, float maxRadius, float minDot = 0.65f)
+        {
+            float fx = forwardDir.x;
+            float fz = forwardDir.z;
+            float fLenSq = fx * fx + fz * fz;
+            if (fLenSq < 0.0001f || maxRadius <= 0.01f)
+                return false;
+            float invFLen = 1f / Mathf.Sqrt(fLenSq);
+            fx *= invFLen;
+            fz *= invFLen;
+
+            float maxRSq = maxRadius * maxRadius;
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active || n.go == null) continue;
+                Vector3 pos = n.go.transform.position;
+                if (n.isElevatedCanopy && Mathf.Abs(pos.y - origin.y) > 2.2f)
+                    continue;
+                float dx = pos.x - origin.x;
+                float dz = pos.z - origin.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq <= 0.0001f || dSq > maxRSq) continue;
+                float dot = (dx * fx + dz * fz) / Mathf.Sqrt(dSq);
+                if (dot >= minDot)
+                    return true;
+            }
+            return false;
+        }
+
+        public void SampleActiveEra3FoodScalesDebug(List<Vector2> outIdAndRatio)
+        {
+            if (outIdAndRatio == null) return;
+            outIdAndRatio.Clear();
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active || n.go == null || n.pulled || n.isStreaming || n.baseScale <= 0.0001f) continue;
+                outIdAndRatio.Add(new Vector2(i, n.go.transform.localScale.x / n.baseScale));
+            }
+        }
+
+        public void SpawnDebugFoodNodeAt(Vector3 worldPos, int tier = 1)
+        {
+            if (_cfg == null && ScaleSpaceManager.Instance != null && ScaleSpaceManager.Instance.ActiveRig != null)
+                _cfg = ScaleSpaceManager.Instance.ActiveRig.Config;
+            if (_cfg == null) return;
+            EnsureInitializedFallback();
+            PooledNode free = AcquireFreeNode();
+            if (free == null) return;
+            worldPos.y = GroundYAt(worldPos.x, worldPos.z);
+            ConfigureNodeAppearance(free, Mathf.Clamp(tier, 1, 3), worldPos);
+        }
+
         public int CountActiveNodesByTier(int tier)
         {
             int c = 0;
@@ -823,7 +948,11 @@ namespace Primordia.Gameplay
             }
 
             for (int i = 0; i < _allies.Count; i++)
+            {
                 _allies[i].appliedVisualTier = -1;
+                _allies[i].carryingFood = false;
+                if (_allies[i].carryVisualGo != null) _allies[i].carryVisualGo.SetActive(false);
+            }
 
             int desired = EconomyManager.Instance != null ? EconomyManager.Instance.MaxActiveNodes : 64;
             desired = Mathf.Clamp(desired, _scaleIndex >= 3 ? 12 : 30, PoolSize);
@@ -832,7 +961,7 @@ namespace Primordia.Gameplay
 
             if (_scaleIndex >= 3)
             {
-                EnsureCanopyTruffles(maxActive: 3);
+                EnsureCanopyTruffles(maxActive: 5);
                 DeactivateAllMicroplastics();
             }
             else
@@ -1436,10 +1565,16 @@ namespace Primordia.Gameplay
                     float jitter = ((float)rng.NextDouble() * 2f - 1f) * 0.48f;
                     float ang = baseAng + jitter;
                     float minDist = bioMode ? Mathf.Max(6.5f, rCol + 1.5f) : (rCol + 2.0f);
-                    float maxDist = bioMode ? 14.8f : (rCol + 10.0f);
+                    float maxDist = bioMode ? 17.5f : (rCol + 12.5f);
                     float dist = Mathf.Lerp(minDist, maxDist, (float)rng.NextDouble());
                     float wx = Mathf.Clamp(rc.x + Mathf.Cos(ang) * dist, -160f, 160f);
                     float wz = Mathf.Clamp(rc.z + Mathf.Sin(ang) * dist, -160f, 160f);
+                    if (Scale3ChunkManager.Instance != null && Scale3ChunkManager.Instance.IsPointBlockedByRuinPillar(new Vector2(wx, wz), 1.4f))
+                    {
+                        dist += 3.6f;
+                        wx = Mathf.Clamp(rc.x + Mathf.Cos(ang) * dist, -160f, 160f);
+                        wz = Mathf.Clamp(rc.z + Mathf.Sin(ang) * dist, -160f, 160f);
+                    }
                     float wy = SampleSurfaceY(wx, wz) + 0.58f;
                     s.active = true;
                     s.pulled = false;
@@ -1525,6 +1660,7 @@ namespace Primordia.Gameplay
                         {
                             s.active = true;
                             s.tf.position = s.homePos;
+                            s.tf.localScale = Vector3.one * s.baseScale;
                             s.go.SetActive(true);
                         }
                     }
@@ -1536,6 +1672,8 @@ namespace Primordia.Gameplay
                     float bob = Mathf.Sin(t * 3.1f + s.phase) * 0.14f;
                     s.tf.position = new Vector3(s.homePos.x, s.homePos.y + bob, s.homePos.z);
                     s.tf.Rotate(Vector3.up, dt * 78f, Space.World);
+                    float pulse = 1.04f + 0.14f * Mathf.Sin(t * 2.8f + s.phase);
+                    s.tf.localScale = Vector3.one * (s.baseScale * pulse);
                 }
                 else
                 {
@@ -1798,17 +1936,28 @@ namespace Primordia.Gameplay
 
                 Vector3 targetPos = new Vector3(tx, GroundYAt(tx, tz) + (_scaleIndex >= 3 ? 0.16f : 0f), tz);
 
-                float maxPlayR = _cfg.playableRadius - 1.2f;
-                Vector2 xz = new Vector2(targetPos.x, targetPos.z);
-                if (xz.magnitude > maxPlayR)
+                if (_scaleIndex >= 3 && Scale3ChunkManager.Instance != null)
                 {
-                    xz = xz.normalized * maxPlayR;
-                    targetPos.x = xz.x;
-                    targetPos.z = xz.y;
-                    targetPos.y = GroundYAt(targetPos.x, targetPos.z) + (_scaleIndex >= 3 ? 0.16f : 0f);
+                    float halfLim = Scale3ChunkManager.PlayableHalfExtent - 2.0f;
+                    tx = Mathf.Clamp(tx, -halfLim, halfLim);
+                    tz = Mathf.Clamp(tz, -halfLim, halfLim);
+                    targetPos = new Vector3(tx, GroundYAt(tx, tz) + 0.16f, tz);
+                }
+                else
+                {
+                    float maxPlayR = _cfg.playableRadius - 1.2f;
+                    Vector2 xz = new Vector2(targetPos.x, targetPos.z);
+                    if (xz.magnitude > maxPlayR)
+                    {
+                        xz = xz.normalized * maxPlayR;
+                        targetPos.x = xz.x;
+                        targetPos.z = xz.y;
+                        targetPos.y = GroundYAt(targetPos.x, targetPos.z);
+                    }
                 }
 
                 ConfigureNodeAppearance(free, tier, center);
+                free.sproutTimer = 0f;
                 free.burstTargetPos = targetPos;
                 free.burstSlideTimer = 0.45f;
                 free.homePos = targetPos;
@@ -1958,10 +2107,13 @@ namespace Primordia.Gameplay
                     if (_canopyRespawnTimer <= 0f)
                     {
                         _canopyRespawnTimer = 14.0f;
-                        EnsureCanopyTruffles(maxActive: 3);
+                        EnsureCanopyTruffles(maxActive: 5);
                     }
                 }
             }
+
+            if (_workerCallCooldown > 0f)
+                _workerCallCooldown = Mathf.Max(0f, _workerCallCooldown - dt);
 
             SyncSymbioticAllies();
             UpdateNodes(dt, eco);
@@ -2134,9 +2286,15 @@ namespace Primordia.Gameplay
                         }
                     }
 
-                    // Animacion de recolectables: en Era III PBR brotan del humus y respiran suavemente sin giro arcade
+                    // Animacion de recolectables: en Era III PBR brotan del humus y pulsan suavemente (0.90x <-> 1.18x) con desfase unico por nodo
                     if (!n.isStreaming)
                     {
+                        if (_scaleIndex >= 3 && n.channelTimer <= 0f)
+                        {
+                            float pulsePhase = n.driftPhase + i * 0.73f;
+                            float pulse = 1.04f + 0.14f * Mathf.Sin(Time.time * 2.7f + pulsePhase);
+                            tf.localScale = Vector3.one * (n.baseScale * pulse);
+                        }
                         if (n.usingE3Pbr && n.pbrHolderTf != null)
                         {
                             float sproutU = 1f - Mathf.Clamp01(n.sproutTimer / 0.45f);
@@ -2150,11 +2308,7 @@ namespace Primordia.Gameplay
                             {
                                 bounceScale = 1f;
                             }
-                            float breath = Mathf.Sin(Time.time * 2.2f + n.driftPhase) * 0.04f;
-                            n.pbrHolderTf.localScale = new Vector3(
-                                bounceScale * (1f - breath * 0.45f),
-                                bounceScale * (1f + breath),
-                                bounceScale * (1f - breath * 0.45f));
+                            n.pbrHolderTf.localScale = Vector3.one * bounceScale;
                         }
                         else if (n.tier == 3)
                         {
@@ -2349,6 +2503,7 @@ namespace Primordia.Gameplay
             if (n.pulledByPlayer)
             {
                 PlayerOrganismController.Instance?.NotifyNodeAbsorbed(n.tier);
+                PlayerOrganismController.Instance?.NotifyPlayerNutrientConsumed();
                 string foodId = _scaleIndex >= 3
                     ? (n.tier >= 3 ? "f3_truffle" : (n.tier == 2 ? "f3_hypha" : "f3_spore"))
                     : (n.tier >= 3 ? "f_plasmid" : (n.tier == 2 ? "f_rna" : "f_atp"));
@@ -2396,8 +2551,7 @@ namespace Primordia.Gameplay
             else
             {
                 PrimordiaAudio.Instance?.PlayCollectPop(n.tier, highFlow, comboStep, n.pulledByPlayer);
-                if (n.pulledByPlayer || n.tier >= 2)
-                    ResourcePopupRequested?.Invoke(gained, collectWorldPos, n.tier);
+                ResourcePopupRequested?.Invoke(gained, collectWorldPos, n.tier);
             }
         }
 
@@ -2423,6 +2577,12 @@ namespace Primordia.Gameplay
                         ally.go.transform.position = new Vector3(Mathf.Cos(ang) * r, _cfg.playPlaneHeight + 0.16f, Mathf.Sin(ang) * r);
                         ally.targetNodeIndex = -1;
                         if (ally.trail != null) ally.trail.Clear();
+                    }
+                    else if (!shouldBeActive)
+                    {
+                        ally.carryingFood = false;
+                        ally.targetNodeIndex = -1;
+                        if (ally.carryVisualGo != null) ally.carryVisualGo.SetActive(false);
                     }
                 }
                 if (shouldBeActive)
@@ -2606,8 +2766,10 @@ namespace Primordia.Gameplay
             float baseAllySpeed = (eco != null ? eco.MoveSpeed : 6f) * 0.38f * resonanceSpeedMult * allySpeedMult;
             float allyAbsorbR = Mathf.Max(1.05f, (eco != null ? eco.AbsorptionRadius : 2.4f) * 0.22f);
             float resist = eco != null ? eco.ResistanceFactor : 0f;
-            float pullSpeed = (eco != null ? eco.MagnetPullSpeed : 8.5f) * 0.9f;
             bool pacifistSym = PlayerOrganismController.IsSymbioticPacifistNow(eco, _scaleIndex);
+            Vector3 playerPosNow = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+            float playerCurSpeed = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.CurrentSpeed : 0f;
+            float allyDeliverR = Mathf.Max(1.45f, (eco != null ? eco.AbsorptionRadius * 0.42f : 1.45f));
             if (_allyDefendPulseCooldown > 0f) _allyDefendPulseCooldown = Mathf.Max(0f, _allyDefendPulseCooldown - dt);
 
             if (pacifistSym && count > 0 && eco != null && eco.HasKeystone("ks_sym_venom_swarm") && _allyDefendPulseCooldown <= 0f && PlayerOrganismController.Instance != null)
@@ -2646,13 +2808,13 @@ namespace Primordia.Gameplay
                 int swarmRegIdx = -1;
                 int swarmLevIdx = -1;
                 // Enjambre Micelial reconvertido a 100% pacifista en Era II-III: nunca ataca ni hiere enemigos
-                bool attackingMarked = !pacifistSym && hasVenomSwarm
+                bool attackingMarked = !ally.carryingFood && !pacifistSym && hasVenomSwarm
                     && PredatorManager.Instance != null
                     && PredatorManager.Instance.TryFindSwarmMarkedTarget(atf.position, 18.0f, out swarmTargetPos, out swarmRegIdx, out swarmLevIdx);
 
-                bool era3AfkOrbit = !attackingMarked && _scaleIndex >= 3 && _playerIdleSeconds >= 2.5f && PlayerOrganismController.Instance != null;
-                int targetIdx = (attackingMarked || era3AfkOrbit) ? -1 : ally.targetNodeIndex;
-                if (attackingMarked || era3AfkOrbit)
+                bool era3AfkOrbit = !ally.carryingFood && !attackingMarked && _scaleIndex >= 3 && _playerIdleSeconds >= 2.5f && PlayerOrganismController.Instance != null;
+                int targetIdx = (ally.carryingFood || attackingMarked || era3AfkOrbit) ? -1 : ally.targetNodeIndex;
+                if (ally.carryingFood || attackingMarked || era3AfkOrbit)
                 {
                     ally.targetNodeIndex = -1;
                 }
@@ -2662,8 +2824,28 @@ namespace Primordia.Gameplay
                     ally.targetNodeIndex = targetIdx;
                 }
 
+                float effectiveStepSpeed = allySpeed;
                 Vector3 moveDir;
-                if (attackingMarked)
+                if (ally.carryingFood)
+                {
+                    Vector3 toPlayer = playerPosNow - atf.position;
+                    toPlayer.y = 0f;
+                    float distPl = toPlayer.magnitude;
+                    effectiveStepSpeed = Mathf.Max(5.5f, Mathf.Max(allySpeed * 1.25f, playerCurSpeed * 1.22f));
+                    if (distPl <= allyDeliverR)
+                    {
+                        ally.carryingFood = false;
+                        if (ally.carryVisualGo != null) ally.carryVisualGo.SetActive(false);
+                        DeliverCarriedFoodToPlayer(ally.carriedTier, ally.carriedColor, ally.carriedExtraMult, ally.carriedColossalSrc, isBroodling: false, playerPosNow);
+                        ally.targetNodeIndex = -1;
+                        moveDir = ally.wanderDir.sqrMagnitude > 0.01f ? ally.wanderDir.normalized : Vector3.forward;
+                    }
+                    else
+                    {
+                        moveDir = toPlayer / distPl;
+                    }
+                }
+                else if (attackingMarked)
                 {
                     Vector3 toEnemy = swarmTargetPos - atf.position;
                     toEnemy.y = 0f;
@@ -2679,7 +2861,7 @@ namespace Primordia.Gameplay
                 }
                 else if (era3AfkOrbit)
                 {
-                    Vector3 plPos = PlayerOrganismController.Instance.transform.position;
+                    Vector3 plPos = playerPosNow;
                     float orbitAng = Time.time * 0.95f + i * (Mathf.PI * 2f / Mathf.Max(1, count));
                     Vector3 orbitGoal = plPos + new Vector3(Mathf.Cos(orbitAng) * 3.0f, 0f, Mathf.Sin(orbitAng) * 3.0f);
                     Vector3 toGoal = orbitGoal - atf.position;
@@ -2688,12 +2870,36 @@ namespace Primordia.Gameplay
                 }
                 else if (targetIdx >= 0)
                 {
+                    if (_scaleIndex >= 3 && _nodes[targetIdx].tier >= 3)
+                        TriggerWorkerCallToArea(_nodes[targetIdx].go.transform.position, 14.0f);
+                    else if (_scaleIndex >= 3 && EcosystemEventManager.Instance != null && EcosystemEventManager.Instance.IsCystActiveDebug)
+                    {
+                        Vector3 cp = EcosystemEventManager.Instance.CurrentCystPosDebug;
+                        float dxC = cp.x - atf.position.x;
+                        float dzC = cp.z - atf.position.z;
+                        if (dxC * dxC + dzC * dzC <= 14f * 14f)
+                            TriggerWorkerCallToArea(cp, 14.0f);
+                    }
                     Vector3 toNode = _nodes[targetIdx].go.transform.position - atf.position;
                     toNode.y = 0f;
                     float dist = toNode.magnitude;
                     if (dist <= allyAbsorbR)
                     {
-                        DetachNode(_nodes[targetIdx], atf, byPlayer: false, pullSpeed);
+                        PooledNode picked = _nodes[targetIdx];
+                        ally.carryingFood = true;
+                        ally.carriedTier = picked.tier;
+                        ally.carriedColor = picked.baseColor;
+                        ally.carriedExtraMult = picked.isColossalGroundDrop ? 6.0 : (picked.isElevatedCanopy ? 2.6 : 1.0);
+                        ally.carriedColossalSrc = picked.isColossalGroundDrop || picked.isElevatedCanopy;
+                        picked.active = false;
+                        picked.pulled = false;
+                        picked.isStreaming = false;
+                        picked.isElevatedCanopy = false;
+                        picked.isColossalGroundDrop = false;
+                        picked.canopyCapIndex = -1;
+                        picked.channelTimer = 0f;
+                        picked.go.SetActive(false);
+                        ConfigureCarryVisual(ally.carryVisualGo, ally.carryMf, ally.carryMr, ally.carryMpb, ally.carriedTier, ally.carriedColor);
                         ally.targetNodeIndex = -1;
                     }
                     moveDir = dist > 0.05f ? toNode / dist : ally.wanderDir;
@@ -2709,7 +2915,7 @@ namespace Primordia.Gameplay
 
                 bool isE3Mite = _scaleIndex >= 3 && ally.miteVisualRoot != null;
                 float tPhase = Time.time * ally.freqScale + ally.phase;
-                Vector3 nextPos = atf.position + moveDir * (allySpeed * dt);
+                Vector3 nextPos = atf.position + moveDir * (effectiveStepSpeed * dt);
                 float gBase = GroundYAt(nextPos.x, nextPos.z);
                 float miteHopPhase = 0f;
                 if (isE3Mite)
@@ -3046,6 +3252,83 @@ namespace Primordia.Gameplay
             return c;
         }
 
+        private float _workerCallCooldown;
+        public int TotalBloomNutrientsSpawnedDebug { get; private set; }
+        public int TotalWorkerCallPulsesDebug { get; private set; }
+
+        public bool TrySpawnSymbioticBloomNutrient(Vector3 worldPos)
+        {
+            if (_scaleIndex < 3 || _cfg == null) return false;
+            if (ActiveAmbientNodeCount >= PoolSize - 24) return false;
+            PooledNode free = AcquireFreeNode();
+            if (free == null) return false;
+            float lim = Scale3ChunkManager.Instance != null ? Scale3ChunkManager.PlayableHalfExtent - 2f : _cfg.playableRadius - 1.2f;
+            float x = Mathf.Clamp(worldPos.x, -lim, lim);
+            float z = Mathf.Clamp(worldPos.z, -lim, lim);
+            Vector3 pos = new Vector3(x, GroundYAt(x, z) + 0.16f, z);
+            int tier = UnityEngine.Random.value < 0.30f ? 2 : 1;
+            ConfigureNodeAppearance(free, tier, pos);
+            free.sproutTimer = 0.35f;
+            TotalBloomNutrientsSpawnedDebug++;
+            return true;
+        }
+
+        public bool TriggerWorkerCallToArea(Vector3 lootPos, float rallyRadius = 14.0f)
+        {
+            if (_workerCallCooldown > 0f) return false;
+            _workerCallCooldown = 2.6f;
+            ShockwavePulseEffect.Instance?.SpawnWorkerCallPulse(lootPos, 6.2f);
+            float rSq = rallyRadius * rallyRadius;
+
+            int bestIdx = -1;
+            float bestDistSq = 7.5f * 7.5f;
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                PooledNode n = _nodes[i];
+                if (!n.active || n.pulled || n.isElevatedCanopy) continue;
+                float dx = n.go.transform.position.x - lootPos.x;
+                float dz = n.go.transform.position.z - lootPos.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < bestDistSq) { bestDistSq = dSq; bestIdx = i; }
+            }
+
+            if (bestIdx >= 0)
+            {
+                for (int i = 0; i < _allies.Count; i++)
+                {
+                    SymbioticAlly a = _allies[i];
+                    if (a.go == null || !a.go.activeSelf || a.carryingFood) continue;
+                    float dx = a.go.transform.position.x - lootPos.x;
+                    float dz = a.go.transform.position.z - lootPos.z;
+                    if (dx * dx + dz * dz <= rSq) a.targetNodeIndex = bestIdx;
+                }
+                for (int i = 0; i < _broodlings.Count; i++)
+                {
+                    BroodlingActor b = _broodlings[i];
+                    if (!b.active || b.dissolving || b.carryingFood) continue;
+                    float dx = b.tf.position.x - lootPos.x;
+                    float dz = b.tf.position.z - lootPos.z;
+                    if (dx * dx + dz * dz <= rSq) b.targetNodeIndex = bestIdx;
+                }
+            }
+            TotalWorkerCallPulsesDebug++;
+            return true;
+        }
+
+        public bool TrySpawnTruffleOnCapForQADebug(Scale3MycorrhizalRig.GiantMushroomCapData cap, out Vector3 trufflePos)
+        {
+            trufflePos = Vector3.zero;
+            if (cap == null || _cfg == null) return false;
+            PooledNode free = AcquireFreeNode();
+            if (free == null) return false;
+            trufflePos = new Vector3(cap.centerXZ.x, cap.capTopY + 0.36f, cap.centerXZ.y);
+            ConfigureNodeAppearance(free, 3, trufflePos);
+            free.isElevatedCanopy = true;
+            free.baseScale = free.usingE3Pbr ? 1.32f : 0.96f;
+            free.go.transform.localScale = Vector3.one * free.baseScale;
+            return true;
+        }
+
         private void EnsureCanopyTruffles(int maxActive = 5)
         {
             if (_scaleIndex < 3) return;
@@ -3063,7 +3346,7 @@ namespace Primordia.Gameplay
             {
                 int capIdx = (offset + step) % capCount;
                 var cap = rig.MushroomCaps[capIdx];
-                if (cap == null || !cap.isActive) continue;
+                if (cap == null || !cap.isActive || cap.isColossalCanopy || cap.isTrampoline) continue;
                 bool occupied = false;
                 for (int i = 0; i < _nodes.Count; i++)
                 {
@@ -3241,6 +3524,91 @@ namespace Primordia.Gameplay
 
         // ------------------------------------------------------------------ Crias Autonomas Simbioticas (Era III [ESPACIO])
 
+        private void CreateCarryVisualProp(Transform parent, out GameObject go, out MeshFilter mf, out MeshRenderer mr, out MaterialPropertyBlock mpb)
+        {
+            go = new GameObject("CarriedFoodProp");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = new Vector3(0f, 0.24f, 0.36f);
+            go.transform.localScale = Vector3.one * 0.44f;
+            mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = _sporeMesh;
+            mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = _nodeMaterial;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mpb = new MaterialPropertyBlock();
+            go.SetActive(false);
+        }
+
+        private void ConfigureCarryVisual(GameObject carryGo, MeshFilter mf, MeshRenderer mr, MaterialPropertyBlock mpb, int tier, Color nodeColor)
+        {
+            if (carryGo == null || mf == null || mr == null || mpb == null) return;
+            mpb.Clear();
+            if (_scaleIndex >= 3 && _e3PickupsCached)
+            {
+                int idx = Mathf.Clamp(tier - 1, 0, 2);
+                if (_e3PickupMeshes[idx] != null && _e3PickupMats[idx] != null)
+                {
+                    mf.sharedMesh = _e3PickupMeshes[idx];
+                    mr.sharedMaterial = _e3PickupMats[idx];
+                    Vector3 relS = _e3PickupRelScale[idx] * (tier >= 3 ? 0.56f : 0.48f);
+                    float maxC = Mathf.Max(relS.x, Mathf.Max(relS.y, relS.z));
+                    if (maxC < 0.36f && maxC > 0.001f) relS *= (0.36f / maxC);
+                    else if (maxC > 0.72f) relS *= (0.72f / maxC);
+                    carryGo.transform.localScale = relS;
+                    carryGo.transform.localRotation = _e3PickupRelRot[idx];
+                    carryGo.transform.localPosition = new Vector3(0f, 0.32f, 0.38f);
+                    Color glow = Color.Lerp(nodeColor, Color.white, 0.35f) * 0.65f;
+                    if (mr.sharedMaterial.HasProperty("_EmissionColor"))
+                        mpb.SetColor("_EmissionColor", glow);
+                    mr.SetPropertyBlock(mpb);
+                    carryGo.SetActive(true);
+                    return;
+                }
+            }
+
+            mf.sharedMesh = tier >= 3 ? _crystalMesh : (tier == 2 ? _rnaHelixMesh : _sporeMesh);
+            mr.sharedMaterial = (_scaleIndex >= 3 && _solidNodeMaterial != null) ? _solidNodeMaterial : _nodeMaterial;
+            float sc = tier >= 3 ? 0.52f : (tier == 2 ? 0.46f : 0.42f);
+            carryGo.transform.localScale = Vector3.one * sc;
+            carryGo.transform.localRotation = Quaternion.identity;
+            carryGo.transform.localPosition = new Vector3(0f, 0.26f, 0.36f);
+            mpb.SetColor("_InstanceTint", nodeColor);
+            mpb.SetFloat("_InstanceBoost", 0.78f);
+            mr.SetPropertyBlock(mpb);
+            carryGo.SetActive(true);
+        }
+
+        private void DeliverCarriedFoodToPlayer(int tier, Color color, double extraMult, bool colossalSrc, bool isBroodling, Vector3 playerPos)
+        {
+            EconomyManager eco = EconomyManager.Instance;
+            double gained = eco != null
+                ? eco.CollectResource(tier, playerPos, collectedByPlayer: false, extraMultiplier: extraMult, isColossalSource: colossalSrc)
+                : extraMult;
+
+            if (isBroodling)
+            {
+                LastBroodlingDeliveryGainedDebug = gained;
+                TotalBroodlingDeliveriesDebug++;
+            }
+            else
+            {
+                LastAllyDeliveryGainedDebug = gained;
+                TotalAllyDeliveriesDebug++;
+            }
+
+            ShockwavePulseEffect.Instance?.SpawnCollectPop(playerPos + Vector3.up * 0.25f, color);
+            bool highFlow = eco != null && eco.IsHighFlow;
+            int comboStep = eco != null ? eco.CollectComboStep : 0;
+            PrimordiaAudio.Instance?.PlayCollectPop(tier, highFlow, comboStep, false);
+
+            Vector3 popupPos = playerPos + Vector3.up * 0.45f;
+            if (isBroodling)
+                BroodlingResourcePopupRequested?.Invoke(gained, popupPos, tier);
+            else
+                ResourcePopupRequested?.Invoke(gained, popupPos, tier);
+        }
+
         private void DeactivateAllBroodlings()
         {
             for (int i = 0; i < _broodlings.Count; i++)
@@ -3250,7 +3618,9 @@ namespace Primordia.Gameplay
                 b.active = false;
                 b.dissolving = false;
                 b.dissolveTimer = 0f;
+                b.carryingFood = false;
                 b.targetNodeIndex = -1;
+                if (b.carryVisualGo != null) b.carryVisualGo.SetActive(false);
                 if (b.trail != null) b.trail.Clear();
                 if (b.go != null) b.go.SetActive(false);
             }
@@ -3366,6 +3736,7 @@ namespace Primordia.Gameplay
                 tr.receiveShadows = false;
 
                 go.SetActive(false);
+                CreateCarryVisualProp(go.transform, out GameObject brCarryGo, out MeshFilter brCarryMf, out MeshRenderer brCarryMr, out MaterialPropertyBlock brCarryMpb);
                 _broodlings.Add(new BroodlingActor
                 {
                     go = go,
@@ -3375,6 +3746,10 @@ namespace Primordia.Gameplay
                     mpb = mpb,
                     baseScale = baseScale,
                     trail = tr,
+                    carryVisualGo = brCarryGo,
+                    carryMf = brCarryMf,
+                    carryMr = brCarryMr,
+                    carryMpb = brCarryMpb,
                     bobPhase = i * 1.3f,
                     arcSign = (i % 2 == 0) ? 1f : -1f
                 });
@@ -3399,7 +3774,9 @@ namespace Primordia.Gameplay
                 b.dissolving = false;
                 b.dissolveTimer = 0f;
                 b.quotaRemaining = 4;
-                b.lifeRemaining = 9.0f;
+                b.lifeRemaining = 12.5f;
+                b.carryingFood = false;
+                if (b.carryVisualGo != null) b.carryVisualGo.SetActive(false);
                 b.targetNodeIndex = -1;
                 b.bankRoll = 0f;
                 b.velocity = (radial * 8.0f + tangent * 8.5f);
@@ -3442,6 +3819,8 @@ namespace Primordia.Gameplay
             float speedMult = (eco != null && eco.HasKeystone("ks_sym_venom_swarm")) ? 1.20f : 1.0f;
             bool hasSporeBurst = eco != null && eco.HasKeystone("ks_sym_spore_burst");
             float speed = 14.5f * speedMult;
+            Vector3 playerPos = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
+            float playerCurSpeed = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.CurrentSpeed : 0f;
 
             for (int i = 0; i < _broodlings.Count; i++)
             {
@@ -3459,7 +3838,9 @@ namespace Primordia.Gameplay
                     {
                         b.active = false;
                         b.dissolving = false;
+                        b.carryingFood = false;
                         b.targetNodeIndex = -1;
+                        if (b.carryVisualGo != null) b.carryVisualGo.SetActive(false);
                         if (b.trail != null) b.trail.Clear();
                         b.go.SetActive(false);
                     }
@@ -3469,6 +3850,13 @@ namespace Primordia.Gameplay
                 b.lifeRemaining -= dt;
                 if (b.lifeRemaining <= 0f || b.quotaRemaining <= 0)
                 {
+                    if (b.carryingFood)
+                    {
+                        b.carryingFood = false;
+                        if (b.carryVisualGo != null) b.carryVisualGo.SetActive(false);
+                        DeliverCarriedFoodToPlayer(b.carriedTier, b.carriedColor, extraMult: 2.0, colossalSrc: false, isBroodling: true, playerPos);
+                        TotalBroodlingNutrientsCollectedDebug++;
+                    }
                     Vector3 endPos = b.tf.position;
                     b.dissolving = true;
                     b.dissolveTimer = 0.22f;
@@ -3485,19 +3873,26 @@ namespace Primordia.Gameplay
                     continue;
                 }
 
-                if (b.targetNodeIndex < 0 || b.targetNodeIndex >= _nodes.Count || !_nodes[b.targetNodeIndex].active || _nodes[b.targetNodeIndex].pulled)
+                if (!b.carryingFood && (b.targetNodeIndex < 0 || b.targetNodeIndex >= _nodes.Count || !_nodes[b.targetNodeIndex].active || _nodes[b.targetNodeIndex].pulled))
                     b.targetNodeIndex = FindDistantNodeForBroodling(b.tf.position, i);
 
                 Vector3 moveTarget;
-                if (b.targetNodeIndex >= 0)
+                float stepSpeed = speed;
+                if (b.carryingFood)
                 {
+                    moveTarget = playerPos;
+                    stepSpeed = Mathf.Max(speed * 1.25f, playerCurSpeed * 1.22f);
+                }
+                else if (b.targetNodeIndex >= 0)
+                {
+                    if (_nodes[b.targetNodeIndex].tier >= 3)
+                        TriggerWorkerCallToArea(_nodes[b.targetNodeIndex].go.transform.position, 14.0f);
                     moveTarget = _nodes[b.targetNodeIndex].go.transform.position;
                 }
                 else
                 {
-                    Vector3 pPos = PlayerOrganismController.Instance != null ? PlayerOrganismController.Instance.transform.position : Vector3.zero;
                     float a = Time.time * 2.2f + b.bobPhase;
-                    moveTarget = pPos + new Vector3(Mathf.Cos(a) * 5.2f, 0.5f, Mathf.Sin(a) * 5.2f);
+                    moveTarget = playerPos + new Vector3(Mathf.Cos(a) * 5.2f, 0.5f, Mathf.Sin(a) * 5.2f);
                 }
 
                 Vector3 to = moveTarget - b.tf.position;
@@ -3508,8 +3903,10 @@ namespace Primordia.Gameplay
                     Vector3 targetDir = to / dist;
                     // Curvatura lateral organica que decae cerca del objetivo para arcos fluidos
                     Vector3 perp = new Vector3(-targetDir.z, 0f, targetDir.x) * b.arcSign;
-                    float curveStrength = Mathf.Clamp01((dist - 1.5f) / 6.0f) * 0.42f;
-                    Vector3 desiredVel = (targetDir + perp * curveStrength).normalized * speed;
+                    float curveStrength = b.carryingFood
+                        ? Mathf.Clamp01((dist - 4.0f) / 8.0f) * 0.24f
+                        : Mathf.Clamp01((dist - 1.5f) / 6.0f) * 0.42f;
+                    Vector3 desiredVel = (targetDir + perp * curveStrength).normalized * stepSpeed;
                     b.velocity = Vector3.Lerp(b.velocity, desiredVel, 1f - Mathf.Exp(-6.8f * dt));
                     Vector3 step = b.velocity * dt;
                     Vector3 next = b.tf.position + (step.sqrMagnitude > dist * dist ? to : step);
@@ -3534,15 +3931,36 @@ namespace Primordia.Gameplay
                     }
                 }
 
-                if (b.targetNodeIndex >= 0 && dist <= 1.25f)
+                if (b.carryingFood)
+                {
+                    if (dist <= 1.65f)
+                    {
+                        b.carryingFood = false;
+                        if (b.carryVisualGo != null) b.carryVisualGo.SetActive(false);
+                        DeliverCarriedFoodToPlayer(b.carriedTier, b.carriedColor, extraMult: 2.0, colossalSrc: false, isBroodling: true, playerPos);
+                        b.targetNodeIndex = -1;
+                        b.arcSign = -b.arcSign;
+                        b.quotaRemaining--;
+                        TotalBroodlingNutrientsCollectedDebug++;
+                    }
+                }
+                else if (b.targetNodeIndex >= 0 && dist <= 1.25f)
                 {
                     PooledNode targetNode = _nodes[b.targetNodeIndex];
-                    targetNode.pulledByPlayer = false;
-                    CompleteNodeCollection(targetNode, b.tf.position);
+                    b.carryingFood = true;
+                    b.carriedTier = targetNode.tier;
+                    b.carriedColor = targetNode.baseColor;
+                    targetNode.active = false;
+                    targetNode.pulled = false;
+                    targetNode.isStreaming = false;
+                    targetNode.isElevatedCanopy = false;
+                    targetNode.isColossalGroundDrop = false;
+                    targetNode.canopyCapIndex = -1;
+                    targetNode.channelTimer = 0f;
+                    targetNode.go.SetActive(false);
+                    ConfigureCarryVisual(b.carryVisualGo, b.carryMf, b.carryMr, b.carryMpb, b.carriedTier, b.carriedColor);
                     b.targetNodeIndex = -1;
                     b.arcSign = -b.arcSign;
-                    b.quotaRemaining--;
-                    TotalBroodlingNutrientsCollectedDebug++;
                 }
             }
         }

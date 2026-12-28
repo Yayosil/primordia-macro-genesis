@@ -20,7 +20,7 @@ namespace Primordia.Persistence
     [Serializable]
     public class PrimordiaSaveData
     {
-        public int saveVersion = 22;
+        public int saveVersion = 23;
         public bool tutorialCompleted;
         public List<string> seenDiscoveries = new List<string>();
         public List<int> seenEraAbilityModals = new List<int>();
@@ -62,6 +62,9 @@ namespace Primordia.Persistence
         public bool era1Mastery100;
         public bool era2Mastery100;
         public bool era3Mastery100;
+        public int era1MaxedBranches;
+        public int era2MaxedBranches;
+        public int era3MaxedBranches;
         public bool secretFlightUnlocked;
         public bool era3ClimaxSeen;
         public int techAssimilationPoints;
@@ -211,7 +214,7 @@ namespace Primordia.Persistence
                 out int[] s2Over);
             var data = new PrimordiaSaveData
             {
-                saveVersion = 22,
+                saveVersion = 23,
                 tutorialCompleted = tutorialDone,
                 seenDiscoveries = seenDisc,
                 seenEraAbilityModals = seenEraModals,
@@ -253,6 +256,9 @@ namespace Primordia.Persistence
                 era1Mastery100 = eco.Era1Mastery100,
                 era2Mastery100 = eco.Era2Mastery100,
                 era3Mastery100 = eco.Era3Mastery100,
+                era1MaxedBranches = eco.Era1MaxedBranches,
+                era2MaxedBranches = eco.Era2MaxedBranches,
+                era3MaxedBranches = eco.Era3MaxedBranches,
                 secretFlightUnlocked = eco.SecretFlightUnlocked,
                 era3ClimaxSeen = eco.Era3ClimaxSeen,
                 techAssimilationPoints = eco.TechAssimilationPoints,
@@ -421,6 +427,16 @@ namespace Primordia.Persistence
                 data.eraMutationIds ??= new List<string>();
                 data.saveVersion = 22;
             }
+            if (data.saveVersion < 23)
+            {
+                data.era1MaxedBranches = InferMaxedBranchesForEra(data, 1, data.scale1Levels, data.era1Mastery100);
+                data.era2MaxedBranches = InferMaxedBranchesForEra(data, 2, data.scale2Levels, data.era2Mastery100);
+                data.era3MaxedBranches = InferMaxedBranchesForEra(data, 3, null, data.era3Mastery100);
+                data.saveVersion = 23;
+            }
+            data.era1MaxedBranches = Mathf.Clamp(data.era1MaxedBranches, 0, EconomyManager.TotalBranches);
+            data.era2MaxedBranches = Mathf.Clamp(data.era2MaxedBranches, 0, EconomyManager.TotalBranches);
+            data.era3MaxedBranches = Mathf.Clamp(data.era3MaxedBranches, 0, EconomyManager.TotalBranches);
             data.era1PlayTimeSeconds = Mathf.Max(0f, data.era1PlayTimeSeconds);
             data.era2PlayTimeSeconds = Mathf.Max(0f, data.era2PlayTimeSeconds);
             data.era3PlayTimeSeconds = Mathf.Max(0f, data.era3PlayTimeSeconds);
@@ -514,6 +530,33 @@ namespace Primordia.Persistence
             }
 
             data.saveVersion = 11;
+        }
+
+        private static int InferMaxedBranchesForEra(PrimordiaSaveData data, int scaleIndex, int[] fallbackLevels, bool masteryFlag)
+        {
+            if (masteryFlag) return EconomyManager.TotalBranches;
+            int countFromStates = 0;
+            bool foundState = false;
+            if (data.eraStates != null)
+            {
+                for (int i = 0; i < data.eraStates.Count; i++)
+                {
+                    EconomyManager.EraRuntimeState st = data.eraStates[i];
+                    if (st == null || st.scaleIndex != scaleIndex || st.branchLevels == null) continue;
+                    foundState = true;
+                    for (int b = 0; b < st.branchLevels.Length && b < EconomyManager.TotalBranches; b++)
+                        if (st.branchLevels[b] >= EconomyManager.MaxPassiveBranchLevel) countFromStates++;
+                    break;
+                }
+            }
+            if (foundState) return Mathf.Clamp(countFromStates, 0, EconomyManager.TotalBranches);
+            int countFallback = 0;
+            if (fallbackLevels != null)
+            {
+                for (int b = 0; b < fallbackLevels.Length && b < EconomyManager.TotalBranches; b++)
+                    if (fallbackLevels[b] >= EconomyManager.MaxPassiveBranchLevel) countFallback++;
+            }
+            return Mathf.Clamp(countFallback, 0, EconomyManager.TotalBranches);
         }
 
         private static int RemapBranchLevel0To14To0To5(int oldLvl)

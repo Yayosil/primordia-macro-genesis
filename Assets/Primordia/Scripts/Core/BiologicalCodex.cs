@@ -112,7 +112,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "s2_nudibranch", "Nudibranquio Abisal", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#36D1FF",
-                "Molusco bioeléctrico de forma avanzada: devora depredadores y, si sigues la Vía Depredadora, hiere al Coloso Eurípterido."),
+                "Molusco bioeléctrico de forma avanzada que potencia el alcance y la presencia de tu organismo en la zona abisal."),
             new CodexEntry(
                 "s2_anomalocaris", "Anomalocaris Primordial", "ERA II", 2, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#9E4DFF",
@@ -136,7 +136,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "s3_winged_apex", "Ápice Alado", "ERA III", 3, BichopediaCategory.Evolutions, "TUS EVOLUCIONES",
                 EcologicalRole.PlayerOrganism, "#FFD166",
-                "Forma secreta alada despertada al completar el Clímax de Era III con las tres mutaciones de tu vía. Permite desplegar alas con [E].",
+                "Forma secreta alada despertada al maximizar las 6 ramas (5/5) en cada una de las 3 Eras. Permite desplegar alas con [E].",
                 isSecretEntry: true),
 
             // 2. COMIDA Y NUTRIENTES (11 recursos/eventos)
@@ -227,11 +227,11 @@ namespace Primordia.Core
             new CodexEntry(
                 "p2_chaetognath", "Quetognato Depredador", "ERA II", 2, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF6A1A",
-                "Gusano flecha segmentado con mandíbulas retráctiles; vulnerable a Descarga de Espinas, aturdible con Pulso Electrolítico y devorable desde Forma 3."),
+                "Gusano flecha segmentado con mandíbulas retráctiles; esquiva sus embestidas o aprovecha el poder de tu vía evolutiva."),
             new CodexEntry(
                 "p2_hydra", "Hidra Cazadora", "ERA II", 2, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#FF2E63",
-                "Cnidario agresivo de 7 tentáculos carmesí que se propulsa por chorro; vulnerable a Descarga de Espinas o aturdible con Pulso Electrolítico."),
+                "Cnidario agresivo de 7 tentáculos carmesí que se propulsa por chorro; mantén distancia o contrarréstalo desde Forma 3."),
             new CodexEntry(
                 "p3_scolopendra", "Escolopendra de Musgo", "ERA III", 3, BichopediaCategory.Predators, "DEPREDADORES",
                 EcologicalRole.PredatorThreat, "#B91C1C",
@@ -249,7 +249,7 @@ namespace Primordia.Core
             new CodexEntry(
                 "l2_eurypterid_colossus", "Coloso Eurípterido", "ERA II", 2, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#8C3BFF",
-                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales. En Era II solo la Vía Depredadora puede herirlo desde Forma 3."),
+                "Anticipo pre-terrestre de la Era III: artrópodo acorazado capaz de detonar campos orgánicos territoriales."),
             new CodexEntry(
                 "l3_moss_colossus", "Coloso Musgoso", "ERA III", 3, BichopediaCategory.Leviathans, "LEVIATANES",
                 EcologicalRole.ColossalThreat, "#65A30D",
@@ -269,12 +269,12 @@ namespace Primordia.Core
             new CodexEntry(
                 "g_dash", "Impulso Flagelar [SHIFT]", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#4DFF88",
-                "Acelera para esquivar amenazas. Requiere Resistencia 1/5 en zona tóxica.",
+                "Acelera brevemente para esquivar amenazas y cruzar áreas peligrosas.",
                 isAlwaysUnlocked: true, minEra: 1),
             new CodexEntry(
                 "g_vortex", "Poder de Vía [ESPACIO]", "GUÍA · ERA II", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
                 EcologicalRole.GuideMechanic, "#1FE0D4",
-                "En Era II [Espacio] se adapta a tu vía: Succión Nutritiva (Simbiótica), Descarga de Espinas (Depredadora, única que hiere Colosos en Era II) o Pulso Electrolítico (Biomecánica).",
+                "Habilidad activa de Era II adaptada a la vía evolutiva que elegiste.",
                 isAlwaysUnlocked: true, minEra: 2),
             new CodexEntry(
                 "g_mutagenic", "Núcleos Mutagénicos vs. Leviatanes", "GUÍA", 0, BichopediaCategory.Guide, "GUÍA Y HABILIDADES",
